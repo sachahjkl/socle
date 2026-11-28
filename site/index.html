@@ -25,10 +25,10 @@
       </div>
     </div>
     <div class="cmd"><code>nix run github:sachahjkl/socle</code><button type="button" class="copy" data-copy="nix run github:sachahjkl/socle">Copy</button></div>
-    <p class="small">On NixOS it runs the whole machine; on any other Linux with Nix, your home. Nix with flakes &nbsp;·&nbsp; MIT</p>
+    <p class="small">NixOS &amp; Home Manager &nbsp;·&nbsp; Flakes &nbsp;·&nbsp; MIT</p>
     <div class="actions">
       <a class="btn accent" href="docs/getting-started/">Getting started</a>
-      <a class="btn" href="docs/install/">Install a computer</a>
+      <a class="btn" href="docs/install/">Install</a>
       <a class="btn" href="https://github.com/sachahjkl/socle/releases/latest">Images</a>
     </div>
   </section>
@@ -36,89 +36,69 @@
   <section id="download" class="download">
     <div class="ways">
       <div class="well">
-        <h3>Try it in a virtual machine <a href="docs/getting-started/">guide</a></h3>
-        <p>A NixOS that Socle manages. Changes are real, inside the machine. Needs KVM.</p>
+        <h3>Virtual machine (KVM) <a href="docs/getting-started/">guide</a></h3>
         <div class="cmd"><code>nix run github:sachahjkl/socle#vm</code><button type="button" class="copy" data-copy="nix run github:sachahjkl/socle#vm">Copy</button></div>
       </div>
       <div class="well">
-        <h3>Install a computer <a href="docs/install/">guide</a></h3>
-        <p>The <a href="https://github.com/sachahjkl/socle/releases/latest">Desktop image</a> on a USB stick. One whole disk, UEFI, the network.</p>
+        <h3>Install ISO (UEFI) <a href="docs/install/">guide</a></h3>
         <div class="cmd"><code>sudo dd if=socle-*-desktop-*.iso of=/dev/sdX bs=4M</code><button type="button" class="copy" data-copy="sudo dd if=socle-*-desktop-*.iso of=/dev/sdX bs=4M conv=fsync">Copy</button></div>
       </div>
       <div class="well">
-        <h3>Take over your NixOS <a href="docs/take-over/">guide</a></h3>
-        <p>From a template; keeps hardware, boot loader and accounts. Nothing changes until you apply.</p>
+        <h3>Existing NixOS <a href="docs/take-over/">guide</a></h3>
         <div class="cmd"><code>nix run github:sachahjkl/socle</code><button type="button" class="copy" data-copy="nix run github:sachahjkl/socle">Copy</button></div>
       </div>
       <div class="well">
-        <h3>A home on any Linux <a href="docs/home/">guide</a></h3>
-        <p>Your apps, shell and tools through Home Manager. No administrator needed.</p>
+        <h3>Home Manager <a href="docs/home/">guide</a></h3>
         <div class="cmd"><code>nix run github:sachahjkl/socle -- --home</code><button type="button" class="copy" data-copy="nix run github:sachahjkl/socle -- --home">Copy</button></div>
       </div>
     </div>
   </section>
 
   <figure class="shot wide">
-    <a class="frame" href="img/overview.png"><img src="img/overview.png" alt="The overview: the running version, its updates, its pages, the recent changes" loading="lazy"></a>
-    <figcaption>The overview: what runs, what waits, what changed.</figcaption>
+    <a class="frame" href="img/overview.png"><img src="img/overview.png" alt="Socle overview screen" loading="lazy"></a>
+    <figcaption>Overview</figcaption>
   </figure>
 
   <section id="features" class="grid">
     <article class="card">
-      <h3>Start from a ready-made system</h3>
-      <p>A family desktop, a gaming machine, a developer's workstation, a home server. Pick one, then change anything
-        in it. Your choices always win over the template's.</p>
+      <h3>Plain flake</h3>
+      <p>Writes JSON layers, never Nix. Builds with <code>nixos-rebuild</code>; <code>custom/*.nix</code> stays untouched.</p>
     </article>
     <article class="card">
-      <h3>Every setting in plain words</h3>
-      <p>Apps, people, desktop, hardware, network, printing, sharing: each page is made from the options of the system
-        itself, so it is never behind. Every other option is one search away.</p>
+      <h3>60 s rollback</h3>
+      <p>New systems run on trial and revert automatically if not kept.</p>
     </article>
     <article class="card">
-      <h3>Review, try, keep</h3>
-      <p>Each change is shown in words before it applies. The new system runs on trial: if nobody says "Keep" within
-        60 seconds, it goes back by itself. A broken network or screen fixes itself.</p>
+      <h3>Option-driven UI</h3>
+      <p>Pages generate directly from NixOS option declarations.</p>
     </article>
     <article class="card">
-      <h3>Go back in one step</h3>
-      <p>Every version of the system stays, with the settings that made it. Go back to any of them, then free the
-        space of the old ones when you want.</p>
+      <h3>Reusable templates</h3>
+      <p>Export, extend, and share configurations as git flakes.</p>
     </article>
     <article class="card">
-      <h3>A plain flake underneath</h3>
-      <p>Socle writes data, never Nix code. The configuration stays a flake that you can read, keep in git and build
-        with <code>nixos-rebuild</code>, without Socle. Your own Nix lives beside it, untouched.</p>
+      <h3>Live installer</h3>
+      <p>Desktop and Minimal ISOs with Determinate Nix, nh, and btrfs/LUKS.</p>
     </article>
     <article class="card">
-      <h3>Make your own, share it</h3>
-      <p>Save your system as a template, extend someone else's, publish it as a git repository. Anyone can start a
-        machine from it.</p>
-    </article>
-    <article class="card">
-      <h3>Install from a live image</h3>
-      <p>Socle's images boot into its installer: a disk, a person, a template, done. The system comes with Determinate
-        Nix, nh and nix-output-monitor, each one a setting.</p>
-    </article>
-    <article class="card">
-      <h3>NixOS, or just Nix</h3>
-      <p>On NixOS, Socle runs the whole machine. On any other Linux or on macOS, it runs your apps, shell and settings
-        through Home Manager, and installs Nix if it is missing.</p>
+      <h3>System or home</h3>
+      <p>Manages a NixOS machine or a Home Manager profile on Linux.</p>
     </article>
   </section>
 
   <!-- whats-new -->
 
   <section class="gallery">
-    <figure class="shot"><a class="frame" href="img/apps.png"><img src="img/apps.png" alt="The apps: OBS Studio added, VLC of the template removed" loading="lazy"></a><figcaption>Apps, added and removed</figcaption></figure>
-    <figure class="shot"><a class="frame" href="img/desktop.png"><img src="img/desktop.png" alt="The desktop page: Plasma chosen over the template's GNOME, a session that opens by itself" loading="lazy"></a><figcaption>A page of settings</figcaption></figure>
-    <figure class="shot"><a class="frame" href="img/review.png"><img src="img/review.png" alt="The review of four changes, a session that restarts" loading="lazy"></a><figcaption>The review</figcaption></figure>
-    <figure class="shot"><a class="frame" href="img/keep.png"><img src="img/keep.png" alt="Keep this version? A countdown, then the system goes back by itself" loading="lazy"></a><figcaption>Try, then keep</figcaption></figure>
-    <figure class="shot"><a class="frame" href="img/history.png"><img src="img/history.png" alt="The history of the versions, each one with its changes" loading="lazy"></a><figcaption>Every version</figcaption></figure>
-    <figure class="shot"><a class="frame" href="img/templates.png"><img src="img/templates.png" alt="The gallery of templates" loading="lazy"></a><figcaption>Templates</figcaption></figure>
-    <figure class="shot"><a class="frame" href="img/all-settings.png"><img src="img/all-settings.png" alt="Every option, its value and who sets it" loading="lazy"></a><figcaption>All settings</figcaption></figure>
-    <figure class="shot"><a class="frame" href="img/install-disk.png"><img src="img/install-disk.png" alt="The installer's disk: the whole disk, encrypted with a passphrase" loading="lazy"></a><figcaption>The installer: a disk</figcaption></figure>
-    <figure class="shot"><a class="frame" href="img/install-review.png"><img src="img/install-review.png" alt="The installer's review: the disk it erases, the system, the account, the language" loading="lazy"></a><figcaption>The installer: the review</figcaption></figure>
-    <figure class="shot"><a class="frame" href="img/install-progress.png"><img src="img/install-progress.png" alt="The install under way: the disk formatted, the system downloaded and built" loading="lazy"></a><figcaption>The installer: the install</figcaption></figure>
+    <figure class="shot"><a class="frame" href="img/apps.png"><img src="img/apps.png" alt="Apps page" loading="lazy"></a><figcaption>Apps</figcaption></figure>
+    <figure class="shot"><a class="frame" href="img/desktop.png"><img src="img/desktop.png" alt="Desktop page" loading="lazy"></a><figcaption>Desktop</figcaption></figure>
+    <figure class="shot"><a class="frame" href="img/review.png"><img src="img/review.png" alt="Change review dialog" loading="lazy"></a><figcaption>Review</figcaption></figure>
+    <figure class="shot"><a class="frame" href="img/keep.png"><img src="img/keep.png" alt="Trial countdown dialog" loading="lazy"></a><figcaption>Trial countdown</figcaption></figure>
+    <figure class="shot"><a class="frame" href="img/history.png"><img src="img/history.png" alt="Generations history" loading="lazy"></a><figcaption>History</figcaption></figure>
+    <figure class="shot"><a class="frame" href="img/templates.png"><img src="img/templates.png" alt="Templates gallery" loading="lazy"></a><figcaption>Templates</figcaption></figure>
+    <figure class="shot"><a class="frame" href="img/all-settings.png"><img src="img/all-settings.png" alt="All NixOS options search" loading="lazy"></a><figcaption>All settings</figcaption></figure>
+    <figure class="shot"><a class="frame" href="img/install-disk.png"><img src="img/install-disk.png" alt="Installer disk step" loading="lazy"></a><figcaption>Installer: disk</figcaption></figure>
+    <figure class="shot"><a class="frame" href="img/install-review.png"><img src="img/install-review.png" alt="Installer review step" loading="lazy"></a><figcaption>Installer: review</figcaption></figure>
+    <figure class="shot"><a class="frame" href="img/install-progress.png"><img src="img/install-progress.png" alt="Installer progress step" loading="lazy"></a><figcaption>Installer: progress</figcaption></figure>
   </section>
 
   <figure class="film" id="film">
