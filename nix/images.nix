@@ -33,6 +33,13 @@
       wireless.enable = lib.mkForce false;
     };
     users.users.nixos.extraGroups = ["networkmanager"];
+    # (no copy of nixpkgs, 197 MiB, as the channel and as the registry's pin: the installer reads its inputs from the
+    # network, as the system it installs does, and the live image runs no `nix-env` nor `<nixpkgs>`)
+    system.installer.channel.enable = false;
+    nixpkgs.flake = {
+      setNixPath = false;
+      setFlakeRegistry = false;
+    };
     environment.systemPackages = with pkgs; [git mkpasswd nixos-facter nh nix-output-monitor];
     # (the live user has no password: socle's helper runs for it without one, as sudo does)
     security.polkit.extraConfig = ''

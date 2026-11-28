@@ -28,8 +28,10 @@ loader. The CI builds the images at each release and publishes them beside the p
 - **The Minimal image has no graphics libraries.** It runs `socle install --disk=...`, which opens no window: its
   program is `packages.socle-console`, the same file with a RUNPATH that names no Mesa, Vulkan or Wayland (Mesa brings
   LLVM: 800 MiB decompressed, 170 MB of the file). `disallowedRequisites` fails the build if they come back, and the
-  build runs `socle version` to prove that the loader still finds what it needs. Both images still carry, and the
-  change does not cut: the firmware (825 MiB, already compressed), nixpkgs's source in the registry (197 MiB) and the
+  build runs `socle version` to prove that the loader still finds what it needs.
+- **No copy of nixpkgs on either image** (the channel and the registry's pin, 197 MiB, 41 MB of the file). The installer
+  reads its inputs from the network, as the system it installs does (`NIXPKGS_URL`). `tests.install` and `tests.image`
+  prove it. Both images still carry, and these changes do not cut: the firmware (825 MiB, already compressed) and the
   Python of `cifs-utils` (128 MiB).
 
 ### Tests
