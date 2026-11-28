@@ -3,6 +3,11 @@
 All notable changes to socle are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the versions follow [semantic versioning](https://semver.org/).
 
+## [0.12.3] - 2026-11-28 18:02
+
+### Changed
+- **Smaller install images**: the Minimal image is 210 MB smaller (1.49 GB): it no longer carries the graphics libraries that only a window needs. Both images are 41 MB smaller: they no longer carry a copy of nixpkgs, which the installer reads from the network.
+
 ## [0.12.2] - 2026-11-28 16:06
 
 ### Changed
@@ -116,6 +121,7 @@ and the versions follow [semantic versioning](https://semver.org/).
 - **The site and the film**: socle.froment.software presents socle with a film of its window, driven as a person uses it.
 - **The design of socle**: what it does and how, in the intent (src/md), with ten mockups of its screens and its mark.
 
+[0.12.3]: https://github.com/sachahjkl/socle/releases/tag/v0.12.3
 [0.12.2]: https://github.com/sachahjkl/socle/releases/tag/v0.12.2
 [0.12.1]: https://github.com/sachahjkl/socle/releases/tag/v0.12.1
 [0.12.0]: https://github.com/sachahjkl/socle/releases/tag/v0.12.0
