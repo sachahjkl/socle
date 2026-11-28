@@ -82,6 +82,8 @@
 
   minimal = {
     socle.image = "minimal";
+    # (a console: the program without the graphics libraries, 800 MiB less in the image)
+    socle.package = self.packages.${system}.socle-console;
     services.getty.helpLine = lib.mkForce ''
 
       socle installs a system on this computer:

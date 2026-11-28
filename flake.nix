@@ -175,6 +175,25 @@
       };
     };
 
+    # socle for a console with no window (the minimal image runs `socle install --disk=...`, which opens none): the same
+    # file, its RUNPATH without the graphics libraries. Mesa alone brings LLVM: 800 MiB in the image for a window that
+    # never opens. patchelf wipes the old RUNPATH, so nix finds no reference to them; disallowedRequisites says so.
+    socleConsole =
+      pkgs.runCommand "socle-console-${version}" {
+        inherit version;
+        inherit (socle) meta;
+        nativeBuildInputs = [pkgs.patchelf];
+        # (libx11 stays: dbus, which the program loads, links it; it is small)
+        disallowedRequisites = [pkgs.mesa pkgs.vulkan-loader pkgs.wayland];
+      } ''
+        cp -r ${socle} $out
+        chmod -R u+w $out
+        rpath=$(patchelf --print-rpath $out/bin/socle | tr ':' '\n' | grep -v -e '-mesa-' -e '-vulkan-loader-' -e '-wayland-' -e '-libxkbcommon-' -e '-libx11-' -e '-libxcb' | paste -sd:)
+        patchelf --set-rpath "$rpath" $out/bin/socle
+        # (the loader finds every library it needs: the version line is printed before any window or device)
+        $out/bin/socle version > /dev/null
+      '';
+
     preCommitCheck = git-hooks.lib.${system}.run {
       package = pkgs.prek;
       src = ./.;
@@ -198,6 +217,7 @@
 
     packages.${system} = {
       inherit odin socle;
+      socle-console = socleConsole;
       default = socle;
       # socle's live images (nix/images.nix)
       iso-desktop = self.nixosConfigurations.image-desktop.config.system.build.isoImage;

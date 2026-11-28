@@ -25,6 +25,12 @@ loader. The CI builds the images at each release and publishes them beside the p
   on every NixOS live image.
 - **Under 2 GiB each** (a release's file on GitHub): the kiosk has no speech service and no portal, and socle's
   program does not keep its compiler's paths (the package removes them; `disallowedReferences` keeps them out).
+- **The Minimal image has no graphics libraries.** It runs `socle install --disk=...`, which opens no window: its
+  program is `packages.socle-console`, the same file with a RUNPATH that names no Mesa, Vulkan or Wayland (Mesa brings
+  LLVM: 800 MiB decompressed, 170 MB of the file). `disallowedRequisites` fails the build if they come back, and the
+  build runs `socle version` to prove that the loader still finds what it needs. Both images still carry, and the
+  change does not cut: the firmware (825 MiB, already compressed), nixpkgs's source in the registry (197 MiB) and the
+  Python of `cifs-utils` (128 MiB).
 
 ### Tests
 
