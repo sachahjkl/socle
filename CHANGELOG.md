@@ -3,6 +3,11 @@
 All notable changes to socle are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the versions follow [semantic versioning](https://semver.org/).
 
+## [0.12.4] - 2026-11-30 20:53
+
+### Changed
+- **A new monospace face and a lighter renderer**: the build's details and the debug panels use Paper Mono, and the window does less work on the graphics card (gui_toolkit v0.371.0).
+
 ## [0.12.3] - 2026-11-28 18:02
 
 ### Changed
@@ -121,6 +126,7 @@ and the versions follow [semantic versioning](https://semver.org/).
 - **The site and the film**: socle.froment.software presents socle with a film of its window, driven as a person uses it.
 - **The design of socle**: what it does and how, in the intent (src/md), with ten mockups of its screens and its mark.
 
+[0.12.4]: https://github.com/sachahjkl/socle/releases/tag/v0.12.4
 [0.12.3]: https://github.com/sachahjkl/socle/releases/tag/v0.12.3
 [0.12.2]: https://github.com/sachahjkl/socle/releases/tag/v0.12.2
 [0.12.1]: https://github.com/sachahjkl/socle/releases/tag/v0.12.1
