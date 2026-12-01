@@ -1,13 +1,12 @@
 package socle
 
-// About modal and built-in What's new page (src/md/features/window.md): ui.about_modal with socle's embedded logo,
+// About modal and built-in What's new page (src/md/features/window.md): ui.about_modal with socle's logo (given once by ui.set_logo),
 // version, diagnostics, and primary "What's new" action jumping to the embedded CHANGELOG.md rendered via gt:markdown.
 
 import "core:fmt"
 import "core:strings"
 import lucide "gt:lucide"
 import markdown "gt:markdown"
-import png "gt:png"
 import "gt:render"
 import "gt:ui"
 
@@ -19,7 +18,9 @@ APP_REPO_URL     :: "https://github.com/sachahjkl/socle"
 APP_DOCS_URL     :: "https://socle.froment.software/docs/"
 
 APP_CHANGELOG :: #load("../CHANGELOG.md", string)
-APP_LOGO_PNG  :: #load("../assets/logo_128.png")
+APP_LOGO_32   :: #load("../assets/logo_32.png")
+APP_LOGO_64   :: #load("../assets/logo_64.png")
+APP_LOGO_128  :: #load("../assets/logo_128.png")
 
 @(private = "file", rodata)
 ABOUT_LINKS := [?]ui.About_Link{
@@ -27,22 +28,13 @@ ABOUT_LINKS := [?]ui.About_Link{
 	{label = "Docs", url = APP_DOCS_URL, icon = lucide.BOOK_OPEN},
 }
 
+// The toolkit decodes the embedded pictures on a chore; the title bar and About draw the logo from them.
 about_init :: proc(app: ^App) {
-	// (embedded bytes, zero disk I/O: decoded once before the loop and uploaded to the renderer)
-	rgba, w, h, ok := png.decode(APP_LOGO_PNG, context.temp_allocator)
-	if !ok || w <= 0 || h <= 0 { return }
-	tex := render.create_texture_rgba(&app.shared.r, w, h)
-	if tex == 0 { return }
-	render.update_texture_rgba(&app.shared.r, tex, 0, 0, w, h, rgba)
-	app.logo = tex
+	ui.set_logo(&app.main.state, {APP_LOGO_32, APP_LOGO_64, APP_LOGO_128})
 }
 
 about_destroy :: proc(app: ^App) {
 	markdown.doc_destroy(&app.changelog_doc)
-	if app.logo != 0 {
-		render.destroy_texture(&app.shared.r, app.logo)
-		app.logo = 0
-	}
 }
 
 // Diagnostics already in memory: never blocks the interface thread.
@@ -62,8 +54,6 @@ about_info :: proc(app: ^App) -> ui.About_Info {
 		version      = APP_VERSION,
 		licence      = APP_LICENCE,
 		copyright    = APP_COPYRIGHT,
-		logo         = app.logo,
-		icon         = lucide.LAYERS_3,
 		on_whats_new = about_open_whats_new,
 		website_url  = APP_WEBSITE_URL,
 		releases_url = APP_RELEASES_URL,

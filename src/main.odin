@@ -14,6 +14,7 @@ import "core:os"
 import "core:path/filepath"
 import "core:strconv"
 import "core:strings"
+import "gt:devtools"
 import host "gt:host"
 import "gt:platform"
 import markdown "gt:markdown"
@@ -79,8 +80,8 @@ App :: struct {
 	// About modal and built-in What's new page (about.odin)
 	about_open:   bool,
 	about_return: Page,
-	logo:          render.Texture,
 	changelog_doc: markdown.Doc,
+	devtools:     ^devtools.Server,
 
 	// the installer's window, in place of the system's (installer.odin): nil unless `socle install`
 	installer:     ^Installer,
@@ -142,18 +143,24 @@ open :: proc(o: Open_Options) -> ^App {
 			}
 		}
 	}
-	if !host.host_open(&app.main, &app.shared, {title = APP_TITLE, size = size, headless = headless, headless_gpu = o.gpu}, build, app) {
+	// (socle draws its own title bar: GNOME draws none, and the bar holds the search and the window buttons)
+	if !host.host_open(&app.main, &app.shared, {title = APP_TITLE, size = size, integrated_title = !headless, headless = headless, headless_gpu = o.gpu}, build, app) {
 		free(app)
 		return nil
 	}
 	the_app = app
 	h := &app.main
+	// (a headless window has no system to frame it: the pictures and the film show the same bar as a person sees)
+	if headless { platform.set_integrated_title(h.win, true) }
 	h.state.icon_font = ui.lucide_icons()
 	ui.set_animations(&h.state, .On)
 	ui.set_toast_position(&h.state, .Bottom_Right)
 	h.after_input = 4
 	h.settle = 4
 	h.params = params
+	// (headless too: an agent on a machine with no desktop drives and pictures the window over CDP)
+	app.devtools = devtools.start_from_env(h.win, APP_NAME)
+	h.before_input = proc(h: ^host.Host) { app := (^App)(h.user); devtools.service(app.devtools, &h.state, &app.shared.r) }
 	app.users = ui.themes_read(THEME_SOCLE, ui.THEMES[:], ui.THEMES[0])
 	append(&app.themes, ..ui.THEMES[:])
 	append(&app.themes, ..app.users[:])
@@ -193,8 +200,8 @@ page_open :: proc(app: ^App, name: string) {
 
 close :: proc(app: ^App) {
 	ui.chores_stop()
-	// (destroy the logo texture before host_close shuts down the renderer)
 	about_destroy(app)
+	devtools.stop(app.devtools)
 	host.host_close(&app.main)
 	the_app = nil
 	installer_close(app)

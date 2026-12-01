@@ -12,9 +12,16 @@ A sidebar, as in classeur and inspecteur, with three groups:
 
 The palette (Ctrl+K, the toolkit's) finds a page, an app, any option, any action.
 
+## Title bar
+
+socle draws its own title bar (`integrated_title`): the logo, the search, where it runs, About, and the window
+buttons (`ui.window_buttons`). GNOME draws no title bar for a Wayland window, so a bar left to the system had no
+close button there. No preference offers the system's bar: socle has no settings file of its own, and one bar is
+enough.
+
 ## About and What's new
 
-- The info button in the title bar opens `ui.about_modal`: socle's logo (`assets/logo_128.png`), version, toolkit
+- The info button in the title bar opens `ui.about_modal`: socle's logo (`assets/logo_{32,64,128}.png`, given once by `ui.set_logo`; the title bar draws it too with `ui.logo`), version, toolkit
   version, MIT licence, links (Website, Online release notes, Repository, Docs), Copy version, Copy diagnostics
   (target, host, NixOS release, renderer), and **What's new** as the primary action.
 - **What's new** (`Page.Whats_New`) embeds `CHANGELOG.md` and renders its releases through `gt:markdown`

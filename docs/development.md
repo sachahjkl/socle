@@ -33,6 +33,18 @@ odin run tools/socletool -collection:gt=ext/gui_toolkit/src -out:build/socletool
 `build`, `test` and `check` come from gui_toolkit (`toolbox.build_commands`) with the first code of the program.
 `GT=<folder>` builds against another checkout of gui_toolkit.
 
+## Driving the window
+
+A debug build (`socletool build`) serves the toolkit's DevTools endpoint when `TOOLKIT_DEVTOOLS=<port>` is set, also
+with `--headless`. `tk cdp` of gui_toolkit then clicks, types and takes pictures:
+
+```sh
+TOOLKIT_DEVTOOLS=9333 build/socle --demo --headless &
+ext/gui_toolkit/build/tk cdp --port 9333 wait-for socle , click --name about , idle , shot about.png
+```
+
+On a machine with no graphics card, point `VK_DRIVER_FILES` at Mesa's software driver (`lvp_icd.x86_64.json`).
+
 ## The tests in virtual machines
 
 Opt-in: each boots a NixOS and takes minutes. They need KVM. None touches the machine that runs them.

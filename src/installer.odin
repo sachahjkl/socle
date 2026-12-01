@@ -510,9 +510,8 @@ installer_bar :: proc(app: ^App, em: f32) {
 		ui.next({width = ui.fill(), height = ui.px(ui.dense(em * 2.8)), radius = 0})
 		if ui.title_bar("###top", {.Draw_Background, .Draw_Side_Bottom}) {
 			ui.spacer(ui.px(em * 0.9))
-			ui.next({width = ui.px(em * 1.5), height = ui.pct(1), font = ui.lucide_icons(), text_align = .Center, fg = ui.color("accent")})
-			ui.build_box({.Draw_Text, .No_Text_Trunc}, lucide.LAYERS_3 + "###mark")
-			ui.spacer(ui.px(em * 0.35))
+			ui.logo("logo", math.round(em * 1.4))
+			ui.spacer(ui.px(em * 0.5))
 			ui.next({width = ui.text_size(), height = ui.pct(1), font_size = math.round(em * 1.05), text_pad = 0})
 			ui.label("socle###brand")
 			ui.spacer(ui.fill())
