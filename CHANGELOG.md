@@ -3,6 +3,14 @@
 All notable changes to socle are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the versions follow [semantic versioning](https://semver.org/).
 
+## [0.12.5] - 2026-12-01 13:32
+
+### Changed
+- **socle's logo in the title bar.** The title bar of the window and of the installer shows socle's logo in place of a generic icon. Buttons and pills have slightly rounder ends, and the text cursor glides to its new place.
+
+### Fixed
+- **Window buttons on GNOME.** socle draws its own title bar, with minimise, maximise and close: on GNOME the window had none.
+
 ## [0.12.4] - 2026-11-30 20:53
 
 ### Changed
@@ -126,6 +134,7 @@ and the versions follow [semantic versioning](https://semver.org/).
 - **The site and the film**: socle.froment.software presents socle with a film of its window, driven as a person uses it.
 - **The design of socle**: what it does and how, in the intent (src/md), with ten mockups of its screens and its mark.
 
+[0.12.5]: https://github.com/sachahjkl/socle/releases/tag/v0.12.5
 [0.12.4]: https://github.com/sachahjkl/socle/releases/tag/v0.12.4
 [0.12.3]: https://github.com/sachahjkl/socle/releases/tag/v0.12.3
 [0.12.2]: https://github.com/sachahjkl/socle/releases/tag/v0.12.2
