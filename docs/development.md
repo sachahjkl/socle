@@ -5,11 +5,10 @@
 ```sh
 git clone --recurse-submodules https://github.com/sachahjkl/socle
 cd socle
-nix develop        # the pinned Odin with wgpu-native, Rust (the toolkit's text library), the git hooks
+nix develop        # the pinned Odin, prebuilt toolkit native library, Rust, and git hooks
 ```
 
-Without Nix: Odin `dev-2026-11a` (`odin.version`), clang and lld, cargo, wgpu-native's static library in Odin's
-`vendor/wgpu/lib` (`odin run ext/gui_toolkit/tools/tk -- fetch_wgpu`), fontconfig. socle drives `nix` and `git`: both
+Without Nix: Odin `dev-2026-11a` (`odin.version`), clang and lld, fontconfig, and Vulkan loader (`libvulkan1`). socle drives `nix` and `git`: both
 must be on the path at run time.
 
 ## socletool

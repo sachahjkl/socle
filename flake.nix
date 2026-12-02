@@ -1,6 +1,11 @@
 {
   description = "NixOS configuration";
 
+  nixConfig = {
+    extra-substituters = ["https://cache.froment.software"];
+    extra-trusted-public-keys = ["homelab-cache-1:ZaUHSv8slKsAKc9kd0AGI8p1HUjUumfho7ShgUVlnUg="];
+  };
+
   inputs = {
     self.submodules = true;
     nixpkgs.url = "https://flakehub.com/f/NixOS/nixpkgs/0.2605";
@@ -17,8 +22,9 @@
     # the toolkit the program is built on: the same commit as the ext/gui_toolkit submodule (socletool check says so). An
     # input, not the submodule, for the package: a github: flake comes without its submodules
     gui_toolkit = {
-      url = "github:sachahjkl/gui_toolkit/v0.372.0";
-      flake = false;
+      url = "github:sachahjkl/gui_toolkit/v0.375.0";
+      inputs.nixpkgs.follows = "nixpkgs";
+      inputs.git-hooks.follows = "git-hooks";
     };
     # a home on any system (src/md/data/targets.md): Home Manager on its own, NixOS or not
     home-manager = {
@@ -51,31 +57,8 @@
     # socle's live images (nix/images.nix)
     images = import ./nix/images.nix {inherit self inputs lib;};
 
-    wgpu = pkgs.fetchurl {
-      url = "https://github.com/gfx-rs/wgpu-native/releases/download/v29.0.1.1/wgpu-linux-x86_64-release.zip";
-      sha256 = "95a4d90c071005a98d03eab348beaa6b07e16eb00d1dcdb9f8348f75eb97ec5a";
-    };
-
-    odin = pkgs.stdenv.mkDerivation {
-      pname = "odin";
-      version = "dev-2026-11a";
-      src = pkgs.fetchurl {
-        url = "https://github.com/odin-lang/Odin/releases/download/dev-2026-11a/odin-linux-amd64-dev-2026-11a.tar.gz";
-        sha256 = "65c9f6e97d6f8a30930e151f270ce5aeaa98fe8b2ba49fe067394e2af04f7618";
-      };
-      nativeBuildInputs = [pkgs.makeWrapper pkgs.unzip];
-      dontBuild = true;
-      dontPatchELF = true;
-      installPhase = ''
-        mkdir -p $out/lib/odin $out/bin
-        cp -r . $out/lib/odin
-        dest=$out/lib/odin/vendor/wgpu/lib/wgpu-linux-x86_64-release
-        mkdir -p $dest
-        unzip -qo ${wgpu} -d $dest
-        echo 29.0.1.1 > $dest/VERSION
-        makeWrapper $out/lib/odin/odin $out/bin/odin --set-default ODIN_ROOT $out/lib/odin/ --prefix PATH : ${lib.makeBinPath [pkgs.clang pkgs.lld]}
-      '';
-    };
+    odin = inputs.gui_toolkit.packages.${system}.odin;
+    gtNative = inputs.gui_toolkit.packages.${system}.native;
 
     runtime = with pkgs; [
       vulkan-loader
@@ -112,27 +95,14 @@
         cp -r ${inputs.gui_toolkit} $sourceRoot/ext/gui_toolkit
         chmod -R u+w $sourceRoot/ext/gui_toolkit
       '';
-      # the crates of the toolkit's native library, vendored: cargo makes no request
-      cargoDeps = pkgs.rustPlatform.importCargoLock {lockFile = "${inputs.gui_toolkit}/native/gt/Cargo.lock";};
-      nativeBuildInputs = [odin pkgs.cargo pkgs.rustc pkgs.clang pkgs.lld pkgs.autoPatchelfHook pkgs.copyDesktopItems pkgs.removeReferencesTo];
+      # the toolkit's prebuilt native static library: zero Cargo during socle's build
+      GT_NATIVE_PREBUILT = gtNative;
+      nativeBuildInputs = [odin pkgs.clang pkgs.lld pkgs.autoPatchelfHook pkgs.copyDesktopItems pkgs.removeReferencesTo];
       buildInputs = [pkgs.fontconfig pkgs.freetype pkgs.stdenv.cc.cc.lib];
       # what it opens with dlopen goes in its RUNPATH; the Vulkan driver is the system's (/run/opengl-driver)
       runtimeDependencies = runtime;
       # Odin links a foreign library as -l:<absolute path> with -L/, which the purity check of the linker wrapper drops
       NIX_ENFORCE_PURITY = 0;
-      configurePhase = ''
-        runHook preConfigure
-        export HOME="$TMPDIR"
-        mkdir -p "$HOME/.cargo"
-        cat > "$HOME/.cargo/config.toml" <<EOF
-        [source.crates-io]
-        replace-with = "vendored-sources"
-        [source.vendored-sources]
-        directory = "$cargoDeps"
-        EOF
-        export CARGO_NET_OFFLINE=true
-        runHook postConfigure
-      '';
       buildPhase = ''
         runHook preBuild
         mkdir -p build
@@ -160,12 +130,11 @@
           install -Dm644 assets/logo_$size.png "$out/share/icons/hicolor/''${size}x''${size}/apps/socle.png"
         done
         install -Dm644 -t $out/share/doc/socle LICENSE README.md CHANGELOG.md
-        # (the compiler's and the crates' source paths, in the debug information and Rust's panic messages: kept, they
-        # would bring Odin, clang and LLVM into every system, 1.5 GB)
-        remove-references-to -t ${odin} -t $cargoDeps $out/bin/socle
+        # (the compiler's and the native library's store paths in debug info: kept, they would pull Odin/LLVM into every system)
+        remove-references-to -t ${odin} -t ${gtNative} $out/bin/socle
         runHook postInstall
       '';
-      disallowedReferences = [odin];
+      disallowedReferences = [odin gtNative];
       meta = {
         description = "NixOS configuration";
         homepage = "https://socle.froment.software/";
@@ -257,13 +226,14 @@
     formatter.${system} = pkgs.alejandra;
 
     devShells.${system}.default = pkgs.mkShell {
-      # (cargo and rustc: the toolkit's text library)
+      # (cargo and rustc: only needed when editing ext/gui_toolkit/native locally; GT_NATIVE_PREBUILT reuses the built archive)
       packages = [odin] ++ (with pkgs; [cargo rustc]) ++ preCommitCheck.enabledPackages;
       buildInputs = [pkgs.fontconfig];
       shellHook =
         preCommitCheck.shellHook
         + ''
           export LD_LIBRARY_PATH=${lib.makeLibraryPath runtime}
+          export GT_NATIVE_PREBUILT=${gtNative}
         '';
     };
   };

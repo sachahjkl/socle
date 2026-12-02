@@ -37,6 +37,10 @@ jobs:
           ref: ${{ env.TAG }}
           submodules: recursive
       - uses: DeterminateSystems/nix-installer-action@v16
+        with:
+          extra-conf: |
+            extra-substituters = https://cache.froment.software
+            extra-trusted-public-keys = homelab-cache-1:ZaUHSv8slKsAKc9kd0AGI8p1HUjUumfho7ShgUVlnUg=
       - uses: DeterminateSystems/magic-nix-cache-action@v8
       - name: Images
         run: |

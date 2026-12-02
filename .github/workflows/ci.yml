@@ -26,6 +26,10 @@ jobs:
         with:
           submodules: recursive
       - uses: DeterminateSystems/nix-installer-action@v16
+        with:
+          extra-conf: |
+            extra-substituters = https://cache.froment.software
+            extra-trusted-public-keys = homelab-cache-1:ZaUHSv8slKsAKc9kd0AGI8p1HUjUumfho7ShgUVlnUg=
       - uses: DeterminateSystems/magic-nix-cache-action@v8
       # (the outputs' shape without builds, then the checks and the package built by nix build: under lazy trees,
       # `nix flake check` builds from sources that it never writes to the store, "path ... is not valid")
@@ -34,6 +38,8 @@ jobs:
       - name: checks and package
         run: nix build --no-link -L .#checks.x86_64-linux.pre-commit .#checks.x86_64-linux.layers .#checks.x86_64-linux.templates .#checks.x86_64-linux.homes .#socle
       - name: socletool and tests
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           nix develop --command sh -c '
             set -e
