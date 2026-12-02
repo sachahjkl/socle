@@ -3,6 +3,11 @@
 All notable changes to socle are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the versions follow [semantic versioning](https://semver.org/).
 
+## [0.12.6] - 2026-12-02 23:50
+
+### Changed
+- **Direct Vulkan renderer and smaller binary (gui_toolkit v0.375.0)**: Socle draws directly on Vulkan without wgpu-native, links with `-Wl,--gc-sections` for a smaller Linux binary, and reuses prebuilt `gt_native` in Nix and CI builds.
+
 ## [0.12.5] - 2026-12-01 13:32
 
 ### Changed
@@ -134,6 +139,7 @@ and the versions follow [semantic versioning](https://semver.org/).
 - **The site and the film**: socle.froment.software presents socle with a film of its window, driven as a person uses it.
 - **The design of socle**: what it does and how, in the intent (src/md), with ten mockups of its screens and its mark.
 
+[0.12.6]: https://github.com/sachahjkl/socle/releases/tag/v0.12.6
 [0.12.5]: https://github.com/sachahjkl/socle/releases/tag/v0.12.5
 [0.12.4]: https://github.com/sachahjkl/socle/releases/tag/v0.12.4
 [0.12.3]: https://github.com/sachahjkl/socle/releases/tag/v0.12.3
