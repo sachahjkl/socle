@@ -105,5 +105,4 @@ These tests come before any window, because each one can break the design:
   that outlives the window
 - [infrastructure/debug-panels.md](infrastructure/debug-panels.md): the debug panels, one per state machine; values
   watched where a change would lie, acts that simulate through the real paths, the demo's own simulations
-- [infrastructure/formula-port.md](infrastructure/formula-port.md): the pure-Formula NixOS Configuration Studio port
   over `gui_toolkit/src_fm`, its `gt:tasks` worker channels, `flake.lock` parser, and headless verification
