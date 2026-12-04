@@ -1,0 +1,3 @@
+type: Added
+
+**Pure-Formula Socle NixOS Configuration Studio (`src_fm/`, `build.fm`, `tests_fm/`)**: standalone Formula desktop studio with non-blocking `gt:tasks` workspace scanning, `flake.lock` JSON parsing with `formula:temporal` UTC timestamps and follows edges, 3-tab UI (Modules with sticky tree view + syntax-highlighted editor + `gt:undo` + live Myers `gt:diff` + atomic save, sortable fuzzy-filtered Inputs table, and Overview/Generations with host cards, dry-run check preview/logs, Settings, Command Palette `Ctrl+K`, and toasts), plus strictly headless tests and `--frames=N` / `--bench` benchmark support.

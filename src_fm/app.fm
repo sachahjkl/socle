@@ -1,0 +1,871 @@
+module socle_fm
+
+// Pure-Formula Socle (NixOS Configuration Studio) immediate-mode application UI.
+// Three-tab architecture over `gt:ui`, `gt:host`, `gt:tasks`, `gt:syntax`,
+// `gt:undo`, `gt:diff`, `gt:prefs_page`, `gt:config`, and `gt:shortcuts`:
+//   - Tab 0: Modules (sticky tree_view + syntax-highlighted text_area + live Myers diff)
+//   - Tab 1: Inputs (flake.lock) (fuzzy filter + sortable virtualized data_table)
+//   - Tab 2: Overview / Generations (hosts, pending changes, check/dry-run preview & logs, settings)
+// Zero globals. Never blocks the UI thread on disk or subprocess I/O.
+
+import "formula:format"
+import "formula:memory"
+import "formula:strings"
+import "gt:base"
+import "gt:config"
+import "gt:diff"
+import "gt:font"
+import "gt:fsx"
+import "gt:host"
+import "gt:prefs_page"
+import "gt:render"
+import "gt:shortcuts"
+import "gt:syntax"
+import "gt:tasks"
+import "gt:ui"
+import "gt:undo"
+
+INPUT_BIT_WORDS :: (MAX_LOCK_INPUTS + 63) / 64
+PALETTE_ITEMS_N :: 10
+CHECK_LOG_CAP   :: 256
+
+Socle_App :: struct {
+	shared:             host.Shared,
+	main:               host.Host,
+
+	// Repository path and async worker state.
+	repo_buf:           [256]u8,
+	repo_len:           int,
+	scanning:           bool,
+	loading_file:       bool,
+	saving_file:        bool,
+	scan_ready:         bool,
+	has_flake_nix:      bool,
+	has_flake_lock:     bool,
+
+	// Worker job payloads (owned by `Socle_App`, torn down via `pool_cancel_and_wait`).
+	scan_job:           Workspace_Scan_Job,
+	load_job:           Load_File_Job,
+	save_job:           Save_File_Job,
+	check_job:          Check_Job,
+
+	// Discovered workspace files & hosts (copied cleanly on scan completion).
+	files:              [MAX_WORKSPACE_FILES]Workspace_File,
+	file_count:         int,
+	hosts:              [MAX_HOSTS]Host_Summary,
+	host_count:         int,
+	selected_host:      int,
+	lock:               Flake_Lock,
+
+	// Top-level 3 tabs.
+	tabs:               [3]ui.Pane_Tab,
+	tabs_state:         ui.Pane_Tabs_State,
+	active_tab:         int,
+
+	// Tab 0: Modules (Tree + Editor + Diff).
+	left_split:         ui.Dock_Split,
+	right_split:        ui.Dock_Split,
+	group_expanded:     [5]bool,
+	tree_rows:          [MAX_TREE_ROWS]ui.Tree_Row,
+	tree_parents:       [MAX_TREE_ROWS]int,
+	tree_ends:          [MAX_TREE_ROWS]int,
+	tree_file_map:      [MAX_TREE_ROWS]int,  // index into `files`, or -1 for header
+	tree_group_map:     [MAX_TREE_ROWS]int,  // File_Group index for header, or -1
+	tree_row_count:     int,
+	tree_idx:           ui.Tree_Index,
+	tree_selected:      int,
+	active_buf:         Module_Buffer,
+
+	// Tab 1: Inputs (`flake.lock`) filter + sortable virtualized table.
+	input_filter:       ui.Line_Edit,
+	input_direct_only:  bool,
+	input_cols:         [5]ui.Table_Column,
+	input_table_state:  ui.Data_Table_State,
+	input_bits:         [INPUT_BIT_WORDS]u64,
+	input_keys:         [MAX_LOCK_INPUTS]ui.Table_Sort_Key,
+	input_vis_count:    int,
+
+	// Tab 2: Overview / Generations + Rebuild Check + Settings.
+	overview_subtab:    int, // 0 = Studio Overview, 1 = Settings & Diagnostics
+	check_action_idx:   int, // 0..2 matching Check_Action
+	check_log_lines:    [CHECK_LOG_CAP]string,
+	check_log_count:    int,
+	prefs:              prefs_page.State,
+	cfg:                config.Store,
+
+	// Global shortcuts, Command Palette (`Ctrl+K`), Toasts.
+	reg:                shortcuts.Registry,
+	palette:            ui.Command_Palette,
+	palette_items:      [PALETTE_ITEMS_N]ui.Command_Item,
+	toasts:             ui.Toast_Host,
+}
+
+socle_repo_path :: proc "contextless" (app: ^Socle_App) -> string {
+	if app == nil do return ""
+	return fixed_str_get(app.repo_buf[:], app.repo_len)
+}
+
+socle_selected_host_name :: proc "contextless" (app: ^Socle_App) -> string {
+	if app == nil || app.host_count <= 0 do return "default"
+	idx := app.selected_host
+	if idx < 0 || idx >= app.host_count do idx = 0
+	return host_summary_name(&app.hosts[idx])
+}
+
+@(private)
+file_group_title :: proc "contextless" (g: File_Group) -> string {
+	switch g {
+	case .Root:      return "Flake Root"
+	case .Hosts:     return "Hosts"
+	case .Modules:   return "Modules"
+	case .Templates: return "Templates"
+	case .Other:     return "Other"
+	}
+	return "Other"
+}
+
+// Rebuilds the flat tree rows and O(depth) sticky-parent `Tree_Index` only when
+// the workspace file list or a folder's expanded state changes (never per frame).
+socle_rebuild_tree :: proc "contextless" (app: ^Socle_App) {
+	if app == nil do return
+	row_n := 0
+	for gi in 0 ..< 5 {
+		grp := File_Group(gi)
+		// Count files in this group first so empty sections are omitted.
+		cnt := 0
+		for fi in 0 ..< app.file_count {
+			if app.files[fi].group == grp do cnt += 1
+		}
+		if cnt == 0 do continue
+		if row_n >= MAX_TREE_ROWS do break
+
+		exp := app.group_expanded[gi]
+		app.tree_rows[row_n] = ui.Tree_Row{
+			id           = u64(1000 + gi),
+			label        = file_group_title(grp),
+			depth        = 0,
+			has_children = true,
+			expanded     = exp,
+		}
+		app.tree_file_map[row_n] = -1
+		app.tree_group_map[row_n] = gi
+		row_n += 1
+
+		if exp {
+			for fi in 0 ..< app.file_count {
+				if app.files[fi].group != grp do continue
+				if row_n >= MAX_TREE_ROWS do break
+				lbl := workspace_file_name(&app.files[fi])
+				if grp == .Hosts || grp == .Modules {
+					// Show relative path under its directory when nested so host configs are distinguishable.
+					rel := workspace_file_rel(&app.files[fi])
+					if len(rel) > 0 do lbl = rel
+				}
+				app.tree_rows[row_n] = ui.Tree_Row{
+					id           = u64(2000 + fi),
+					label        = lbl,
+					depth        = 1,
+					has_children = false,
+					expanded     = false,
+				}
+				app.tree_file_map[row_n] = fi
+				app.tree_group_map[row_n] = -1
+				row_n += 1
+			}
+		}
+	}
+	app.tree_row_count = row_n
+	app.tree_idx = ui.tree_index_build(app.tree_rows[:row_n], app.tree_parents[:row_n], app.tree_ends[:row_n])
+	if app.tree_selected >= row_n do app.tree_selected = row_n - 1
+	if app.tree_selected < 0 && row_n > 0 do app.tree_selected = 0
+}
+
+// Rebuilds the filtered + sorted view of `flake.lock` inputs via `ui.fuzzy_score`
+// and `formula:sort.pdq_sort` (called only on data/filter/sort change).
+socle_rebuild_input_view :: proc(app: ^Socle_App) {
+	if app == nil do return
+	query := ui.line_edit_string(&app.input_filter)
+	vis := 0
+	for i in 0 ..< app.lock.count {
+		inp := &app.lock.inputs[i]
+		if app.input_direct_only && !inp.is_root_input do continue
+		if len(query) > 0 {
+			_, m_name := ui.fuzzy_score(query, input_name(inp))
+			_, m_src := ui.fuzzy_score(query, input_source(inp))
+			_, m_fol := ui.fuzzy_score(query, input_follows_summary(inp))
+			_, m_rev := ui.fuzzy_score(query, input_rev_short(inp))
+			if !m_name && !m_src && !m_fol && !m_rev do continue
+		}
+		app.input_keys[vis] = ui.Table_Sort_Key{
+			row_index = i,
+			num_key   = inp.last_modified,
+			str_key   = input_name(inp),
+		}
+		vis += 1
+	}
+	app.input_vis_count = vis
+
+	if vis > 1 && app.input_table_state.sort_col >= 0 && app.input_table_state.sort_dir != .None {
+		col := app.input_table_state.sort_col
+		desc := app.input_table_state.sort_dir == .Desc
+		if col == 3 {
+			for k in 0 ..< vis {
+				app.input_keys[k].num_key = app.lock.inputs[app.input_keys[k].row_index].last_modified
+			}
+			ui.table_sort_keys_numeric(app.input_keys[:vis], desc)
+		} else {
+			for k in 0 ..< vis {
+				inp := &app.lock.inputs[app.input_keys[k].row_index]
+				switch col {
+				case 0: app.input_keys[k].str_key = input_name(inp)
+				case 1: app.input_keys[k].str_key = input_source(inp)
+				case 2: app.input_keys[k].str_key = input_rev_short(inp)
+				case 4: app.input_keys[k].str_key = input_follows_summary(inp)
+				}
+			}
+			ui.table_sort_keys_string(app.input_keys[:vis], desc)
+		}
+	}
+
+	if app.input_table_state.selected_row >= vis {
+		app.input_table_state.selected_row = vis - 1
+	}
+}
+
+@(private)
+socle_rebuild_check_log_lines :: proc "contextless" (app: ^Socle_App) {
+	if app == nil do return
+	txt := fixed_str_get(app.check_job.output_buf[:], app.check_job.output_len)
+	app.check_log_count = 0
+	if len(txt) == 0 do return
+
+	start := 0
+	for i in 0 ..< len(txt) {
+		if txt[i] == '\n' {
+			if app.check_log_count < CHECK_LOG_CAP {
+				end := i
+				if end > start && txt[end - 1] == '\r' do end -= 1
+				app.check_log_lines[app.check_log_count] = txt[start:end]
+				app.check_log_count += 1
+			}
+			start = i + 1
+		}
+	}
+	if start <= len(txt) && app.check_log_count < CHECK_LOG_CAP {
+		end := len(txt)
+		if end > start && txt[end - 1] == '\r' do end -= 1
+		if end > start || app.check_log_count == 0 {
+			app.check_log_lines[app.check_log_count] = txt[start:end]
+			app.check_log_count += 1
+		}
+	}
+}
+
+socle_input_cell :: proc "contextless" (user_data: rawptr, vis_row: int, col: int, buf: []u8) -> string {
+	_ = buf
+	app := (^Socle_App)(user_data)
+	if app == nil || vis_row < 0 || vis_row >= app.input_vis_count do return ""
+	idx := app.input_keys[vis_row].row_index
+	if idx < 0 || idx >= app.lock.count do return ""
+	inp := &app.lock.inputs[idx]
+	switch col {
+	case 0: return input_name(inp)
+	case 1: return input_source(inp)
+	case 2: return input_rev_short(inp)
+	case 3: return input_updated_utc(inp)
+	case 4: return input_follows_summary(inp)
+	}
+	return ""
+}
+
+socle_app_init :: proc(app: ^Socle_App, repo_path: string) {
+	if app == nil do return
+	app.repo_len = fixed_str_set(app.repo_buf[:], repo_path)
+
+	app.tabs = [3]ui.Pane_Tab{
+		{id = 1, title = "Modules", closable = false, dirty = false},
+		{id = 2, title = "Inputs (flake.lock)", closable = false, dirty = false},
+		{id = 3, title = "Overview / Generations", closable = false, dirty = false},
+	}
+	ui.pane_tabs_state_init(&app.tabs_state)
+	app.active_tab = 0
+
+	// Tab 0 layout + buffer.
+	app.left_split = ui.dock_split_make(true, 0.24, 0.14, 0.45)
+	app.right_split = ui.dock_split_make(true, 0.62, 0.25, 0.85)
+	for i in 0 ..< 5 do app.group_expanded[i] = true
+	module_buffer_init(&app.active_buf)
+
+	// Tab 1 table columns.
+	app.input_cols = [5]ui.Table_Column{
+		{title = "Name", width = 170.0, min_width = 90.0, sortable = true},
+		{title = "Source", width = 300.0, min_width = 140.0, sortable = true},
+		{title = "Rev", width = 96.0, min_width = 72.0, sortable = true},
+		{title = "Updated (UTC)", width = 186.0, min_width = 130.0, sortable = true},
+		{title = "Follows", width = 280.0, min_width = 120.0, sortable = true},
+	}
+	ui.table_state_init(&app.input_table_state, false, app.input_bits[:])
+
+	// Tab 2 settings + config store.
+	app.overview_subtab = 0
+	app.check_action_idx = int(Check_Action.Flake_Check)
+	prefs_page.state_init(&app.prefs, .Dark)
+	config.store_init(&app.cfg)
+	prefs_page.register_config_defaults(&app.cfg)
+	_ = config.define_string(&app.cfg, "socle.repo", repo_path)
+	_ = config.define_string(&app.cfg, "socle.host", "default")
+
+	// Scoped shortcut registry (`Ctrl+K` command palette, `Ctrl+S` save, etc.).
+	shortcuts.registry_init(&app.reg)
+	_ = shortcuts.registry_register(&app.reg, "pal.open", "Open Command Palette", "Ctrl+K", .Global, "Navigation")
+	_ = shortcuts.registry_register(&app.reg, "doc.save", "Save Active Module (Atomic)", "Ctrl+S", .Window, "Editor")
+	_ = shortcuts.registry_register(&app.reg, "repo.rescan", "Rescan Flake Repository", "Ctrl+R", .Window, "Workspace")
+	_ = shortcuts.registry_register(&app.reg, "tab.modules", "Show Modules Tab", "Ctrl+1", .Window, "Navigation")
+	_ = shortcuts.registry_register(&app.reg, "tab.inputs", "Show Inputs (flake.lock) Tab", "Ctrl+2", .Window, "Navigation")
+	_ = shortcuts.registry_register(&app.reg, "tab.overview", "Show Overview / Generations Tab", "Ctrl+3", .Window, "Navigation")
+	_ = shortcuts.registry_register(&app.reg, "theme.cycle", "Cycle Theme Preset", "Ctrl+T", .Global, "Appearance")
+	_ = shortcuts.registry_register(&app.reg, "edit.undo", "Undo Edit", "Ctrl+Z", .Widget, "Editor")
+	_ = shortcuts.registry_register(&app.reg, "edit.redo", "Redo Edit", "Ctrl+Y", .Widget, "Editor")
+
+	app.palette_items = [PALETTE_ITEMS_N]ui.Command_Item{
+		{id = "tab.modules", label = "Switch to Modules & Diff", shortcut = "Ctrl+1"},
+		{id = "tab.inputs", label = "Switch to Inputs (flake.lock)", shortcut = "Ctrl+2"},
+		{id = "tab.overview", label = "Switch to Overview / Generations", shortcut = "Ctrl+3"},
+		{id = "doc.save", label = "Save Active Module Atomically", shortcut = "Ctrl+S"},
+		{id = "repo.rescan", label = "Rescan Flake Repository", shortcut = "Ctrl+R"},
+		{id = "open.flake", label = "Open flake.nix", shortcut = ""},
+		{id = "open.lock", label = "Open flake.lock", shortcut = ""},
+		{id = "check.preview", label = "Preview NixOS Dry-Build Command", shortcut = ""},
+		{id = "prefs.open", label = "Open Settings & Diagnostics", shortcut = ""},
+		{id = "theme.cycle", label = "Cycle Theme Preset", shortcut = "Ctrl+T"},
+	}
+
+	ui.toast_push(&app.toasts, "Socle Formula Studio ready", .Info, 3.0)
+}
+
+// Safely cancels and waits for all background workers before freeing `Socle_App`.
+socle_app_teardown :: proc "contextless" (app: ^Socle_App) {
+	if app == nil do return
+	if app.shared.pool != nil {
+		workspace_teardown(app.shared.pool)
+	}
+}
+
+socle_trigger_scan :: proc "contextless" (app: ^Socle_App, pool: ^tasks.Task_Pool) -> bool {
+	if app == nil || pool == nil || app.repo_len <= 0 do return false
+	ticket := workspace_scan_submit(pool, socle_repo_path(app), &app.scan_job)
+	if ticket.ok {
+		app.scanning = true
+		return true
+	}
+	return false
+}
+
+socle_trigger_load_file :: proc "contextless" (app: ^Socle_App, pool: ^tasks.Task_Pool, file_index: int) -> bool {
+	if app == nil || pool == nil || file_index < 0 || file_index >= app.file_count do return false
+	f := &app.files[file_index]
+	ticket := load_file_submit(
+		pool,
+		file_index,
+		workspace_file_rel(f),
+		workspace_file_full(f),
+		f.language,
+		&app.load_job,
+	)
+	if ticket.ok {
+		app.loading_file = true
+		return true
+	}
+	return false
+}
+
+socle_trigger_save_active :: proc "contextless" (app: ^Socle_App, pool: ^tasks.Task_Pool) -> bool {
+	if app == nil || pool == nil || !app.active_buf.loaded || app.active_buf.full_len <= 0 do return false
+	ticket := save_file_submit(
+		pool,
+		app.active_buf.file_index,
+		module_buffer_rel_path(&app.active_buf),
+		module_buffer_full_path(&app.active_buf),
+		module_buffer_text(&app.active_buf),
+		&app.save_job,
+	)
+	if ticket.ok {
+		app.saving_file = true
+		return true
+	}
+	return false
+}
+
+socle_find_file_by_rel :: proc "contextless" (app: ^Socle_App, rel: string) -> int {
+	if app == nil do return -1
+	for i in 0 ..< app.file_count {
+		if workspace_file_rel(&app.files[i]) == rel do return i
+	}
+	return -1
+}
+
+// Non-blocking poll on the UI thread draining completed `gt:tasks` answers.
+socle_app_poll_tasks :: proc(app: ^Socle_App, pool: ^tasks.Task_Pool) -> int {
+	if app == nil || pool == nil do return 0
+	handled := 0
+	for {
+		res, has := tasks.pool_poll(pool)
+		if !has do break
+		handled += 1
+
+		if res.channel == CH_SCAN {
+			app.scanning = false
+			if res.ok && app.scan_job.ok {
+				app.has_flake_nix = app.scan_job.has_flake_nix
+				app.has_flake_lock = app.scan_job.has_flake_lock
+				app.file_count = app.scan_job.file_count
+				for i in 0 ..< app.file_count {
+					app.files[i] = app.scan_job.files[i]
+				}
+				app.host_count = app.scan_job.host_count
+				for i in 0 ..< app.host_count {
+					app.hosts[i] = app.scan_job.hosts[i]
+				}
+				if app.selected_host >= app.host_count do app.selected_host = 0
+				flake_lock_copy(&app.lock, &app.scan_job.lock)
+				app.scan_ready = true
+
+				socle_rebuild_tree(app)
+				socle_rebuild_input_view(app)
+
+				if app.host_count > 0 {
+					_ = config.set_string(&app.cfg, "socle.host", socle_selected_host_name(app))
+				}
+
+				// Auto-open the first discovered module (prefer `flake.nix`) if no buffer is loaded yet.
+				if !app.active_buf.loaded && app.file_count > 0 {
+					first_idx := socle_find_file_by_rel(app, "flake.nix")
+					if first_idx < 0 do first_idx = 0
+					_ = socle_trigger_load_file(app, pool, first_idx)
+				}
+
+				tbuf: [128]u8
+				ta := memory.arena_make(tbuf[:])
+				targs := [3]format.Value{format.value(app.file_count), format.value(app.host_count), format.value(app.lock.count)}
+				if msg, ok_f := format.format_arena(&ta, "Scanned {0} files, {1} hosts, {2} locked inputs", targs[:]); ok_f {
+					ui.toast_push(&app.toasts, msg, .Success, 3.0)
+				}
+			} else {
+				ui.toast_push(&app.toasts, "Workspace scan failed", .Warn, 3.5)
+			}
+		} else if res.channel == CH_LOAD {
+			app.loading_file = false
+			if res.ok && app.load_job.ok {
+				content := fixed_str_get(app.load_job.content_buf[:], app.load_job.content_len)
+				module_buffer_load(
+					&app.active_buf,
+					app.load_job.file_index,
+					fixed_str_get(app.load_job.rel_buf[:], app.load_job.rel_len),
+					fixed_str_get(app.load_job.full_buf[:], app.load_job.full_len),
+					app.load_job.language,
+					content,
+				)
+				// Sync tree selection to the loaded file row.
+				for ri in 0 ..< app.tree_row_count {
+					if app.tree_file_map[ri] == app.load_job.file_index {
+						app.tree_selected = ri
+						break
+					}
+				}
+			} else {
+				ui.toast_push(&app.toasts, "Failed to load file", .Danger, 3.5)
+			}
+		} else if res.channel == CH_SAVE {
+			app.saving_file = false
+			if res.ok && app.save_job.ok {
+				saved_txt := fixed_str_get(app.save_job.payload_buf[:], app.save_job.payload_len)
+				module_buffer_mark_saved(&app.active_buf, saved_txt)
+				ui.toast_push(&app.toasts, "Saved atomically to disk", .Success, 2.5)
+			} else {
+				ui.toast_push(&app.toasts, "Atomic save failed", .Danger, 3.5)
+			}
+		} else if res.channel == CH_CHECK {
+			socle_rebuild_check_log_lines(app)
+			if res.ok && app.check_job.ok {
+				ui.toast_push(&app.toasts, "Flake check passed", .Success, 3.0)
+			} else {
+				ui.toast_push(&app.toasts, "Flake check finished with errors", .Warn, 3.5)
+			}
+		}
+	}
+	return handled
+}
+
+@(private)
+socle_dispatch_command :: proc(app: ^Socle_App, h: ^host.Host, cmd_id: string) {
+	s := h.state
+	pool := h.shared.pool
+	if cmd_id == "pal.open" {
+		app.palette.open = !app.palette.open
+	} else if cmd_id == "tab.modules" {
+		app.active_tab = 0
+	} else if cmd_id == "tab.inputs" {
+		app.active_tab = 1
+	} else if cmd_id == "tab.overview" {
+		app.active_tab = 2
+	} else if cmd_id == "doc.save" {
+		if !socle_trigger_save_active(app, pool) {
+			ui.toast_push(&app.toasts, "No open file to save", .Warn, 2.5)
+		}
+	} else if cmd_id == "repo.rescan" {
+		_ = socle_trigger_scan(app, pool)
+	} else if cmd_id == "open.flake" {
+		idx := socle_find_file_by_rel(app, "flake.nix")
+		if idx >= 0 {
+			app.active_tab = 0
+			_ = socle_trigger_load_file(app, pool, idx)
+		}
+	} else if cmd_id == "open.lock" {
+		idx := socle_find_file_by_rel(app, "flake.lock")
+		if idx >= 0 {
+			app.active_tab = 0
+			_ = socle_trigger_load_file(app, pool, idx)
+		}
+	} else if cmd_id == "check.preview" {
+		app.active_tab = 2
+		app.overview_subtab = 0
+		app.check_action_idx = int(Check_Action.Dry_Build)
+	} else if cmd_id == "prefs.open" {
+		app.active_tab = 2
+		app.overview_subtab = 1
+	} else if cmd_id == "theme.cycle" {
+		app.prefs.preset_idx = (app.prefs.preset_idx + 1) & 3
+		prefs_page.apply_to_ui(&app.prefs, s)
+		prefs_page.sync_to_config(&app.prefs, &app.cfg)
+		h.background = s.theme.background
+		ui.toast_push(&app.toasts, "Theme switched", .Info, 2.0)
+	}
+}
+
+@(private)
+draw_modules_tab :: proc(app: ^Socle_App, h: ^host.Host, body_h: f32) {
+	s := h.state
+	pool := h.shared.pool
+
+	// Editor toolbar: active file, Undo/Redo, Atomic Save, Reload, Diff stats.
+	if ui.row_begin(s, 8.0) {
+		rel := module_buffer_rel_path(&app.active_buf)
+		_ = ui.label(s, rel if len(rel) > 0 else "No file selected")
+		if ui.button(s, "mod_undo", "Undo", .Secondary).clicked {
+			if ui.text_area_undo(&app.active_buf.text_area) {
+				app.active_buf.diff_dirty = true
+			}
+		}
+		if ui.button(s, "mod_redo", "Redo", .Secondary).clicked {
+			if ui.text_area_redo(&app.active_buf.text_area) {
+				app.active_buf.diff_dirty = true
+			}
+		}
+		dirty := module_buffer_is_dirty(&app.active_buf)
+		save_intent := ui.Button_Intent.Primary if dirty else ui.Button_Intent.Secondary
+		if ui.button(s, "mod_save", "Save (Ctrl+S)", save_intent).clicked {
+			_ = socle_trigger_save_active(app, pool)
+		}
+		if ui.button(s, "mod_reload", "Reload", .Ghost).clicked {
+			if app.active_buf.file_index >= 0 {
+				_ = socle_trigger_load_file(app, pool, app.active_buf.file_index)
+			}
+		}
+
+		sbuf: [96]u8
+		sa := memory.arena_make(sbuf[:])
+		sargs := [3]format.Value{
+			format.value(app.active_buf.diff_result.added),
+			format.value(app.active_buf.diff_result.deleted),
+			format.value(len(app.active_buf.diff_result.hunks)),
+		}
+		if st, ok := format.format_arena(&sa, "+{0} / -{1} ({2} hunks)", sargs[:]); ok {
+			_ = ui.label(s, st, true)
+		}
+		ui.row_end(s)
+	}
+
+	pane_h := body_h - 38.0
+	if pane_h < 180.0 do pane_h = 180.0
+
+	if ui.dock_split_begin(s, "socle_left_split", &app.left_split, pane_h) {
+		// Left pane: sticky tree_view of flake files.
+		if app.tree_row_count > 0 {
+			tr := ui.tree_view(s, "flake_tree", app.tree_rows[:app.tree_row_count], app.tree_idx, &app.tree_selected, 22.0, pane_h - 8.0)
+			if tr.toggled_row >= 0 && tr.toggled_row < app.tree_row_count {
+				g := app.tree_group_map[tr.toggled_row]
+				if g >= 0 && g < 5 {
+					app.group_expanded[g] = !app.group_expanded[g]
+					socle_rebuild_tree(app)
+				}
+			} else if tr.clicked_row >= 0 && tr.clicked_row < app.tree_row_count {
+				fi := app.tree_file_map[tr.clicked_row]
+				if fi >= 0 && fi != app.active_buf.file_index {
+					_ = socle_trigger_load_file(app, pool, fi)
+				}
+			}
+		} else {
+			_ = ui.label(s, "No flake files discovered.", true)
+		}
+
+		ui.dock_split_second(s)
+		if ui.dock_split_begin(s, "socle_right_split", &app.right_split, pane_h) {
+			// Center pane: syntax-highlighted Nix / JSON text_area with gt:undo.
+			er := ui.text_area(s, "module_editor", &app.active_buf.text_area, pane_h - 8.0)
+			if er.changed do app.active_buf.diff_dirty = true
+			if app.active_buf.diff_dirty do module_buffer_recompute_diff(&app.active_buf)
+
+			ui.dock_split_second(s)
+			// Right pane: live Myers diff against on-disk baseline.
+			edits := app.active_buf.diff_result.edits
+			vl := ui.virtual_list_begin(s, "module_diff", len(edits), 20.0, pane_h - 8.0)
+			fs := ui.font_size(s)
+			for i in vl.first ..< vl.last {
+				e := edits[i]
+				rr := ui.virtual_list_row_rect(vl, i)
+				bg := s.theme.well
+				pfx := "  "
+				ink := s.theme.text_weak
+				if e.kind == .Insert {
+					bg = base.color_with_alpha(s.theme.good, 44)
+					pfx = "+ "
+					ink = s.theme.text
+				} else if e.kind == .Delete {
+					bg = base.color_with_alpha(s.theme.danger, 50)
+					pfx = "- "
+					ink = s.theme.text
+				}
+				render.draw_fill_rect(s.draw_list, rr, bg)
+				render.draw_text(s.draw_list, rr.x + 4.0, rr.y + 2.0, pfx, fs, ink)
+				render.draw_text(s.draw_list, rr.x + 22.0, rr.y + 2.0, e.line, fs, ink)
+			}
+			ui.virtual_list_end(s, vl, len(edits))
+			ui.dock_split_end(s)
+		}
+		ui.dock_split_end(s)
+	}
+}
+
+@(private)
+draw_inputs_tab :: proc(app: ^Socle_App, body_h: f32) {
+	s := app.main.state
+
+	// Filter bar + direct-only toggle + lock summary.
+	if ui.row_begin(s, 10.0) {
+		ui.next(s, ui.Layout_Hint{width = ui.px(280.0)})
+		fr := ui.line_edit(s, "lock_filter", &app.input_filter, "Filter inputs by name, source, follows...")
+		direct_changed := ui.checkbox(s, "direct_only", "Direct root inputs only", &app.input_direct_only)
+		if fr.changed || direct_changed {
+			socle_rebuild_input_view(app)
+		}
+
+		cbuf: [128]u8
+		ca := memory.arena_make(cbuf[:])
+		cargs := [3]format.Value{
+			format.value(app.input_vis_count),
+			format.value(app.lock.count),
+			format.value(app.lock.version),
+		}
+		if txt, ok := format.format_arena(&ca, "{0} / {1} inputs (lock v{2})", cargs[:]); ok {
+			_ = ui.label(s, txt, true)
+		}
+		ui.row_end(s)
+	}
+
+	table_h := body_h - 104.0
+	if table_h < 180.0 do table_h = 180.0
+
+	tr := ui.data_table(
+		s,
+		"flake_inputs_tbl",
+		app.input_cols[:],
+		app.input_vis_count,
+		&app.input_table_state,
+		socle_input_cell,
+		rawptr(app),
+		24.0,
+		table_h,
+	)
+	if tr.sort_changed {
+		socle_rebuild_input_view(app)
+	}
+
+	// Selected input detail strip.
+	sel := app.input_table_state.selected_row
+	if sel >= 0 && sel < app.input_vis_count {
+		inp := &app.lock.inputs[app.input_keys[sel].row_index]
+		dbuf: [256]u8
+		da := memory.arena_make(dbuf[:])
+		dargs := [4]format.Value{
+			format.value(input_name(inp)),
+			format.value(input_source_kind_name(inp.source_kind)),
+			format.value(input_rev(inp)),
+			format.value(input_nar_hash(inp)),
+		}
+		if detail, ok := format.format_arena(&da, "{0} [{1}]  rev: {2}  nar: {3}", dargs[:]); ok {
+			_ = ui.label(s, detail, true)
+		}
+	} else {
+		_ = ui.label(s, "Select an input row to inspect full revision and narHash.", true)
+	}
+}
+
+@(private)
+draw_overview_tab :: proc(app: ^Socle_App, h: ^host.Host, body_h: f32) {
+	s := h.state
+	pool := h.shared.pool
+
+	subtabs := [2]string{"Studio Overview", "Settings & Diagnostics"}
+	_ = ui.tabs(s, "ov_subtabs", subtabs[:], &app.overview_subtab)
+
+	if app.overview_subtab == 1 {
+		pr := prefs_page.draw(s, "socle_prefs", &app.prefs, &app.reg)
+		if pr.theme_changed {
+			h.background = s.theme.background
+			prefs_page.sync_to_config(&app.prefs, &app.cfg)
+		}
+		return
+	}
+
+	// 1. Host summary cards row.
+	if ui.row_begin(s, 10.0) {
+		_ = ui.label(s, "Hosts:")
+		if app.host_count == 0 {
+			_ = ui.label(s, "No hosts/ directory discovered (using default target)", true)
+		} else {
+			for i in 0 ..< app.host_count {
+				h_name := host_summary_name(&app.hosts[i])
+				intent := ui.Button_Intent.Primary if app.selected_host == i else ui.Button_Intent.Secondary
+				if ui.button(s, h_name, h_name, intent).clicked {
+					app.selected_host = i
+					_ = config.set_string(&app.cfg, "socle.host", h_name)
+				}
+			}
+		}
+		ui.row_end(s)
+	}
+
+	// 2. Repository & pending-changes summary strip.
+	if ui.row_begin(s, 12.0) {
+		pbuf: [192]u8
+		pa := memory.arena_make(pbuf[:])
+		dirty_txt := "modified" if module_buffer_is_dirty(&app.active_buf) else "clean"
+		pargs := [5]format.Value{
+			format.value(socle_selected_host_name(app)),
+			format.value(app.file_count),
+			format.value(app.lock.root_input_count),
+			format.value(dirty_txt),
+			format.value(app.active_buf.diff_result.added + app.active_buf.diff_result.deleted),
+		}
+		if summary, ok := format.format_arena(&pa, "Host: {0}  |  Files: {1}  |  Direct Inputs: {2}  |  Buffer: {3} ({4} changed lines)", pargs[:]); ok {
+			_ = ui.label(s, summary)
+		}
+		if module_buffer_is_dirty(&app.active_buf) {
+			if ui.button(s, "ov_save", "Save Pending Edits", .Primary).clicked {
+				_ = socle_trigger_save_active(app, pool)
+			}
+		}
+		ui.row_end(s)
+	}
+
+	// 3. Rebuild / Check command selector & preview.
+	action_labels := [3]string{"Flake Check", "NixOS Dry-Build", "Flake Show"}
+	if ui.row_begin(s, 8.0) {
+		_ = ui.label(s, "Check Action:")
+		for i in 0 ..< 3 {
+			intent := ui.Button_Intent.Primary if app.check_action_idx == i else ui.Button_Intent.Secondary
+			if ui.button(s, action_labels[i], action_labels[i], intent).clicked {
+				app.check_action_idx = i
+			}
+		}
+		run_lbl := "Running..." if app.check_job.state == .Running else "Run Check"
+		if ui.button(s, "run_chk", run_lbl, .Primary).clicked && app.check_job.state != .Running {
+			_ = check_submit_async(
+				pool,
+				socle_repo_path(app),
+				socle_selected_host_name(app),
+				Check_Action(app.check_action_idx),
+				&app.check_job,
+			)
+		}
+		ui.row_end(s)
+	}
+
+	prev_buf: [256]u8
+	preview := check_format_preview(Check_Action(app.check_action_idx), socle_selected_host_name(app), prev_buf[:])
+	if ui.row_begin(s, 8.0) {
+		_ = ui.label(s, "Command Preview:", true)
+		_ = ui.label(s, preview)
+		ui.row_end(s)
+	}
+
+	// 4. Captured dry-run / rebuild log viewer.
+	log_h := body_h - 210.0
+	if log_h < 140.0 do log_h = 140.0
+	vl := ui.virtual_list_begin(s, "check_log", app.check_log_count, 20.0, log_h)
+	fs := ui.font_size(s)
+	for i in vl.first ..< vl.last {
+		rr := ui.virtual_list_row_rect(vl, i)
+		render.draw_text(s.draw_list, rr.x + 6.0, rr.y + 2.0, app.check_log_lines[i], fs, s.theme.text)
+	}
+	ui.virtual_list_end(s, vl, app.check_log_count)
+}
+
+socle_app_build :: proc(h: ^host.Host, size: host.Vec2) {
+	app := (^Socle_App)(h.user)
+	s := h.state
+
+	// Drain non-blocking background worker answers (`gt:tasks`) on each frame.
+	if h.shared.pool != nil {
+		_ = socle_app_poll_tasks(app, h.shared.pool)
+	}
+
+	// Global & window shortcut dispatch via `gt:shortcuts`.
+	for i in 0 ..< s.key_count {
+		_, cmd_id, matched := shortcuts.registry_match_event(&app.reg, s.key_events[i], .Window)
+		if matched {
+			socle_dispatch_command(app, h, cmd_id)
+		}
+	}
+
+	if ui.column_begin(s, 6.0, 10.0) {
+		// Top studio bar.
+		if ui.row_begin(s, 8.0) {
+			_ = ui.label(s, "Socle")
+			_ = ui.label(s, socle_repo_path(app), true)
+			if ui.button(s, "top_rescan", "Rescan", .Secondary).clicked {
+				_ = socle_trigger_scan(app, h.shared.pool)
+			}
+			if ui.button(s, "top_pal", "Commands (Ctrl+K)", .Primary).clicked {
+				app.palette.open = true
+			}
+			ui.row_end(s)
+		}
+
+		// Sync dirty indicator dot on the Modules tab.
+		app.tabs[0].dirty = module_buffer_is_dirty(&app.active_buf)
+		_ = ui.pane_tabs(s, "socle_tabs", app.tabs[:], &app.active_tab, &app.tabs_state)
+
+		body_h := size.y - 112.0
+		if body_h < 220.0 do body_h = 220.0
+		active_id := app.tabs[app.active_tab].id
+
+		if active_id == 1 {
+			draw_modules_tab(app, h, body_h)
+		} else if active_id == 2 {
+			draw_inputs_tab(app, body_h)
+		} else {
+			draw_overview_tab(app, h, body_h)
+		}
+
+		// Command Palette overlay (`Ctrl+K`).
+		if ci, ok_p := ui.command_palette(s, "socle_pal", &app.palette, app.palette_items[:]); ok_p {
+			if ci >= 0 && ci < len(app.palette_items) {
+				socle_dispatch_command(app, h, app.palette_items[ci].id)
+			}
+		}
+
+		_ = ui.toast_host_draw(s, &app.toasts)
+		ui.column_end(s)
+	}
+}

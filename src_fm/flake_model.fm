@@ -1,0 +1,1285 @@
+module socle_fm
+
+// Pure-Formula NixOS flake domain model:
+//   - RFC 8259 `flake.lock` parser over `formula:json` + `formula:temporal`
+//   - Non-blocking workspace scanner (`gt:fsx` + `gt:tasks`) for `flake.nix`,
+//     `flake.lock`, `hosts/`, and `modules/`
+//   - Open module buffer with `gt:undo`, Myers `gt:diff` against on-disk
+//     baseline, and async atomic save via `gt:fsx.write_file_atomic`
+//   - Non-blocking dry-run / check command runner over `os.run_process_capture_with_options`
+//     on `gt:tasks` with `pool_cancel_and_wait` teardown.
+// Zero globals and zero main-thread disk/process blocking.
+
+import "formula:format"
+import "formula:json"
+import "formula:memory"
+import "formula:os"
+import "formula:path"
+import "formula:sort"
+import "formula:strings"
+import "formula:temporal"
+import "gt:diff"
+import "gt:fsx"
+import "gt:syntax"
+import "gt:tasks"
+import "gt:ui"
+import "gt:undo"
+
+// Dedicated `gt:tasks` channels so concurrent subsystems never cancel each other.
+CH_SCAN  :: u32(1)
+CH_LOAD  :: u32(2)
+CH_SAVE  :: u32(3)
+CH_CHECK :: u32(4)
+
+MAX_LOCK_INPUTS       :: 128
+MAX_FOLLOWS_PER_INPUT :: 8
+MAX_WORKSPACE_FILES   :: 256
+MAX_HOSTS             :: 32
+MAX_TREE_ROWS         :: 320
+
+DOC_BUFFER_CAP   :: 65536
+UNDO_SLAB_CAP    :: 32768
+DIFF_ARENA_CAP   :: 131072
+SCAN_SCRATCH_CAP :: 262144
+CHECK_OUT_CAP    :: 32768
+
+// ============================================================================
+// Fixed-Buffer String Helpers (Zero Dangling Slices Across Struct Copies)
+// ============================================================================
+
+fixed_str_set :: proc "contextless" (dst: []u8, src: string) -> int {
+	if len(dst) == 0 || len(src) == 0 do return 0
+	n := len(src)
+	if n > len(dst) do n = len(dst)
+	_ = memory.bytes_copy(dst[:n], (transmute([]u8)src)[:n])
+	return n
+}
+
+fixed_str_get :: proc "contextless" (buf: []u8, length: int) -> string {
+	if length <= 0 || len(buf) == 0 do return ""
+	n := length
+	if n > len(buf) do n = len(buf)
+	return transmute(string)(buf[:n])
+}
+
+fixed_str_append :: proc "contextless" (dst: []u8, pos: ^int, src: string) {
+	if pos == nil || len(dst) == 0 || len(src) == 0 do return
+	for b in transmute([]u8)src {
+		if pos^ >= len(dst) do return
+		dst[pos^] = b
+		pos^ += 1
+	}
+}
+
+ascii_compare_ci :: proc "contextless" (a: string, b: string) -> int {
+	na := len(a)
+	nb := len(b)
+	n := na if na < nb else nb
+	for i in 0 ..< n {
+		ca := strings.ascii_lower_byte(a[i])
+		cb := strings.ascii_lower_byte(b[i])
+		if ca < cb do return -1
+		if ca > cb do return 1
+	}
+	if na < nb do return -1
+	if na > nb do return 1
+	return 0
+}
+
+// ============================================================================
+// Flake Lock Model & Pure-Formula Parser (`formula:json` + `formula:temporal`)
+// ============================================================================
+
+Input_Source_Kind :: enum u8 {
+	Github   = 0,
+	Flakehub = 1,
+	Tarball  = 2,
+	Git      = 3,
+	Path     = 4,
+	File     = 5,
+	Other    = 6,
+}
+
+Follow_Edge :: struct {
+	input_buf:  [48]u8,
+	input_len:  int,
+	target_buf: [96]u8,
+	target_len: int,
+}
+
+Flake_Input :: struct {
+	name_buf:        [64]u8,
+	name_len:        int,
+	source_kind:     Input_Source_Kind,
+	owner_buf:       [64]u8,
+	owner_len:       int,
+	repo_buf:        [64]u8,
+	repo_len:        int,
+	url_buf:         [256]u8,
+	url_len:         int,
+	local_path_buf:  [128]u8,
+	local_path_len:  int,
+	source_buf:      [128]u8,
+	source_len:      int,
+	rev_buf:         [48]u8,
+	rev_len:         int,
+	rev_short_buf:   [16]u8,
+	rev_short_len:   int,
+	nar_hash_buf:    [80]u8,
+	nar_hash_len:    int,
+	last_modified:   i64,
+	updated_buf:     [32]u8,
+	updated_len:     int,
+	follows:         [MAX_FOLLOWS_PER_INPUT]Follow_Edge,
+	follows_count:   int,
+	follows_buf:     [192]u8,
+	follows_len:     int,
+	is_root_input:   bool,
+	is_flake:        bool,
+}
+
+Flake_Lock :: struct {
+	version:          int,
+	root_name_buf:    [64]u8,
+	root_name_len:    int,
+	inputs:           [MAX_LOCK_INPUTS]Flake_Input,
+	count:            int,
+	root_input_count: int,
+	valid:            bool,
+	error_buf:        [128]u8,
+	error_len:        int,
+}
+
+input_name :: proc "contextless" (inp: ^Flake_Input) -> string {
+	if inp == nil do return ""
+	return fixed_str_get(inp.name_buf[:], inp.name_len)
+}
+
+input_owner :: proc "contextless" (inp: ^Flake_Input) -> string {
+	if inp == nil do return ""
+	return fixed_str_get(inp.owner_buf[:], inp.owner_len)
+}
+
+input_repo :: proc "contextless" (inp: ^Flake_Input) -> string {
+	if inp == nil do return ""
+	return fixed_str_get(inp.repo_buf[:], inp.repo_len)
+}
+
+input_url :: proc "contextless" (inp: ^Flake_Input) -> string {
+	if inp == nil do return ""
+	return fixed_str_get(inp.url_buf[:], inp.url_len)
+}
+
+input_source :: proc "contextless" (inp: ^Flake_Input) -> string {
+	if inp == nil do return ""
+	return fixed_str_get(inp.source_buf[:], inp.source_len)
+}
+
+input_rev :: proc "contextless" (inp: ^Flake_Input) -> string {
+	if inp == nil do return ""
+	return fixed_str_get(inp.rev_buf[:], inp.rev_len)
+}
+
+input_rev_short :: proc "contextless" (inp: ^Flake_Input) -> string {
+	if inp == nil do return ""
+	return fixed_str_get(inp.rev_short_buf[:], inp.rev_short_len)
+}
+
+input_nar_hash :: proc "contextless" (inp: ^Flake_Input) -> string {
+	if inp == nil do return ""
+	return fixed_str_get(inp.nar_hash_buf[:], inp.nar_hash_len)
+}
+
+input_updated_utc :: proc "contextless" (inp: ^Flake_Input) -> string {
+	if inp == nil do return ""
+	return fixed_str_get(inp.updated_buf[:], inp.updated_len)
+}
+
+input_follows_summary :: proc "contextless" (inp: ^Flake_Input) -> string {
+	if inp == nil do return ""
+	return fixed_str_get(inp.follows_buf[:], inp.follows_len)
+}
+
+input_source_kind_name :: proc "contextless" (kind: Input_Source_Kind) -> string {
+	switch kind {
+	case .Github:   return "github"
+	case .Flakehub: return "flakehub"
+	case .Tarball:  return "tarball"
+	case .Git:      return "git"
+	case .Path:     return "path"
+	case .File:     return "file"
+	case .Other:    return "other"
+	}
+	return "other"
+}
+
+// Extracts `owner` and `repo` from a FlakeHub tarball URL such as:
+//   `https://api.flakehub.com/f/pinned/NixOS/nixpkgs/0.2605...`
+//   `https://flakehub.com/f/DeterminateSystems/determinate/3`
+@(private)
+parse_flakehub_owner_repo :: proc "contextless" (url: string) -> (owner: string, repo: string, ok: bool) {
+	marker_pinned := "/f/pinned/"
+	marker_short := "/f/"
+	rest := ""
+	if idx := strings.index_string(url, marker_pinned); idx >= 0 {
+		rest = url[idx + len(marker_pinned):]
+	} else if idx := strings.index_string(url, marker_short); idx >= 0 {
+		rest = url[idx + len(marker_short):]
+	} else {
+		return "", "", false
+	}
+	o, after_o, has_o := strings.cut_byte(rest, '/')
+	if !has_o || len(o) == 0 do return "", "", false
+	r, _, has_r := strings.cut_byte(after_o, '/')
+	if !has_r {
+		r = after_o
+	}
+	if len(r) == 0 do return "", "", false
+	return o, r, true
+}
+
+@(private)
+format_unix_utc_fixed :: proc "contextless" (unix_sec: i64, dst: []u8) -> int {
+	if unix_sec <= 0 {
+		return fixed_str_set(dst, "-")
+	}
+	scratch: [64]u8
+	arena := memory.arena_make(scratch[:])
+	builder := strings.builder_make(&arena)
+	inst := temporal.instant_from_unix_seconds(unix_sec)
+	if !temporal.format_instant_utc(&builder, inst) {
+		return fixed_str_set(dst, "-")
+	}
+	return fixed_str_set(dst, strings.builder_to_string(&builder))
+}
+
+@(private)
+flake_input_reset :: proc "contextless" (inp: ^Flake_Input) {
+	if inp == nil do return
+	inp.name_len = 0
+	inp.source_kind = .Other
+	inp.owner_len = 0
+	inp.repo_len = 0
+	inp.url_len = 0
+	inp.local_path_len = 0
+	inp.source_len = 0
+	inp.rev_len = 0
+	inp.rev_short_len = 0
+	inp.nar_hash_len = 0
+	inp.last_modified = 0
+	inp.updated_len = 0
+	inp.follows_count = 0
+	inp.follows_len = 0
+	inp.is_root_input = false
+	inp.is_flake = true
+}
+
+flake_lock_reset :: proc "contextless" (lock: ^Flake_Lock) {
+	if lock == nil do return
+	lock.version = 0
+	lock.root_name_len = 0
+	lock.count = 0
+	lock.root_input_count = 0
+	lock.valid = false
+	lock.error_len = 0
+}
+
+// Copies only active fields of `src` into `dst` without creating a large struct temporary on the stack.
+flake_lock_copy :: proc "contextless" (dst: ^Flake_Lock, src: ^Flake_Lock) {
+	if dst == nil || src == nil do return
+	dst.version = src.version
+	dst.root_name_len = fixed_str_set(dst.root_name_buf[:], fixed_str_get(src.root_name_buf[:], src.root_name_len))
+	dst.count = src.count
+	dst.root_input_count = src.root_input_count
+	dst.valid = src.valid
+	dst.error_len = fixed_str_set(dst.error_buf[:], fixed_str_get(src.error_buf[:], src.error_len))
+	for i in 0 ..< src.count {
+		dst.inputs[i] = src.inputs[i]
+	}
+}
+
+@(private)
+Lock_Order_Key :: struct {
+	index:         int,
+	is_root_input: bool,
+	name:          string,
+}
+
+@(private)
+lock_order_less :: proc(a: Lock_Order_Key, b: Lock_Order_Key) -> bool {
+	if a.is_root_input != b.is_root_input do return a.is_root_input
+	return ascii_compare_ci(a.name, b.name) < 0
+}
+
+// Parses a Nix `flake.lock` JSON document into `out` using caller-provided scratch bytes.
+// Extracts version, root input flags, locked source (github/flakehub/tarball/git/path/file),
+// short 7-char SHA, UTC timestamp via `formula:temporal`, and follows edges.
+parse_flake_lock :: proc(out: ^Flake_Lock, scratch: []u8, json_text: string) -> bool {
+	if out == nil do return false
+	flake_lock_reset(out)
+	if len(scratch) == 0 || len(json_text) == 0 {
+		out.error_len = fixed_str_set(out.error_buf[:], "empty flake.lock input")
+		return false
+	}
+
+	arena := memory.arena_make(scratch)
+	tape, err := json.tape_parse(&arena, json_text)
+	if err.kind != .None {
+		out.error_len = fixed_str_set(out.error_buf[:], "invalid JSON in flake.lock")
+		return false
+	}
+
+	root_val := json.tape_root(&tape)
+	if json.tape_kind(&tape, root_val) != .Object {
+		out.error_len = fixed_str_set(out.error_buf[:], "flake.lock root must be an object")
+		return false
+	}
+
+	if ver_val, has_ver := json.tape_object_get(&tape, root_val, "version"); has_ver {
+		if v_int, ok_v := json.tape_int(&tape, ver_val); ok_v {
+			out.version = int(v_int)
+		}
+	}
+
+	root_node_name := "root"
+	if rn_val, has_rn := json.tape_object_get(&tape, root_val, "root"); has_rn {
+		if rn_str, ok_rn := json.tape_string(&tape, rn_val); ok_rn && len(rn_str) > 0 {
+			root_node_name = rn_str
+		}
+	}
+	out.root_name_len = fixed_str_set(out.root_name_buf[:], root_node_name)
+
+	nodes_val, has_nodes := json.tape_object_get(&tape, root_val, "nodes")
+	if !has_nodes || json.tape_kind(&tape, nodes_val) != .Object {
+		out.error_len = fixed_str_set(out.error_buf[:], "missing nodes object in flake.lock")
+		return false
+	}
+
+	// First collect direct root input target node names from `nodes[root].inputs`.
+	root_targets: [MAX_LOCK_INPUTS]string
+	root_target_count := 0
+	if root_node_val, has_root_node := json.tape_object_get(&tape, nodes_val, root_node_name); has_root_node {
+		if root_inputs_val, has_ri := json.tape_object_get(&tape, root_node_val, "inputs"); has_ri && json.tape_kind(&tape, root_inputs_val) == .Object {
+			_, ri_val, ri_ok := json.tape_object_first(&tape, root_inputs_val)
+			for ri_ok {
+				if target_str, ok_ts := json.tape_string(&tape, ri_val); ok_ts && root_target_count < MAX_LOCK_INPUTS {
+					root_targets[root_target_count] = target_str
+					root_target_count += 1
+				}
+				_, ri_val, ri_ok = json.tape_object_next(&tape, root_inputs_val, ri_val)
+			}
+		}
+	}
+
+	// Walk every node in `nodes`.
+	node_key, node_val, node_ok := json.tape_object_first(&tape, nodes_val)
+	for node_ok {
+		if node_key != root_node_name && json.tape_kind(&tape, node_val) == .Object && out.count < MAX_LOCK_INPUTS {
+			inp := &out.inputs[out.count]
+			flake_input_reset(inp)
+			inp.name_len = fixed_str_set(inp.name_buf[:], node_key)
+
+			for rt in root_targets[:root_target_count] {
+				if rt == node_key {
+					inp.is_root_input = true
+					out.root_input_count += 1
+					break
+				}
+			}
+
+			if fl_val, has_fl := json.tape_object_get(&tape, node_val, "flake"); has_fl {
+				if fl_b, ok_fl := json.tape_bool(&tape, fl_val); ok_fl {
+					inp.is_flake = fl_b
+				}
+			}
+
+			// Extract locked metadata.
+			type_str := ""
+			if locked_val, has_locked := json.tape_object_get(&tape, node_val, "locked"); has_locked && json.tape_kind(&tape, locked_val) == .Object {
+				if tv, ok_t := json.tape_object_get(&tape, locked_val, "type"); ok_t {
+					if ts, ok_s := json.tape_string(&tape, tv); ok_s do type_str = ts
+				}
+				if ov, ok_o := json.tape_object_get(&tape, locked_val, "owner"); ok_o {
+					if os_s, ok_s := json.tape_string(&tape, ov); ok_s {
+						inp.owner_len = fixed_str_set(inp.owner_buf[:], os_s)
+					}
+				}
+				if rv, ok_r := json.tape_object_get(&tape, locked_val, "repo"); ok_r {
+					if rs, ok_s := json.tape_string(&tape, rv); ok_s {
+						inp.repo_len = fixed_str_set(inp.repo_buf[:], rs)
+					}
+				}
+				if uv, ok_u := json.tape_object_get(&tape, locked_val, "url"); ok_u {
+					if us, ok_s := json.tape_string(&tape, uv); ok_s {
+						inp.url_len = fixed_str_set(inp.url_buf[:], us)
+					}
+				}
+				if pv, ok_p := json.tape_object_get(&tape, locked_val, "path"); ok_p {
+					if ps, ok_s := json.tape_string(&tape, pv); ok_s {
+						inp.local_path_len = fixed_str_set(inp.local_path_buf[:], ps)
+					}
+				}
+				if rev_v, ok_rev := json.tape_object_get(&tape, locked_val, "rev"); ok_rev {
+					if rev_s, ok_s := json.tape_string(&tape, rev_v); ok_s {
+						inp.rev_len = fixed_str_set(inp.rev_buf[:], rev_s)
+						short_n := 7 if len(rev_s) >= 7 else len(rev_s)
+						inp.rev_short_len = fixed_str_set(inp.rev_short_buf[:], rev_s[:short_n])
+					}
+				}
+				if nh_v, ok_nh := json.tape_object_get(&tape, locked_val, "narHash"); ok_nh {
+					if nh_s, ok_s := json.tape_string(&tape, nh_v); ok_s {
+						inp.nar_hash_len = fixed_str_set(inp.nar_hash_buf[:], nh_s)
+					}
+				}
+				if lm_v, ok_lm := json.tape_object_get(&tape, locked_val, "lastModified"); ok_lm {
+					if lm_i, ok_i := json.tape_int(&tape, lm_v); ok_i {
+						inp.last_modified = lm_i
+					}
+				}
+			}
+
+			// Fallback: inspect `original.url` when checking FlakeHub origin.
+			orig_url := ""
+			if orig_val, has_orig := json.tape_object_get(&tape, node_val, "original"); has_orig && json.tape_kind(&tape, orig_val) == .Object {
+				if ouv, ok_ou := json.tape_object_get(&tape, orig_val, "url"); ok_ou {
+					if ous, ok_s := json.tape_string(&tape, ouv); ok_s do orig_url = ous
+				}
+				if inp.local_path_len == 0 {
+					if opv, ok_op := json.tape_object_get(&tape, orig_val, "path"); ok_op {
+						if ops, ok_s := json.tape_string(&tape, opv); ok_s {
+							inp.local_path_len = fixed_str_set(inp.local_path_buf[:], ops)
+						}
+					}
+				}
+			}
+
+			if inp.rev_short_len == 0 {
+				inp.rev_short_len = fixed_str_set(inp.rev_short_buf[:], "-")
+			}
+			inp.updated_len = format_unix_utc_fixed(inp.last_modified, inp.updated_buf[:])
+
+			// Classify source kind and build human-friendly source label.
+			locked_url := input_url(inp)
+			spos := 0
+			if type_str == "github" {
+				inp.source_kind = .Github
+				fixed_str_append(inp.source_buf[:], &spos, "github:")
+				fixed_str_append(inp.source_buf[:], &spos, input_owner(inp))
+				fixed_str_append(inp.source_buf[:], &spos, "/")
+				fixed_str_append(inp.source_buf[:], &spos, input_repo(inp))
+			} else if type_str == "path" {
+				inp.source_kind = .Path
+				fixed_str_append(inp.source_buf[:], &spos, "path:")
+				fixed_str_append(inp.source_buf[:], &spos, fixed_str_get(inp.local_path_buf[:], inp.local_path_len))
+			} else if type_str == "git" {
+				inp.source_kind = .Git
+				fixed_str_append(inp.source_buf[:], &spos, "git:")
+				fixed_str_append(inp.source_buf[:], &spos, locked_url)
+			} else if type_str == "file" {
+				inp.source_kind = .File
+				fixed_str_append(inp.source_buf[:], &spos, "file:")
+				fixed_str_append(inp.source_buf[:], &spos, locked_url)
+			} else if type_str == "tarball" && (strings.contains(locked_url, "flakehub.com") || strings.contains(orig_url, "flakehub.com")) {
+				inp.source_kind = .Flakehub
+				fh_url := orig_url if strings.contains(orig_url, "flakehub.com") else locked_url
+				if fh_o, fh_r, fh_ok := parse_flakehub_owner_repo(fh_url); fh_ok {
+					inp.owner_len = fixed_str_set(inp.owner_buf[:], fh_o)
+					inp.repo_len = fixed_str_set(inp.repo_buf[:], fh_r)
+					fixed_str_append(inp.source_buf[:], &spos, "flakehub:")
+					fixed_str_append(inp.source_buf[:], &spos, fh_o)
+					fixed_str_append(inp.source_buf[:], &spos, "/")
+					fixed_str_append(inp.source_buf[:], &spos, fh_r)
+				} else {
+					fixed_str_append(inp.source_buf[:], &spos, "flakehub:")
+					fixed_str_append(inp.source_buf[:], &spos, fh_url)
+				}
+			} else if type_str == "tarball" {
+				inp.source_kind = .Tarball
+				fixed_str_append(inp.source_buf[:], &spos, "tarball:")
+				fixed_str_append(inp.source_buf[:], &spos, locked_url)
+			} else {
+				inp.source_kind = .Other
+				if len(type_str) > 0 {
+					fixed_str_append(inp.source_buf[:], &spos, type_str)
+					if len(locked_url) > 0 {
+						fixed_str_append(inp.source_buf[:], &spos, ":")
+						fixed_str_append(inp.source_buf[:], &spos, locked_url)
+					}
+				} else {
+					fixed_str_append(inp.source_buf[:], &spos, "-")
+				}
+			}
+			inp.source_len = spos
+
+			// Extract follows edges from `node.inputs` (array values indicate `follows` paths).
+			fpos := 0
+			if n_inputs_val, has_ni := json.tape_object_get(&tape, node_val, "inputs"); has_ni && json.tape_kind(&tape, n_inputs_val) == .Object {
+				ik, iv, iok := json.tape_object_first(&tape, n_inputs_val)
+				for iok {
+					if json.tape_kind(&tape, iv) == .Array && inp.follows_count < MAX_FOLLOWS_PER_INPUT {
+						edge := &inp.follows[inp.follows_count]
+						edge.input_len = fixed_str_set(edge.input_buf[:], ik)
+						tpos := 0
+						elem, eok := json.tape_array_first(&tape, iv)
+						first_seg := true
+						for eok {
+							if seg, ok_seg := json.tape_string(&tape, elem); ok_seg {
+								if !first_seg do fixed_str_append(edge.target_buf[:], &tpos, "/")
+								fixed_str_append(edge.target_buf[:], &tpos, seg)
+								first_seg = false
+							}
+							elem, eok = json.tape_array_next(&tape, iv, elem)
+						}
+						edge.target_len = tpos
+						if inp.follows_count > 0 do fixed_str_append(inp.follows_buf[:], &fpos, ", ")
+						fixed_str_append(inp.follows_buf[:], &fpos, ik)
+						fixed_str_append(inp.follows_buf[:], &fpos, "->")
+						fixed_str_append(inp.follows_buf[:], &fpos, fixed_str_get(edge.target_buf[:], edge.target_len))
+						inp.follows_count += 1
+					}
+					ik, iv, iok = json.tape_object_next(&tape, n_inputs_val, iv)
+				}
+			}
+			if fpos == 0 {
+				inp.follows_len = fixed_str_set(inp.follows_buf[:], "-")
+			} else {
+				inp.follows_len = fpos
+			}
+
+			out.count += 1
+		}
+		node_key, node_val, node_ok = json.tape_object_next(&tape, nodes_val, node_val)
+	}
+
+	if out.count > 1 {
+		// Sort lightweight 32-byte keys with `pdq_sort`, then apply the permutation in place
+		// so we never pass multi-kilobyte `Flake_Input` structs by value on a worker stack.
+		keys: [MAX_LOCK_INPUTS]Lock_Order_Key
+		for i in 0 ..< out.count {
+			keys[i] = Lock_Order_Key{
+				index         = i,
+				is_root_input = out.inputs[i].is_root_input,
+				name          = input_name(&out.inputs[i]),
+			}
+		}
+		sort.pdq_sort(keys[:out.count], lock_order_less)
+		perm: [MAX_LOCK_INPUTS]int
+		for i in 0 ..< out.count do perm[i] = keys[i].index
+		for i in 0 ..< out.count {
+			if perm[i] == i do continue
+			tmp := out.inputs[i]
+			cur := i
+			for {
+				nxt := perm[cur]
+				perm[cur] = cur
+				if nxt == i {
+					out.inputs[cur] = tmp
+					break
+				}
+				out.inputs[cur] = out.inputs[nxt]
+				cur = nxt
+			}
+		}
+	}
+	out.valid = true
+	return true
+}
+
+// ============================================================================
+// NixOS Flake Workspace Scanner (`gt:fsx` + `gt:tasks`)
+// ============================================================================
+
+File_Group :: enum u8 {
+	Root      = 0,
+	Hosts     = 1,
+	Modules   = 2,
+	Templates = 3,
+	Other     = 4,
+}
+
+Workspace_File :: struct {
+	rel_buf:    [192]u8,
+	rel_len:    int,
+	full_buf:   [320]u8,
+	full_len:   int,
+	name_buf:   [96]u8,
+	name_len:   int,
+	group:      File_Group,
+	size_bytes: i64,
+	mtime_unix: i64,
+	language:   syntax.Language,
+}
+
+Host_Summary :: struct {
+	name_buf:   [64]u8,
+	name_len:   int,
+	rel_buf:    [192]u8,
+	rel_len:    int,
+	file_count: int,
+}
+
+Workspace_Scan_Job :: struct {
+	repo_buf:       [256]u8,
+	repo_len:       int,
+	scratch_buf:    [SCAN_SCRATCH_CAP]u8,
+	has_flake_nix:  bool,
+	has_flake_lock: bool,
+	files:          [MAX_WORKSPACE_FILES]Workspace_File,
+	file_count:     int,
+	hosts:          [MAX_HOSTS]Host_Summary,
+	host_count:     int,
+	lock:           Flake_Lock,
+	ok:             bool,
+	error_buf:      [128]u8,
+	error_len:      int,
+}
+
+workspace_file_rel :: proc "contextless" (f: ^Workspace_File) -> string {
+	if f == nil do return ""
+	return fixed_str_get(f.rel_buf[:], f.rel_len)
+}
+
+workspace_file_full :: proc "contextless" (f: ^Workspace_File) -> string {
+	if f == nil do return ""
+	return fixed_str_get(f.full_buf[:], f.full_len)
+}
+
+workspace_file_name :: proc "contextless" (f: ^Workspace_File) -> string {
+	if f == nil do return ""
+	return fixed_str_get(f.name_buf[:], f.name_len)
+}
+
+host_summary_name :: proc "contextless" (h: ^Host_Summary) -> string {
+	if h == nil do return ""
+	return fixed_str_get(h.name_buf[:], h.name_len)
+}
+
+host_summary_rel :: proc "contextless" (h: ^Host_Summary) -> string {
+	if h == nil do return ""
+	return fixed_str_get(h.rel_buf[:], h.rel_len)
+}
+
+// Chooses the closest `gt:syntax` language for NixOS repository files.
+// `.nix` maps to `.Shell` (highlights `#` comments, strings, `${...}`, `if/then/else/in/true/false`, numbers).
+detect_nix_repo_language :: proc "contextless" (rel_path: string) -> syntax.Language {
+	if strings.has_suffix(rel_path, ".lock") || strings.has_suffix(rel_path, ".json") {
+		return .Json
+	}
+	if strings.has_suffix(rel_path, ".nix") {
+		return .Shell
+	}
+	return syntax.language_from_path(rel_path)
+}
+
+@(private)
+workspace_add_file :: proc(job: ^Workspace_Scan_Job, repo_root: string, full_path: string, group: File_Group) {
+	if job == nil || job.file_count >= MAX_WORKSPACE_FILES do return
+	rel := full_path
+	if strings.has_prefix(full_path, repo_root) {
+		rel = full_path[len(repo_root):]
+		for len(rel) > 0 && (rel[0] == '/' || rel[0] == '\\') {
+			rel = rel[1:]
+		}
+	}
+	// Deduplicate by relative path.
+	for i in 0 ..< job.file_count {
+		if workspace_file_rel(&job.files[i]) == rel do return
+	}
+
+	sz, mtime, _, is_dir, _, st_ok := fsx.stat_entry_metadata(full_path)
+	if st_ok && is_dir do return
+
+	f := &job.files[job.file_count]
+	f^ = Workspace_File{
+		group      = group,
+		size_bytes = sz,
+		mtime_unix = mtime,
+		language   = detect_nix_repo_language(rel),
+	}
+	f.rel_len = fixed_str_set(f.rel_buf[:], rel)
+	f.full_len = fixed_str_set(f.full_buf[:], full_path)
+	f.name_len = fixed_str_set(f.name_buf[:], path.base_name(rel))
+	job.file_count += 1
+}
+
+@(private)
+workspace_add_host :: proc(job: ^Workspace_Scan_Job, host_name: string, rel_path: string, file_count: int) {
+	if job == nil || job.host_count >= MAX_HOSTS || len(host_name) == 0 do return
+	for i in 0 ..< job.host_count {
+		if host_summary_name(&job.hosts[i]) == host_name {
+			job.hosts[i].file_count += file_count
+			return
+		}
+	}
+	h := &job.hosts[job.host_count]
+	h^ = Host_Summary{file_count = file_count}
+	h.name_len = fixed_str_set(h.name_buf[:], host_name)
+	h.rel_len = fixed_str_set(h.rel_buf[:], rel_path)
+	job.host_count += 1
+}
+
+@(private)
+scan_subdir_files :: proc(
+	job:       ^Workspace_Scan_Job,
+	arena:     ^memory.Arena,
+	repo_root: string,
+	sub_rel:   string,
+	group:     File_Group,
+) {
+	sub_full, ok_j := path.join(arena, repo_root, sub_rel)
+	if !ok_j || !os.is_directory(sub_full) do return
+
+	// For `hosts/`, record each child folder or `.nix`/`.json` file as a host summary.
+	if group == .Hosts {
+		mark_h := memory.arena_mark(arena)
+		if entries, ok_l := fsx.list_directory_sorted(arena, sub_full, false, true, .Name); ok_l {
+			for e in entries {
+				if e.is_directory {
+					h_rel, _ := path.join(arena, sub_rel, e.name)
+					child_matches, ok_cw := fsx.walk_glob(arena, e.full_path, "*", 4, 64, false)
+					cnt := len(child_matches) if ok_cw else 0
+					workspace_add_host(job, e.name, h_rel, cnt)
+				} else if strings.has_suffix(e.name, ".nix") || strings.has_suffix(e.name, ".json") {
+					h_rel, _ := path.join(arena, sub_rel, e.name)
+					workspace_add_host(job, path.stem(e.name), h_rel, 1)
+				}
+			}
+		}
+		memory.arena_reset(arena, mark_h)
+	}
+
+	mark_w := memory.arena_mark(arena)
+	if matches, ok_w := fsx.walk_glob(arena, sub_full, "*", 5, 128, false); ok_w {
+		for m in matches {
+			if strings.has_suffix(m, ".nix") || strings.has_suffix(m, ".json") || strings.has_suffix(m, ".md") || strings.has_suffix(m, ".toml") {
+				workspace_add_file(job, repo_root, m, group)
+			}
+		}
+	}
+	memory.arena_reset(arena, mark_w)
+}
+
+// Runs the full flake workspace scan (files, hosts, modules, and `flake.lock` parsing).
+// Safe to run on a `gt:tasks` worker thread or inline in headless tests.
+workspace_scan_run :: proc(job: ^Workspace_Scan_Job) -> bool {
+	if job == nil do return false
+	repo := fixed_str_get(job.repo_buf[:], job.repo_len)
+	job.has_flake_nix = false
+	job.has_flake_lock = false
+	job.file_count = 0
+	job.host_count = 0
+	flake_lock_reset(&job.lock)
+	job.error_len = 0
+	job.ok = false
+
+	if len(repo) == 0 || !os.is_directory(repo) {
+		job.error_len = fixed_str_set(job.error_buf[:], "repository directory not found")
+		return false
+	}
+
+	arena := memory.arena_make(job.scratch_buf[:])
+
+	// 1. Discover root flake files (`flake.nix`, `flake.lock`).
+	if fn_path, ok_fn := path.join(&arena, repo, "flake.nix"); ok_fn && os.path_exists(fn_path) {
+		job.has_flake_nix = true
+		workspace_add_file(job, repo, fn_path, .Root)
+	}
+	lock_path := ""
+	if fl_path, ok_fl := path.join(&arena, repo, "flake.lock"); ok_fl && os.path_exists(fl_path) {
+		job.has_flake_lock = true
+		lock_path = fl_path
+		workspace_add_file(job, repo, fl_path, .Root)
+	}
+
+	// 2. Discover NixOS hosts, modules, and templates across standard and Socle layouts.
+	scan_subdir_files(job, &arena, repo, "hosts", .Hosts)
+	scan_subdir_files(job, &arena, repo, "socle/hosts", .Hosts)
+	scan_subdir_files(job, &arena, repo, "modules", .Modules)
+	scan_subdir_files(job, &arena, repo, "nix/modules", .Modules)
+	scan_subdir_files(job, &arena, repo, "nix/shared", .Modules)
+	scan_subdir_files(job, &arena, repo, "nix/home", .Modules)
+	scan_subdir_files(job, &arena, repo, "templates", .Templates)
+	scan_subdir_files(job, &arena, repo, "nix/templates", .Templates)
+
+	// Also pick up root `nix/*.nix` files if present (e.g., Socle's `nix/lib.nix`).
+	mark_nix := memory.arena_mark(&arena)
+	if nix_dir, ok_nd := path.join(&arena, repo, "nix"); ok_nd && os.is_directory(nix_dir) {
+		if entries, ok_l := fsx.list_directory_sorted(&arena, nix_dir, false, true, .Name); ok_l {
+			for e in entries {
+				if !e.is_directory && strings.has_suffix(e.name, ".nix") {
+					workspace_add_file(job, repo, e.full_path, .Modules)
+				}
+			}
+		}
+	}
+	memory.arena_reset(&arena, mark_nix)
+
+	// 3. Parse `flake.lock` on the worker thread using the scratch arena tail.
+	if job.has_flake_lock && len(lock_path) > 0 {
+		mark_lk := memory.arena_mark(&arena)
+		if lock_bytes, ok_rd := os.read_entire_file(&arena, lock_path); ok_rd {
+			rem_start := arena.used
+			if rem_start < len(job.scratch_buf) {
+				_ = parse_flake_lock(&job.lock, job.scratch_buf[rem_start:], transmute(string)lock_bytes)
+			}
+		}
+		memory.arena_reset(&arena, mark_lk)
+	}
+
+	job.ok = true
+	return true
+}
+
+@(private)
+workspace_scan_worker :: proc "contextless" (user_data: rawptr, res: ^tasks.Task_Result) {
+	ctx := context_default()
+	push_context ctx {
+		job := (^Workspace_Scan_Job)(user_data)
+		ok := workspace_scan_run(job)
+		res.ok = ok
+		res.value_int = i64(job.file_count) if ok else 0
+		res.value_ptr = user_data
+	}
+}
+
+workspace_scan_submit :: proc "contextless" (pool: ^tasks.Task_Pool, repo_path: string, job: ^Workspace_Scan_Job) -> tasks.Task_Ticket {
+	if pool == nil || job == nil || len(repo_path) == 0 {
+		return tasks.Task_Ticket{ok = false}
+	}
+	job.repo_len = fixed_str_set(job.repo_buf[:], repo_path)
+	return tasks.pool_submit(pool, CH_SCAN, workspace_scan_worker, rawptr(job))
+}
+
+// ============================================================================
+// Non-Blocking File Load & Atomic Save Jobs (`gt:tasks` + `gt:fsx`)
+// ============================================================================
+
+Load_File_Job :: struct {
+	file_index:  int,
+	rel_buf:     [192]u8,
+	rel_len:     int,
+	full_buf:    [320]u8,
+	full_len:    int,
+	language:    syntax.Language,
+	content_buf: [DOC_BUFFER_CAP]u8,
+	content_len: int,
+	truncated:   bool,
+	ok:          bool,
+}
+
+Save_File_Job :: struct {
+	file_index:  int,
+	rel_buf:     [192]u8,
+	rel_len:     int,
+	full_buf:    [320]u8,
+	full_len:    int,
+	payload_buf: [DOC_BUFFER_CAP]u8,
+	payload_len: int,
+	ok:          bool,
+}
+
+@(private)
+load_file_worker :: proc "contextless" (user_data: rawptr, res: ^tasks.Task_Result) {
+	ctx := context_default()
+	push_context ctx {
+		job := (^Load_File_Job)(user_data)
+		if job == nil || job.full_len <= 0 {
+			res.ok = false
+			return
+		}
+		p := fixed_str_get(job.full_buf[:], job.full_len)
+		// Allocate temporary read buffer on worker via OS virtual memory so we never
+		// overflow a small worker thread stack, then copy into `job.content_buf`.
+		sz, ok_sz := os.file_size(p)
+		cap_need := int(sz) + 64 if (ok_sz && sz > 0) else DOC_BUFFER_CAP
+		if cap_need < 4096 do cap_need = 4096
+		if cap_need > 2 * 1024 * 1024 do cap_need = 2 * 1024 * 1024
+		tmp, ok_mem := os.memory_allocate(cap_need)
+		if !ok_mem {
+			job.ok = false
+			res.ok = false
+			return
+		}
+		defer _ = os.memory_free(tmp)
+		arena := memory.arena_make(tmp)
+		bytes, ok_rd := os.read_entire_file(&arena, p)
+		if !ok_rd {
+			job.ok = false
+			res.ok = false
+			return
+		}
+		n := len(bytes)
+		job.truncated = n > DOC_BUFFER_CAP
+		if n > DOC_BUFFER_CAP do n = DOC_BUFFER_CAP
+		if n > 0 do _ = memory.bytes_copy(job.content_buf[:n], bytes[:n])
+		job.content_len = n
+		job.ok = true
+		res.ok = true
+		res.value_int = i64(n)
+		res.value_ptr = user_data
+	}
+}
+
+load_file_submit :: proc "contextless" (
+	pool:       ^tasks.Task_Pool,
+	file_index: int,
+	rel_path:   string,
+	full_path:  string,
+	language:   syntax.Language,
+	job:        ^Load_File_Job,
+) -> tasks.Task_Ticket {
+	if pool == nil || job == nil || len(full_path) == 0 {
+		return tasks.Task_Ticket{ok = false}
+	}
+	job.file_index = file_index
+	job.rel_len = fixed_str_set(job.rel_buf[:], rel_path)
+	job.full_len = fixed_str_set(job.full_buf[:], full_path)
+	job.language = language
+	job.content_len = 0
+	job.truncated = false
+	job.ok = false
+	return tasks.pool_submit(pool, CH_LOAD, load_file_worker, rawptr(job))
+}
+
+@(private)
+save_file_worker :: proc "contextless" (user_data: rawptr, res: ^tasks.Task_Result) {
+	ctx := context_default()
+	push_context ctx {
+		job := (^Save_File_Job)(user_data)
+		if job == nil || job.full_len <= 0 {
+			res.ok = false
+			return
+		}
+		p := fixed_str_get(job.full_buf[:], job.full_len)
+		ok := fsx.write_file_atomic(p, job.payload_buf[:job.payload_len])
+		job.ok = ok
+		res.ok = ok
+		res.value_int = i64(job.payload_len)
+		res.value_ptr = user_data
+	}
+}
+
+// Snapshots `content` into `job.payload_buf` on the UI thread (zero disk I/O) and
+// writes atomically (`temp + chmod + rename`) on a `gt:tasks` worker thread.
+save_file_submit :: proc "contextless" (
+	pool:       ^tasks.Task_Pool,
+	file_index: int,
+	rel_path:   string,
+	full_path:  string,
+	content:    string,
+	job:        ^Save_File_Job,
+) -> tasks.Task_Ticket {
+	if pool == nil || job == nil || len(full_path) == 0 {
+		return tasks.Task_Ticket{ok = false}
+	}
+	job.file_index = file_index
+	job.rel_len = fixed_str_set(job.rel_buf[:], rel_path)
+	job.full_len = fixed_str_set(job.full_buf[:], full_path)
+	job.payload_len = fixed_str_set(job.payload_buf[:], content)
+	job.ok = false
+	return tasks.pool_submit(pool, CH_SAVE, save_file_worker, rawptr(job))
+}
+
+// ============================================================================
+// Open Module Buffer (`gt:ui.Text_Area` + `gt:undo` + Myers `gt:diff`)
+// ============================================================================
+
+Module_Buffer :: struct {
+	file_index:     int,
+	rel_buf:        [192]u8,
+	rel_len:        int,
+	full_buf:       [320]u8,
+	full_len:       int,
+	loaded:         bool,
+	language:       syntax.Language,
+	baseline_buf:   [DOC_BUFFER_CAP]u8,
+	baseline_len:   int,
+	edit_buf:       [DOC_BUFFER_CAP]u8,
+	text_area:      ui.Text_Area,
+	undo_slab:      [UNDO_SLAB_CAP]u8,
+	undo_stack:     undo.Stack,
+	diff_arena_buf: [DIFF_ARENA_CAP]u8,
+	diff_result:    diff.Result,
+	diff_dirty:     bool,
+}
+
+module_buffer_init :: proc "contextless" (mb: ^Module_Buffer) {
+	if mb == nil do return
+	mb.file_index = -1
+	mb.rel_len = 0
+	mb.full_len = 0
+	mb.loaded = false
+	mb.language = .Plain
+	mb.baseline_len = 0
+	undo.stack_init(&mb.undo_stack, mb.undo_slab[:])
+	ui.text_area_init(&mb.text_area, mb.edit_buf[:], .Shell, &mb.undo_stack, true)
+	mb.diff_result = diff.Result{}
+	mb.diff_dirty = false
+}
+
+module_buffer_rel_path :: proc "contextless" (mb: ^Module_Buffer) -> string {
+	if mb == nil do return ""
+	return fixed_str_get(mb.rel_buf[:], mb.rel_len)
+}
+
+module_buffer_full_path :: proc "contextless" (mb: ^Module_Buffer) -> string {
+	if mb == nil do return ""
+	return fixed_str_get(mb.full_buf[:], mb.full_len)
+}
+
+module_buffer_baseline :: proc "contextless" (mb: ^Module_Buffer) -> string {
+	if mb == nil do return ""
+	return fixed_str_get(mb.baseline_buf[:], mb.baseline_len)
+}
+
+module_buffer_text :: proc "contextless" (mb: ^Module_Buffer) -> string {
+	if mb == nil do return ""
+	return ui.text_area_string(&mb.text_area)
+}
+
+module_buffer_recompute_diff :: proc "contextless" (mb: ^Module_Buffer) {
+	if mb == nil do return
+	arena := memory.arena_make(mb.diff_arena_buf[:])
+	old_lines, ok1 := diff.split_lines(&arena, module_buffer_baseline(mb))
+	new_lines, ok2 := diff.split_lines(&arena, module_buffer_text(mb))
+	if ok1 && ok2 {
+		mb.diff_result = diff.diff_lines(&arena, old_lines, new_lines, 2)
+	} else {
+		mb.diff_result = diff.Result{}
+	}
+	mb.diff_dirty = false
+}
+
+module_buffer_load :: proc "contextless" (
+	mb:         ^Module_Buffer,
+	file_index: int,
+	rel_path:   string,
+	full_path:  string,
+	language:   syntax.Language,
+	content:    string,
+) {
+	if mb == nil do return
+	mb.file_index = file_index
+	mb.rel_len = fixed_str_set(mb.rel_buf[:], rel_path)
+	mb.full_len = fixed_str_set(mb.full_buf[:], full_path)
+	mb.language = language
+	mb.loaded = true
+	mb.baseline_len = fixed_str_set(mb.baseline_buf[:], content)
+
+	undo.stack_clear(&mb.undo_stack)
+	ui.text_area_init(&mb.text_area, mb.edit_buf[:], language, &mb.undo_stack, true)
+	ui.text_area_set(&mb.text_area, content)
+	undo.stack_mark_saved(&mb.undo_stack)
+	module_buffer_recompute_diff(mb)
+}
+
+// Replaces buffer text as a single undoable transaction (used by commands and tests).
+module_buffer_replace_all_undoable :: proc "contextless" (mb: ^Module_Buffer, new_text: string) -> bool {
+	if mb == nil || len(new_text) > len(mb.edit_buf) do return false
+	old_text := module_buffer_text(mb)
+	if old_text == new_text do return false
+	// Pack `(offset=0, cursor)` in the exact `ui.TEXT_AREA_UNDO_REPLACE` metadata layout
+	// so `ui.text_area_undo` and `ui.text_area_redo` apply it cleanly.
+	meta_before := i64(u32(mb.text_area.cursor))
+	meta_after := i64(u32(len(new_text)))
+	_ = undo.stack_push_string(&mb.undo_stack, ui.TEXT_AREA_UNDO_REPLACE, old_text, new_text, meta_before, meta_after)
+	ui.text_area_set(&mb.text_area, new_text)
+	module_buffer_recompute_diff(mb)
+	return true
+}
+
+module_buffer_mark_saved :: proc "contextless" (mb: ^Module_Buffer, saved_text: string) {
+	if mb == nil do return
+	mb.baseline_len = fixed_str_set(mb.baseline_buf[:], saved_text)
+	undo.stack_mark_saved(&mb.undo_stack)
+	module_buffer_recompute_diff(mb)
+}
+
+module_buffer_is_dirty :: proc "contextless" (mb: ^Module_Buffer) -> bool {
+	if mb == nil || !mb.loaded do return false
+	if undo.stack_is_dirty(&mb.undo_stack) do return true
+	return module_buffer_text(mb) != module_buffer_baseline(mb)
+}
+
+// ============================================================================
+// Non-Blocking Dry-Run / Flake Check Command Runner (`gt:tasks`)
+// ============================================================================
+
+Check_Action :: enum u8 {
+	Flake_Check = 0,
+	Dry_Build   = 1,
+	Flake_Show  = 2,
+}
+
+Check_State :: enum u8 {
+	Idle    = 0,
+	Running = 1,
+	Passed  = 2,
+	Failed  = 3,
+}
+
+Check_Job :: struct {
+	repo_buf:    [256]u8,
+	repo_len:    int,
+	host_buf:    [64]u8,
+	host_len:    int,
+	action:      Check_Action,
+	exec_buf:    [64]u8,
+	exec_len:    int,
+	arg_bufs:    [8][128]u8,
+	arg_lens:    [8]int,
+	arg_count:   int,
+	output_buf:  [CHECK_OUT_CAP]u8,
+	output_len:  int,
+	exit_code:   int,
+	ok:          bool,
+	state:       Check_State,
+}
+
+check_action_label :: proc "contextless" (action: Check_Action) -> string {
+	switch action {
+	case .Flake_Check: return "Flake Check (--no-build)"
+	case .Dry_Build:   return "NixOS Dry-Build"
+	case .Flake_Show:  return "Flake Show (JSON)"
+	}
+	return "Flake Check"
+}
+
+// Formats the exact shell command preview shown to the user before running.
+check_format_preview :: proc "contextless" (action: Check_Action, host_name: string, dst: []u8) -> string {
+	pos := 0
+	host := host_name if len(host_name) > 0 else "default"
+	switch action {
+	case .Flake_Check:
+		fixed_str_append(dst, &pos, "nix flake check --no-build")
+	case .Dry_Build:
+		fixed_str_append(dst, &pos, "nixos-rebuild dry-build --flake .#")
+		fixed_str_append(dst, &pos, host)
+	case .Flake_Show:
+		fixed_str_append(dst, &pos, "nix flake show --json")
+	}
+	return fixed_str_get(dst, pos)
+}
+
+check_prepare_job :: proc "contextless" (job: ^Check_Job, repo_path: string, host_name: string, action: Check_Action) {
+	if job == nil do return
+	job.repo_len = fixed_str_set(job.repo_buf[:], repo_path)
+	host := host_name if len(host_name) > 0 else "default"
+	job.host_len = fixed_str_set(job.host_buf[:], host)
+	job.action = action
+	job.output_len = 0
+	job.exit_code = 0
+	job.ok = false
+	job.arg_count = 0
+
+	switch action {
+	case .Flake_Check:
+		job.exec_len = fixed_str_set(job.exec_buf[:], "nix")
+		job.arg_lens[0] = fixed_str_set(job.arg_bufs[0][:], "flake")
+		job.arg_lens[1] = fixed_str_set(job.arg_bufs[1][:], "check")
+		job.arg_lens[2] = fixed_str_set(job.arg_bufs[2][:], "--no-build")
+		job.arg_count = 3
+	case .Dry_Build:
+		job.exec_len = fixed_str_set(job.exec_buf[:], "nixos-rebuild")
+		job.arg_lens[0] = fixed_str_set(job.arg_bufs[0][:], "dry-build")
+		job.arg_lens[1] = fixed_str_set(job.arg_bufs[1][:], "--flake")
+		ref_pos := 0
+		fixed_str_append(job.arg_bufs[2][:], &ref_pos, ".#")
+		fixed_str_append(job.arg_bufs[2][:], &ref_pos, host)
+		job.arg_lens[2] = ref_pos
+		job.arg_count = 3
+	case .Flake_Show:
+		job.exec_len = fixed_str_set(job.exec_buf[:], "nix")
+		job.arg_lens[0] = fixed_str_set(job.arg_bufs[0][:], "flake")
+		job.arg_lens[1] = fixed_str_set(job.arg_bufs[1][:], "show")
+		job.arg_lens[2] = fixed_str_set(job.arg_bufs[2][:], "--json")
+		job.arg_count = 3
+	}
+}
+
+@(private)
+check_worker :: proc "contextless" (user_data: rawptr, res: ^tasks.Task_Result) {
+	ctx := context_default()
+	push_context ctx {
+		job := (^Check_Job)(user_data)
+		if job == nil || job.exec_len <= 0 {
+			res.ok = false
+			return
+		}
+		exe := fixed_str_get(job.exec_buf[:], job.exec_len)
+		repo := fixed_str_get(job.repo_buf[:], job.repo_len)
+		args: [8]string
+		for i in 0 ..< job.arg_count {
+			args[i] = fixed_str_get(job.arg_bufs[i][:], job.arg_lens[i])
+		}
+
+		// Allocate capture arena off-stack so worker thread stacks stay tiny.
+		cap_bytes, ok_m := os.memory_allocate(CHECK_OUT_CAP * 2)
+		if !ok_m {
+			job.ok = false
+			job.state = .Failed
+			res.ok = false
+			return
+		}
+		defer _ = os.memory_free(cap_bytes)
+		arena := memory.arena_make(cap_bytes)
+
+		opts := os.Process_Options{working_directory = repo}
+		out, ok_run := os.run_process_capture_with_options(&arena, exe, args[:job.arg_count], opts)
+		pos := 0
+		if !ok_run {
+			fixed_str_append(job.output_buf[:], &pos, "failed to launch command: ")
+			fixed_str_append(job.output_buf[:], &pos, exe)
+			job.output_len = pos
+			job.exit_code = -1
+			job.ok = false
+			job.state = .Failed
+			res.ok = false
+			res.value_int = -1
+			return
+		}
+		if len(out.stdout_bytes) > 0 {
+			fixed_str_append(job.output_buf[:], &pos, transmute(string)out.stdout_bytes)
+		}
+		if len(out.stderr_bytes) > 0 {
+			if pos > 0 && job.output_buf[pos - 1] != '\n' {
+				fixed_str_append(job.output_buf[:], &pos, "\n")
+			}
+			fixed_str_append(job.output_buf[:], &pos, transmute(string)out.stderr_bytes)
+		}
+		if pos == 0 {
+			fixed_str_append(job.output_buf[:], &pos, "(command produced no output)")
+		}
+		job.output_len = pos
+		job.exit_code = out.exit_code
+		job.ok = out.exit_code == 0
+		job.state = .Passed if job.ok else .Failed
+		res.ok = job.ok
+		res.value_int = i64(out.exit_code)
+		res.value_ptr = user_data
+	}
+}
+
+// Launches a non-blocking dry-run / flake check on `gt:tasks` (`CH_CHECK`).
+check_submit_async :: proc "contextless" (
+	pool:      ^tasks.Task_Pool,
+	repo_path: string,
+	host_name: string,
+	action:    Check_Action,
+	job:       ^Check_Job,
+) -> tasks.Task_Ticket {
+	if pool == nil || job == nil do return tasks.Task_Ticket{ok = false}
+	check_prepare_job(job, repo_path, host_name, action)
+	job.state = .Running
+	return tasks.pool_submit(pool, CH_CHECK, check_worker, rawptr(job))
+}
+
+// Safe teardown: cancels queued jobs and waits for any active worker on every
+// Socle channel so caller-owned job buffers can be freed without races.
+workspace_teardown :: proc "contextless" (pool: ^tasks.Task_Pool) {
+	if pool == nil do return
+	_ = tasks.pool_cancel_and_wait(pool, CH_SCAN)
+	_ = tasks.pool_cancel_and_wait(pool, CH_LOAD)
+	_ = tasks.pool_cancel_and_wait(pool, CH_SAVE)
+	_ = tasks.pool_cancel_and_wait(pool, CH_CHECK)
+}

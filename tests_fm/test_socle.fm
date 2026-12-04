@@ -1,0 +1,574 @@
+// host: linux
+module test_socle
+
+// Strictly headless test suite for pure-Formula Socle (zero OS windows).
+// Covers:
+//   1. `flake.lock` JSON parsing (github, FlakeHub tarball, git, path, file, nested follows, UTC temporal)
+//   2. Async NixOS workspace scanning on live `gt:tasks` threads + `pool_cancel_and_wait` teardown
+//   3. Module edit + `gt:undo` + Myers `gt:diff` + async `gt:fsx.write_file_atomic` save round-trip
+//   4. Flake input fuzzy filtering (`ui.fuzzy_score`) & `formula:sort.pdq_sort` sorting
+//   5. Dry-run / flake check command preview & job prep (never touches live system)
+//   6. Headless 1280x720 UI rendering across all 3 tabs + synthetic shortcut/overlay interactions
+
+import "formula:format"
+import "formula:memory"
+import "formula:os"
+import "formula:path"
+import "formula:threads"
+import "gt:base"
+import "gt:config"
+import "gt:fsx"
+import "gt:host"
+import "gt:platform"
+import "gt:render"
+import "gt:tasks"
+import "gt:ui"
+import socle "../src_fm"
+
+SAMPLE_FLAKE_LOCK :: `{
+  "nodes": {
+    "bootvine": {
+      "inputs": {
+        "flake-parts": "flake-parts",
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1794911102,
+        "narHash": "sha256-GhBFO8YTghugWlNZRXs5VdyYXo4didsxhF6riupbBhA=",
+        "rev": "c1e99c33bf1654849b1c42926c5e93e9ce61afa0",
+        "type": "git",
+        "url": "https://codeberg.org/wvhulle/bootvine"
+      },
+      "original": {
+        "type": "git",
+        "url": "https://codeberg.org/wvhulle/bootvine"
+      }
+    },
+    "determinate": {
+      "inputs": {
+        "nix-bin": "nix-bin"
+      },
+      "locked": {
+        "lastModified": 1795047249,
+        "narHash": "sha256-cIFgw0dKxzQULB8OSVLsXSrKfPfWzfzJA17rss9dqCg=",
+        "rev": "49968eb8f0f1a3c9c8790e9ead7ce7b5196f6c0f",
+        "type": "tarball",
+        "url": "https://api.flakehub.com/f/pinned/DeterminateSystems/determinate/3.24.3/source.tar.gz"
+      },
+      "original": {
+        "type": "tarball",
+        "url": "https://flakehub.com/f/DeterminateSystems/determinate/3"
+      }
+    },
+    "flake-parts": {
+      "inputs": {
+        "nixpkgs-lib": [
+          "bootvine",
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1793576659,
+        "narHash": "sha256-V1h85lUaJBQoHFrB2vpXZOE0Ju1MYSnIpsehoVZYlDo=",
+        "owner": "hercules-ci",
+        "repo": "flake-parts",
+        "rev": "ea2630b7470978622c7689a1ff75d2b389175399",
+        "type": "github"
+      },
+      "original": {
+        "owner": "hercules-ci",
+        "repo": "flake-parts",
+        "type": "github"
+      }
+    },
+    "local-mod": {
+      "locked": {
+        "lastModified": 1717159533,
+        "narHash": "sha256-localHash000=",
+        "path": "./modules/local",
+        "type": "path"
+      },
+      "original": {
+        "path": "./modules/local",
+        "type": "path"
+      }
+    },
+    "nix-bin": {
+      "flake": false,
+      "locked": {
+        "narHash": "sha256-xy2wQKSfMTYMHy9RSlN78lXr71kDPhaiadeFXd8Hb1U=",
+        "type": "file",
+        "url": "https://install.determinate.systems/nixd/x86_64-linux"
+      },
+      "original": {
+        "type": "file",
+        "url": "https://install.determinate.systems/nixd/x86_64-linux"
+      }
+    },
+    "nixpkgs": {
+      "locked": {
+        "lastModified": 1717159533,
+        "narHash": "sha256-oamiKNfr2MS6yH64rUn99mIZjc45nGJlj9eGth/3Xuw=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "a62e6edd6d5e1fa0329b8653c801147986f8d446",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
+    "root": {
+      "inputs": {
+        "bootvine": "bootvine",
+        "determinate": "determinate",
+        "local-mod": "local-mod",
+        "nixpkgs": "nixpkgs"
+      }
+    }
+  },
+  "root": "root",
+  "version": 7
+}`
+
+SAMPLE_FLAKE_NIX :: `{
+  description = "Test NixOS configuration";
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+  outputs = { self, nixpkgs }: {
+    nixosConfigurations.workstation = nixpkgs.lib.nixosSystem {
+      system = "x86_64-linux";
+      modules = [ ./hosts/workstation/configuration.nix ];
+    };
+  };
+}
+`
+
+SAMPLE_DESKTOP_MODULE :: `{ config, pkgs, ... }:
+{
+  # Desktop environment settings
+  services.xserver.enable = true;
+  services.displayManager.sddm.enable = true;
+  environment.systemPackages = [ pkgs.firefox ];
+}
+`
+
+SAMPLE_DESKTOP_EDITED :: `{ config, pkgs, ... }:
+{
+  # Desktop environment settings (Wayland)
+  services.xserver.enable = false;
+  services.displayManager.sddm.enable = true;
+  services.displayManager.sddm.wayland.enable = true;
+  environment.systemPackages = [ pkgs.firefox pkgs.kitty ];
+}
+`
+
+@(private)
+create_temp_nixos_repo :: proc(arena: ^memory.Arena, tag: string) -> (root: string, ok: bool) {
+	ns := os.monotonic_nanoseconds()
+	fargs := [2]format.Value{format.value(tag), format.value(ns)}
+	dir, ok_fmt := format.format_arena(arena, "/tmp/socle_fm_{0}_{1}", fargs[:])
+	if !ok_fmt || !os.make_directory_all(dir) do return "", false
+
+	h_ws, _ := path.join(arena, dir, "hosts/workstation")
+	h_sv, _ := path.join(arena, dir, "hosts/server")
+	m_dir, _ := path.join(arena, dir, "modules")
+	if !os.make_directory_all(h_ws) || !os.make_directory_all(h_sv) || !os.make_directory_all(m_dir) {
+		_ = os.remove_tree(dir)
+		return "", false
+	}
+
+	p_flake, _ := path.join(arena, dir, "flake.nix")
+	p_lock, _ := path.join(arena, dir, "flake.lock")
+	p_ws, _ := path.join(arena, h_ws, "configuration.nix")
+	p_sv, _ := path.join(arena, h_sv, "configuration.nix")
+	p_desk, _ := path.join(arena, m_dir, "desktop.nix")
+	p_net, _ := path.join(arena, m_dir, "networking.nix")
+
+	ok1 := fsx.write_file_atomic(p_flake, transmute([]u8)string(SAMPLE_FLAKE_NIX))
+	ok2 := fsx.write_file_atomic(p_lock, transmute([]u8)string(SAMPLE_FLAKE_LOCK))
+	ok3 := fsx.write_file_atomic(p_ws, transmute([]u8)string("{ networking.hostName = \"workstation\"; }\n"))
+	ok4 := fsx.write_file_atomic(p_sv, transmute([]u8)string("{ networking.hostName = \"server\"; }\n"))
+	ok5 := fsx.write_file_atomic(p_desk, transmute([]u8)string(SAMPLE_DESKTOP_MODULE))
+	ok6 := fsx.write_file_atomic(p_net, transmute([]u8)string("{ networking.networkmanager.enable = true; }\n"))
+	if !ok1 || !ok2 || !ok3 || !ok4 || !ok5 || !ok6 {
+		_ = os.remove_tree(dir)
+		return "", false
+	}
+	return dir, true
+}
+
+@(private)
+find_input :: proc "contextless" (lock: ^socle.Flake_Lock, name: string) -> ^socle.Flake_Input {
+	for i in 0 ..< lock.count {
+		if socle.input_name(&lock.inputs[i]) == name {
+			return &lock.inputs[i]
+		}
+	}
+	return nil
+}
+
+// 1. Pure-Formula `flake.lock` JSON parsing (github, flakehub tarball, git, path, file, follows, UTC)
+// run: test_flake_lock_parsing() == 1
+test_flake_lock_parsing :: proc() -> int {
+	mem, ok_m := os.memory_allocate(size_of(socle.Flake_Lock) + 131072)
+	if !ok_m do return 10
+	defer _ = os.memory_free(mem)
+	lock := (^socle.Flake_Lock)(raw_data(mem))
+	scratch := mem[size_of(socle.Flake_Lock):]
+
+	if !socle.parse_flake_lock(lock, scratch, SAMPLE_FLAKE_LOCK) do return 11
+	if !lock.valid || lock.version != 7 do return 12
+	if lock.count != 6 || lock.root_input_count != 4 do return 13
+
+	// Root inputs must sort before transitive inputs.
+	for i in 0 ..< 4 {
+		if !lock.inputs[i].is_root_input do return 14
+	}
+	for i in 4 ..< 6 {
+		if lock.inputs[i].is_root_input do return 15
+	}
+
+	// Verify github node + temporal UTC formatting (`1717159533 == 2024-05-31T12:45:33Z`).
+	np := find_input(lock, "nixpkgs")
+	if np == nil do return 16
+	if np.source_kind != .Github || socle.input_owner(np) != "NixOS" || socle.input_repo(np) != "nixpkgs" do return 17
+	if socle.input_source(np) != "github:NixOS/nixpkgs" do return 18
+	if socle.input_rev_short(np) != "a62e6ed" do return 19
+	if socle.input_updated_utc(np) != "2024-05-31T12:45:33Z" do return 20
+
+	// Verify FlakeHub tarball node classification & owner/repo extraction.
+	det := find_input(lock, "determinate")
+	if det == nil do return 21
+	if det.source_kind != .Flakehub || socle.input_source(det) != "flakehub:DeterminateSystems/determinate" do return 22
+	if socle.input_rev_short(det) != "49968eb" do return 23
+
+	// Verify git node + single-hop follows array.
+	bv := find_input(lock, "bootvine")
+	if bv == nil do return 24
+	if bv.source_kind != .Git || bv.follows_count != 1 do return 25
+	if socle.input_follows_summary(bv) != "nixpkgs->nixpkgs" do return 26
+
+	// Verify transitive node + multi-hop nested follows array (`["bootvine", "nixpkgs"]`).
+	fp := find_input(lock, "flake-parts")
+	if fp == nil || fp.is_root_input do return 27
+	if fp.follows_count != 1 || socle.input_follows_summary(fp) != "nixpkgs-lib->bootvine/nixpkgs" do return 28
+
+	// Verify path node.
+	lm := find_input(lock, "local-mod")
+	if lm == nil || lm.source_kind != .Path || socle.input_source(lm) != "path:./modules/local" do return 29
+
+	// Verify non-flake file node (no rev, no lastModified).
+	nb := find_input(lock, "nix-bin")
+	if nb == nil || nb.source_kind != .File || nb.is_flake do return 30
+	if socle.input_rev_short(nb) != "-" || socle.input_updated_utc(nb) != "-" do return 31
+
+	// Malformed JSON and missing nodes object must fail gracefully.
+	if socle.parse_flake_lock(lock, scratch, "{not valid json") || lock.valid do return 32
+	if socle.parse_flake_lock(lock, scratch, `{"version": 7}`) || lock.valid do return 33
+
+	return 1
+}
+
+// 2. Real multi-threaded `gt:tasks` async workspace scan + auto-load + `pool_cancel_and_wait` teardown
+// run: test_async_workspace_scan_and_threaded_teardown() == 1
+test_async_workspace_scan_and_threaded_teardown :: proc() -> int {
+	path_buf: [16384]u8
+	path_arena := memory.arena_make(path_buf[:])
+	repo_dir, ok_repo := create_temp_nixos_repo(&path_arena, "scan")
+	if !ok_repo do return 40
+	defer _ = os.remove_tree(repo_dir)
+
+	app_bytes, ok_a := os.memory_allocate(size_of(socle.Socle_App))
+	if !ok_a do return 41
+	defer _ = os.memory_free(app_bytes)
+	app := (^socle.Socle_App)(raw_data(app_bytes))
+	socle.socle_app_init(app, repo_dir)
+
+	pool_bytes, ok_p := os.memory_allocate(size_of(tasks.Task_Pool))
+	if !ok_p do return 42
+	defer _ = os.memory_free(pool_bytes)
+	pool := (^tasks.Task_Pool)(raw_data(pool_bytes))
+	app.shared.pool = pool
+
+	if !tasks.pool_start(pool, 2) do return 43
+	defer tasks.pool_stop(pool)
+	defer socle.socle_app_teardown(app)
+
+	if !socle.socle_trigger_scan(app, pool) do return 44
+
+	// Bounded wait (never fixed delay) until async scan AND auto-load of `flake.nix` complete.
+	for _ in 0 ..< 1000 {
+		_ = socle.socle_app_poll_tasks(app, pool)
+		if app.scan_ready && app.active_buf.loaded do break
+		threads.sleep_milliseconds(1)
+	}
+	if !app.scan_ready do return 45
+	if !app.has_flake_nix || !app.has_flake_lock do return 46
+	if app.file_count != 6 do return 47
+	if app.host_count != 2 do return 48
+	if !app.lock.valid || app.lock.count != 6 do return 49
+	if app.tree_row_count != 9 do return 50 // 3 group headers (Root, Hosts, Modules) + 6 files
+	if app.tree_idx.count != app.tree_row_count do return 51
+	if !app.active_buf.loaded || socle.module_buffer_rel_path(&app.active_buf) != "flake.nix" do return 52
+	if socle.module_buffer_text(&app.active_buf) != SAMPLE_FLAKE_NIX do return 53
+
+	// Explicit teardown verifies `pool_cancel_and_wait` leaves zero in-flight workers.
+	socle.socle_app_teardown(app)
+	if tasks.pool_channel_in_flight(pool, socle.CH_SCAN) != 0 do return 54
+	if tasks.pool_channel_in_flight(pool, socle.CH_LOAD) != 0 do return 55
+	return 1
+}
+
+// 3. Module edit + `gt:undo` + Myers `gt:diff` + async `gt:fsx.write_file_atomic` save round-trip
+// run: test_module_edit_undo_diff_and_atomic_save() == 1
+test_module_edit_undo_diff_and_atomic_save :: proc() -> int {
+	path_buf: [16384]u8
+	path_arena := memory.arena_make(path_buf[:])
+	repo_dir, ok_repo := create_temp_nixos_repo(&path_arena, "save")
+	if !ok_repo do return 60
+	defer _ = os.remove_tree(repo_dir)
+
+	app_bytes, ok_a := os.memory_allocate(size_of(socle.Socle_App))
+	if !ok_a do return 61
+	defer _ = os.memory_free(app_bytes)
+	app := (^socle.Socle_App)(raw_data(app_bytes))
+	socle.socle_app_init(app, repo_dir)
+
+	pool_bytes, ok_p := os.memory_allocate(size_of(tasks.Task_Pool))
+	if !ok_p do return 62
+	defer _ = os.memory_free(pool_bytes)
+	pool := (^tasks.Task_Pool)(raw_data(pool_bytes))
+
+	// Inline scan + load `modules/desktop.nix`.
+	if !socle.socle_trigger_scan(app, pool) do return 63
+	for tasks.pool_step_inline(pool) {}
+	_ = socle.socle_app_poll_tasks(app, pool)
+	for tasks.pool_step_inline(pool) {}
+	_ = socle.socle_app_poll_tasks(app, pool)
+
+	desk_idx := socle.socle_find_file_by_rel(app, "modules/desktop.nix")
+	if desk_idx < 0 do return 64
+	if !socle.socle_trigger_load_file(app, pool, desk_idx) do return 65
+	for tasks.pool_step_inline(pool) {}
+	_ = socle.socle_app_poll_tasks(app, pool)
+
+	if socle.module_buffer_rel_path(&app.active_buf) != "modules/desktop.nix" do return 66
+	if socle.module_buffer_is_dirty(&app.active_buf) do return 67
+	if app.active_buf.diff_result.added != 0 || app.active_buf.diff_result.deleted != 0 do return 68
+
+	// Apply undoable edit and check Myers diff against on-disk baseline.
+	if !socle.module_buffer_replace_all_undoable(&app.active_buf, SAMPLE_DESKTOP_EDITED) do return 69
+	if !socle.module_buffer_is_dirty(&app.active_buf) do return 70
+	if !app.active_buf.diff_result.ok do return 71
+	if app.active_buf.diff_result.added < 3 || app.active_buf.diff_result.deleted < 2 do return 72
+	if len(app.active_buf.diff_result.hunks) < 1 do return 73
+
+	// Undo restores original text cleanly and clears dirty + diff.
+	if !ui.text_area_undo(&app.active_buf.text_area) do return 74
+	socle.module_buffer_recompute_diff(&app.active_buf)
+	if socle.module_buffer_is_dirty(&app.active_buf) do return 75
+	if socle.module_buffer_text(&app.active_buf) != SAMPLE_DESKTOP_MODULE do return 76
+	if app.active_buf.diff_result.added != 0 || app.active_buf.diff_result.deleted != 0 do return 77
+
+	// Redo reapplies edit cleanly.
+	if !ui.text_area_redo(&app.active_buf.text_area) do return 78
+	socle.module_buffer_recompute_diff(&app.active_buf)
+	if !socle.module_buffer_is_dirty(&app.active_buf) do return 79
+	if socle.module_buffer_text(&app.active_buf) != SAMPLE_DESKTOP_EDITED do return 80
+
+	// Async atomic save via `gt:tasks` (`CH_SAVE`) -> `gt:fsx.write_file_atomic`.
+	if !socle.socle_trigger_save_active(app, pool) do return 81
+	for tasks.pool_step_inline(pool) {}
+	_ = socle.socle_app_poll_tasks(app, pool)
+
+	if socle.module_buffer_is_dirty(&app.active_buf) do return 82
+	if app.active_buf.diff_result.added != 0 || app.active_buf.diff_result.deleted != 0 do return 83
+
+	// Verify persisted bytes on disk match edited content verbatim.
+	disk_bytes, ok_rd := os.read_entire_file(&path_arena, socle.module_buffer_full_path(&app.active_buf))
+	if !ok_rd || transmute(string)disk_bytes != SAMPLE_DESKTOP_EDITED do return 84
+
+	return 1
+}
+
+// 4. Flake input fuzzy filtering (`ui.fuzzy_score`) & `formula:sort.pdq_sort` sorting
+// run: test_inputs_fuzzy_filter_and_pdq_sort() == 1
+test_inputs_fuzzy_filter_and_pdq_sort :: proc() -> int {
+	app_bytes, ok_a := os.memory_allocate(size_of(socle.Socle_App))
+	if !ok_a do return 90
+	defer _ = os.memory_free(app_bytes)
+	app := (^socle.Socle_App)(raw_data(app_bytes))
+	socle.socle_app_init(app, ".")
+
+	if !socle.parse_flake_lock(&app.lock, app.scan_job.scratch_buf[:], SAMPLE_FLAKE_LOCK) do return 91
+	socle.socle_rebuild_input_view(app)
+	if app.input_vis_count != 6 do return 92
+
+	// Direct root inputs only -> 4 items.
+	app.input_direct_only = true
+	socle.socle_rebuild_input_view(app)
+	if app.input_vis_count != 4 do return 93
+
+	// Fuzzy filter `"flakehub"` -> only `determinate`.
+	app.input_direct_only = false
+	ui.line_edit_set(&app.input_filter, "flakehub")
+	socle.socle_rebuild_input_view(app)
+	if app.input_vis_count != 1 do return 94
+	if socle.input_name(&app.lock.inputs[app.input_keys[0].row_index]) != "determinate" do return 95
+
+	// Clear filter and sort by Name descending via `formula:sort.pdq_sort`.
+	ui.line_edit_clear(&app.input_filter)
+	app.input_table_state.sort_col = 0
+	app.input_table_state.sort_dir = .Desc
+	socle.socle_rebuild_input_view(app)
+	if app.input_vis_count != 6 do return 96
+	first_desc := socle.input_name(&app.lock.inputs[app.input_keys[0].row_index])
+	last_desc := socle.input_name(&app.lock.inputs[app.input_keys[5].row_index])
+	if first_desc != "nixpkgs" || last_desc != "bootvine" do return 97
+
+	// Sort by Updated timestamp descending (col 3): determinate (1795047249) first, nix-bin (0) last.
+	app.input_table_state.sort_col = 3
+	app.input_table_state.sort_dir = .Desc
+	socle.socle_rebuild_input_view(app)
+	newest := socle.input_name(&app.lock.inputs[app.input_keys[0].row_index])
+	oldest := socle.input_name(&app.lock.inputs[app.input_keys[5].row_index])
+	if newest != "determinate" || oldest != "nix-bin" do return 98
+
+	return 1
+}
+
+// 5. Dry-run / flake check command preview & job preparation (zero live system calls)
+// run: test_check_runner_preview_and_job_prep() == 1
+test_check_runner_preview_and_job_prep :: proc() -> int {
+	buf: [256]u8
+	p0 := socle.check_format_preview(.Flake_Check, "workstation", buf[:])
+	if p0 != "nix flake check --no-build" do return 100
+
+	p1 := socle.check_format_preview(.Dry_Build, "workstation", buf[:])
+	if p1 != "nixos-rebuild dry-build --flake .#workstation" do return 101
+
+	p2 := socle.check_format_preview(.Flake_Show, "workstation", buf[:])
+	if p2 != "nix flake show --json" do return 102
+
+	job_bytes, ok_j := os.memory_allocate(size_of(socle.Check_Job))
+	if !ok_j do return 103
+	defer _ = os.memory_free(job_bytes)
+	job := (^socle.Check_Job)(raw_data(job_bytes))
+	socle.check_prepare_job(job, "/tmp/demo-flake", "server", .Dry_Build)
+	if socle.fixed_str_get(job.exec_buf[:], job.exec_len) != "nixos-rebuild" do return 104
+	if job.arg_count != 3 do return 105
+	if socle.fixed_str_get(job.arg_bufs[0][:], job.arg_lens[0]) != "dry-build" do return 106
+	if socle.fixed_str_get(job.arg_bufs[2][:], job.arg_lens[2]) != ".#server" do return 107
+
+	return 1
+}
+
+// 6. Headless 1280x720 UI rendering across all 3 tabs + synthetic shortcut/palette interactions (zero OS windows)
+// run: test_headless_ui_all_tabs_and_interactions() == 1
+test_headless_ui_all_tabs_and_interactions :: proc() -> int {
+	path_buf: [16384]u8
+	path_arena := memory.arena_make(path_buf[:])
+	repo_dir, ok_repo := create_temp_nixos_repo(&path_arena, "ui")
+	if !ok_repo do return 110
+	defer _ = os.remove_tree(repo_dir)
+
+	app_bytes, ok_a := os.memory_allocate(size_of(socle.Socle_App))
+	if !ok_a do return 111
+	defer _ = os.memory_free(app_bytes)
+	app := (^socle.Socle_App)(raw_data(app_bytes))
+	socle.socle_app_init(app, repo_dir)
+
+	opts := host.Window_Options{
+		title    = "Socle Headless Test",
+		size     = base.vec2(1280.0, 720.0),
+		headless = true,
+		preset   = .Dark,
+	}
+	if !host.host_open(&app.main, &app.shared, opts, socle.socle_app_build, rawptr(app)) do return 112
+	defer host.shared_destroy(&app.shared)
+	defer host.host_close(&app.main)
+	defer socle.socle_app_teardown(app)
+
+	// Run initial scan + file load inline via `gt:tasks`.
+	if !socle.socle_trigger_scan(app, app.shared.pool) do return 113
+	for tasks.pool_step_inline(app.shared.pool) {}
+	_ = socle.socle_app_poll_tasks(app, app.shared.pool)
+	for tasks.pool_step_inline(app.shared.pool) {}
+	_ = socle.socle_app_poll_tasks(app, app.shared.pool)
+
+	// Make a pending edit so Tab 0 displays live Myers diff lines.
+	_ = socle.module_buffer_replace_all_undoable(&app.active_buf, SAMPLE_DESKTOP_EDITED)
+
+	// Render Tab 0 (Modules) and verify deterministic non-zero checksum.
+	platform.window_advance_clock(&app.main.win, 16_666_667)
+	if !host.host_frame(&app.main) do return 114
+	sum_tab0 := host.host_checksum(&app.main)
+	if sum_tab0 == 0 do return 115
+
+	// Synthetic `Ctrl+K` opens Command Palette overlay.
+	_ = base.event_ring_push(&app.main.win.events, base.Input_Event{
+		kind      = .Key_Down,
+		key       = .K,
+		modifiers = base.Modifiers{ctrl = true},
+	})
+	platform.window_advance_clock(&app.main.win, 16_666_667)
+	if !host.host_frame(&app.main) do return 116
+	if !app.palette.open do return 117
+	sum_pal := host.host_checksum(&app.main)
+	if sum_pal == 0 || sum_pal == sum_tab0 do return 118
+
+	// Escape closes Command Palette.
+	_ = base.event_ring_push(&app.main.win.events, base.Input_Event{kind = .Key_Down, key = .Escape})
+	platform.window_advance_clock(&app.main.win, 16_666_667)
+	if !host.host_frame(&app.main) do return 119
+	if app.palette.open do return 120
+
+	// `Ctrl+2` switches to Inputs (`flake.lock`) tab.
+	_ = base.event_ring_push(&app.main.win.events, base.Input_Event{
+		kind      = .Key_Down,
+		key       = .Digit_2,
+		modifiers = base.Modifiers{ctrl = true},
+	})
+	platform.window_advance_clock(&app.main.win, 16_666_667)
+	if !host.host_frame(&app.main) do return 121
+	if app.active_tab != 1 do return 122
+	sum_tab1 := host.host_checksum(&app.main)
+	if sum_tab1 == 0 || sum_tab1 == sum_tab0 do return 123
+
+	// `Ctrl+3` switches to Overview / Generations tab.
+	_ = base.event_ring_push(&app.main.win.events, base.Input_Event{
+		kind      = .Key_Down,
+		key       = .Digit_3,
+		modifiers = base.Modifiers{ctrl = true},
+	})
+	platform.window_advance_clock(&app.main.win, 16_666_667)
+	if !host.host_frame(&app.main) do return 124
+	if app.active_tab != 2 do return 125
+	sum_tab2_ov := host.host_checksum(&app.main)
+	if sum_tab2_ov == 0 || sum_tab2_ov == sum_tab1 do return 126
+
+	// Render Settings & Diagnostics subtab (`gt:prefs_page` + `gt:shortcuts` + `gt:config`).
+	app.overview_subtab = 1
+	platform.window_advance_clock(&app.main.win, 16_666_667)
+	if !host.host_frame(&app.main) do return 127
+	sum_tab2_prefs := host.host_checksum(&app.main)
+	if sum_tab2_prefs == 0 || sum_tab2_prefs == sum_tab2_ov do return 128
+
+	// `Ctrl+T` cycles theme preset and syncs to `gt:config`.
+	old_preset := app.prefs.preset_idx
+	_ = base.event_ring_push(&app.main.win.events, base.Input_Event{
+		kind      = .Key_Down,
+		key       = .T,
+		modifiers = base.Modifiers{ctrl = true},
+	})
+	platform.window_advance_clock(&app.main.win, 16_666_667)
+	if !host.host_frame(&app.main) do return 129
+	if app.prefs.preset_idx == old_preset do return 130
+	if int(config.get_int(&app.cfg, "theme.preset", -1)) != app.prefs.preset_idx do return 131
+
+	return 1
+}
