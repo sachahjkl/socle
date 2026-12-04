@@ -1,0 +1,276 @@
+module socletool_fm
+
+// Pure-Formula project automation tool for Socle: checks, builds, tests,
+// static site + docs generation, changelog management, packaging, releases,
+// and demo evaluation with zero Odin.
+
+import "base:target"
+import "formula:format"
+import "formula:memory"
+import "formula:os"
+import "formula:path"
+import "formula:strings"
+import "gt:site"
+import "gt:toolbox"
+
+REPOSITORY  :: "https://github.com/sachahjkl/socle"
+SITE_URL    :: "https://socle.froment.software/"
+DESCRIPTION :: "NixOS configuration"
+
+when target.OS == .Windows {
+	PROGRAM :: "build/socle_fm.exe"
+} else {
+	PROGRAM :: "build/socle_fm"
+}
+
+DOCS_BAR   :: 52
+DOCS_THEME :: ":root {\n  --bg: var(--bg0);\n  --surface: var(--bg1);\n  --surface-2: var(--bg2);\n  --line: #1f2a3f;\n  --line-2: #2c3a55;\n  --muted: var(--weak);\n  --soft: var(--faint);\n  --accent-dim: rgba(126, 186, 228, 0.14);\n}\n"
+
+DEMO_OUT       :: "src/demo/info.json"
+DEMO_LAYER_OUT :: "src/demo/system.json"
+DEMO_HOST_OUT  :: "src/demo/host.json"
+GALLERY_OUT    :: "src/demo/gallery.json"
+
+@(private)
+socle_site_meta :: proc(arena: ^memory.Arena, root: string) -> site.Meta {
+	m := site.meta_default(
+		name       = "Socle",
+		url        = SITE_URL,
+		repository = REPOSITORY,
+		tagline    = DESCRIPTION,
+		theme      = "#0b0f18",
+		accent     = "#7ebae4",
+		card       = "img/overview.png",
+	)
+	m.changes, _ = path.join(arena, root, "CHANGELOG.md")
+	m.logo_file, _ = path.join(arena, root, "site/img/logo.png")
+	ld, _ := memory.arena_allocate_slice(arena, site.LD_Field, 3)
+	ld[0] = site.LD_Field{key = "applicationCategory", value = "UtilitiesApplication"}
+	ld[1] = site.LD_Field{key = "operatingSystem", value = "Linux"}
+	ld[2] = site.LD_Field{key = "license", value = "https://opensource.org/license/mit"}
+	m.ld_fields = ld
+	m.docs = true
+	return m
+}
+
+@(private)
+socle_project :: proc(arena: ^memory.Arena, root: string) -> toolbox.Project {
+	return toolbox.Project{
+		name         = "socle",
+		title        = "Socle",
+		description  = DESCRIPTION,
+		publisher    = "Froment Software",
+		repository   = REPOSITORY,
+		root         = root,
+		changelog    = "CHANGELOG.md",
+		version_file = "src/version.odin",
+		version_line = "APP_VERSION :: ",
+		program      = PROGRAM,
+		build_file   = "build.fm",
+		tests_dir    = "tests_fm",
+		site_dir     = "site",
+		site_meta    = socle_site_meta(arena, root),
+		dist_dir     = "build/dist",
+	}
+}
+
+@(private)
+resolve_root :: proc(arena: ^memory.Arena) -> string {
+	cwd, ok := os.current_working_directory(arena)
+	if !ok do return "."
+	if root, found := toolbox.project_root(arena, cwd, "CHANGELOG.md"); found {
+		return root
+	}
+	return "."
+}
+
+@(private)
+docs_footer_cb :: proc(arena: ^memory.Arena, d: ^site.Docs, p: ^site.Doc_Page) -> string {
+	_ = arena
+	_ = p
+	return (^string)(d.user)^
+}
+
+@(private)
+build_socle_docs :: proc(arena: ^memory.Arena, root: string, out_dir: string) -> (ok: bool, why: string) {
+	index_path, _ := path.join(arena, out_dir, "index.html")
+	index, has_index := site.read_utf8(arena, index_path)
+	if !has_index do return false, site.cat2(arena, "cannot read ", index_path)
+
+	bar := site.between(index, "<header class=\"bar\">", "</header>")
+	script := site.between(index, "<script>", "</script>")
+	if len(bar) == 0 || len(script) == 0 do return false, "site index.html has no header bar or script"
+
+	rooted_bar := site.rooted(arena, bar, "")
+	rooted_bar = site.replace_all(arena, rooted_bar, " href=\"#", " href=\"/#")
+	header_html := site.cat2(arena, rooted_bar, "\n")
+
+	footer_html := site.cat4(
+		arena,
+		"<footer>\n<p class=\"small\">Socle, MIT licence. These pages are the Markdown files of <a href=\"",
+		REPOSITORY,
+		"/tree/master/docs\">docs/</a>.</p>\n</footer>\n",
+		site.cat2(arena, script, "\n"),
+	)
+
+	docs_dir, _ := path.join(arena, root, "docs")
+	out_docs, _ := path.join(arena, out_dir, "docs")
+	docs_extra := site.cat2(
+		arena,
+		site.DOCS_CODE_CSS,
+		"\n/* a page's <main> is not centred by the site's rule for main; pictures fit the column */\n.doc-main { max-width: none; margin: 0; }\n.doc-article { overflow-wrap: break-word; }\n.doc-article img { max-width: 100%; height: auto; }\n.doc-seq a { min-width: 0; }\n",
+	)
+
+	d := site.Docs{
+		source     = docs_dir,
+		out        = out_docs,
+		name       = "Socle",
+		site_url   = SITE_URL,
+		repository = REPOSITORY,
+		branch     = "master",
+		note       = "<!-- Made by socletool_fm docs from docs/*.md: edit those. -->",
+		head       = "<link rel=\"icon\" href=\"/img/logo.png\">\n<link rel=\"stylesheet\" href=\"/style.css\">\n<link rel=\"stylesheet\" href=\"/docs/docs.css\">\n",
+		header     = header_html,
+		footer     = docs_footer_cb,
+		css        = site.Docs_Css{note = "/* Made by socletool_fm docs. Layers over style.css. */", bar = DOCS_BAR, theme = DOCS_THEME, extra = docs_extra},
+		user       = &footer_html,
+		writer     = site.Writer{tool = "socletool_fm docs"},
+	}
+	if !site.build_docs(arena, &d) do return false, "building Socle docs failed"
+	if d.writer.problems > 0 do return false, "some Socle docs files could not be written"
+	return true, ""
+}
+
+@(private)
+cmd_site :: proc(arena: ^memory.Arena, args: []string, user: rawptr) -> toolbox.Exit {
+	p := (^toolbox.Project)(user)
+	if len(args) > 0 && args[0] == "build" {
+		words := toolbox.plain_args(arena, args[1:])
+		if len(words) < 2 {
+			toolbox.write_stderr("usage: site build <site_dir> <out_dir>\n")
+			return .Usage
+		}
+		site_dir := words[0]
+		out_dir := words[1]
+		meta := p.site_meta
+		co := site.Changelog_Options{
+			changes      = meta.changes,
+			version_mark = p.version_mark,
+			downloads    = p.downloads,
+			meta         = meta,
+		}
+		cl_ok, cl_why := site.build_changelog(arena, site_dir, out_dir, co)
+		if !cl_ok {
+			toolbox.write_line_err(arena, cl_why)
+			return .Failed
+		}
+		pages_n, vers_n, meta_ok, meta_why := site.build_meta(arena, meta, out_dir, out_dir)
+		if !meta_ok {
+			toolbox.write_line_err(arena, meta_why)
+			return .Failed
+		}
+		docs_dir, _ := path.join(arena, p.root, "docs")
+		if os.is_directory(docs_dir) {
+			d_ok, d_why := build_socle_docs(arena, p.root, out_dir)
+			if !d_ok {
+				toolbox.write_line_err(arena, d_why)
+				return .Failed
+			}
+		}
+		dead, checked_pages := site.check_links(arena, out_dir)
+		for d in dead do toolbox.write_line_err(arena, d)
+		if len(dead) > 0 do return .Failed
+		fargs := [3]format.Value{format.value(pages_n), format.value(vers_n), format.value(checked_pages)}
+		if msg, fok := format.format_arena(arena, "site: {} pages, {} feed versions, {} HTML pages verified\n", fargs[:]); fok {
+			toolbox.write_stdout(msg)
+		}
+		return .Done
+	}
+	return toolbox.run_site_command(arena, p, args)
+}
+
+@(private)
+cmd_demo :: proc(arena: ^memory.Arena, args: []string, user: rawptr) -> toolbox.Exit {
+	_ = args
+	p := (^toolbox.Project)(user)
+	expr := "let f = builtins.getFlake (toString ./.); in (f.lib.configuration { inputs = f.inputs // { self = f; }; root = ./tests/demo; }).socleInfo.house-laptop"
+	cmd := [7]string{"nix", "eval", "--json", "--impure", "--no-warn-dirty", "--expr", expr}
+	out, code := toolbox.capture(arena, cmd[:], toolbox.Run_Options{dir = p.root})
+	if code != 0 {
+		toolbox.write_line_err(arena, "demo: nix eval of tests/demo failed (its files must be known to git)")
+		return .Failed
+	}
+	demo_dir, _ := path.join(arena, p.root, "src/demo")
+	_ = os.make_directory_all(demo_dir)
+	info_p, _ := path.join(arena, p.root, DEMO_OUT)
+	if !os.write_entire_file(info_p, transmute([]u8)out) {
+		toolbox.write_line_err(arena, "demo: cannot write src/demo/info.json")
+		return .Failed
+	}
+	toolbox.write_line_out(arena, "wrote src/demo/info.json")
+
+	sys_src, _ := path.join(arena, p.root, "tests/demo/socle/system.json")
+	sys_dst, _ := path.join(arena, p.root, DEMO_LAYER_OUT)
+	if !os.copy_file(arena, sys_src, sys_dst) {
+		toolbox.write_line_err(arena, "demo: cannot copy src/demo/system.json")
+		return .Failed
+	}
+	toolbox.write_line_out(arena, "wrote src/demo/system.json")
+
+	host_src, _ := path.join(arena, p.root, "tests/demo/socle/hosts/house-laptop.json")
+	host_dst, _ := path.join(arena, p.root, DEMO_HOST_OUT)
+	if !os.copy_file(arena, host_src, host_dst) {
+		toolbox.write_line_err(arena, "demo: cannot copy src/demo/host.json")
+		return .Failed
+	}
+	toolbox.write_line_out(arena, "wrote src/demo/host.json")
+
+	gal_expr := "let f = builtins.getFlake (toString ./.); in builtins.attrValues (builtins.mapAttrs (n: t: { ref = \"socle#${n}\"; inherit (t) title description target; parent = t.parent or null; }) f.socleTemplates)"
+	gal_cmd := [7]string{"nix", "eval", "--json", "--impure", "--no-warn-dirty", "--expr", gal_expr}
+	gal_out, gal_code := toolbox.capture(arena, gal_cmd[:], toolbox.Run_Options{dir = p.root})
+	if gal_code != 0 {
+		toolbox.write_line_err(arena, "demo: nix eval of the templates failed")
+		return .Failed
+	}
+	gal_p, _ := path.join(arena, p.root, GALLERY_OUT)
+	if !os.write_entire_file(gal_p, transmute([]u8)gal_out) {
+		toolbox.write_line_err(arena, "demo: cannot write src/demo/gallery.json")
+		return .Failed
+	}
+	toolbox.write_line_out(arena, "wrote src/demo/gallery.json")
+	return .Done
+}
+
+main :: proc() -> int {
+	slab, alloc_ok := os.memory_allocate(128 * 1024 * 1024)
+	if !alloc_ok {
+		toolbox.write_stderr("socletool_fm: cannot allocate working arena\n")
+		return 1
+	}
+	defer _ = os.memory_free(slab)
+	arena := memory.arena_make(slab)
+
+	raw_args, args_ok := os.command_line_arguments(&arena)
+	if !args_ok || len(raw_args) < 1 {
+		toolbox.write_stderr("socletool_fm: cannot read command line arguments\n")
+		return 2
+	}
+	joined := toolbox.args_joined(&arena, raw_args[1:])
+	root := resolve_root(&arena)
+	proj := socle_project(&arena, root)
+
+	std := toolbox.standard_app_commands(&proj)
+	commands := [8]toolbox.Command{
+		std[0],
+		std[1],
+		std[2],
+		{name = "site", usage = "<build <site> <out>|links <dir>|check <dir>>: generate or verify static site and docs", run_with = cmd_site, user = &proj},
+		std[4],
+		std[5],
+		std[6],
+		{name = "demo", usage = "evaluate tests/demo into src/demo/*.json", run_with = cmd_demo, user = &proj},
+	}
+
+	exit_code := toolbox.dispatch(&arena, "socletool_fm", commands[:], joined)
+	return int(exit_code)
+}
