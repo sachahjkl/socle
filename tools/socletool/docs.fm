@@ -1,0 +1,106 @@
+#module socletool
+
+// The site's Docs section, <out>/docs/, made by trame:site (tk_site.build_docs) of docs/*.md and docs/_nav.txt, after the
+// toolkit's pages are in <out> (site.fm). Its pages wear the built home page's bar and script, so the nav (with its
+// Docs link, Meta.docs) is the home's without a second copy.
+
+#import "std:collections"
+fmt :: #import "std:format"
+#import "std:os"
+#import "std:strings"
+tk_site :: #import "trame:site"
+
+@(private = "file")
+read_docs_index :: proc(allocator: Allocator, path: string) -> (string, bool) {
+	file, opened := os.file_open_handle(path, {.Read})
+	if !opened { return "", false }
+	defer _ = os.file_close_handle(&file)
+	out := collections.array_alloc_make(allocator, u8)
+	chunk: [4096]u8
+	for {
+		n, read_ok := os.file_read_handle(&file, chunk[:])
+		if !read_ok {
+			collections.array_alloc_destroy(&out)
+			return "", false
+		}
+		if n == 0 { break }
+		if !collections.array_alloc_append_slice(&out, chunk[:n]) {
+			collections.array_alloc_destroy(&out)
+			return "", false
+		}
+	}
+	return string(collections.array_alloc_slice(&out)), true
+}
+
+docs_build :: proc(source, out: string) -> string {
+	index, ok := read_docs_index(context.temp_allocator, fmt.printf_alloc(context.temp_allocator, "%s/index.html", fmt.value(out)))
+	if !ok { return fmt.printf_alloc(context.temp_allocator, "%s/index.html cannot be read: run `site build` first", fmt.value(out)) }
+	header := between(index, "<header class=\"bar\">", "</header>")
+	script := between(index, "<script>", "</script>")
+	if header == "" || script == "" { return fmt.printf_alloc(context.temp_allocator, "%s/index.html has no bar or no script", fmt.value(out)) }
+	footer := fmt.printf_alloc(context.temp_allocator, `<footer>
+<p class="small">Socle, MIT licence. These pages are the Markdown files of <a href="%s/tree/master/docs">docs/</a>.</p>
+</footer>
+<script>%s</script>
+`, fmt.value(REPOSITORY), fmt.value(script))
+	d := tk_site.Docs{
+		source     = source,
+		out        = fmt.printf_alloc(context.temp_allocator, "%s/docs", fmt.value(out)),
+		name       = "Socle",
+		site_url   = SITE_URL,
+		repository = REPOSITORY,
+		branch     = "master",
+		note       = "<!-- Made by socletool docs from docs/*.md: edit those. -->",
+		head       = "<link rel=\"icon\" href=\"/img/logo.png\">\n<link rel=\"stylesheet\" href=\"/style.css\">\n<link rel=\"stylesheet\" href=\"/docs/docs.css\">\n",
+		header     = fmt.printf_alloc(context.temp_allocator, "<header class=\"bar\">%s</header>\n", fmt.value(home_links(header))),
+		footer     = proc(d: ^tk_site.Docs, _: ^tk_site.Doc_Page) -> string { return (^string)(d.user)^ },
+		css        = {note = "/* Made by socletool docs. Layers over style.css. */", bar = DOCS_BAR, theme = DOCS_THEME, extra = DOCS_LOOK},
+		user       = &footer,
+		writer     = {tool = "socletool docs"},
+	}
+	if !tk_site.build_docs(&d) { return "the Docs pages were not made" }
+	if d.writer.problems > 0 { return fmt.printf_alloc(context.temp_allocator, "%d files of the Docs pages were not written", fmt.value(d.writer.problems)) }
+	_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "the Docs pages: %s/docs\n", fmt.value(out)))
+	return ""
+}
+
+// The home page's links as root-absolute ones (build_docs makes them relative to each page): "#x" is the home's.
+@(private = "file")
+home_links :: proc(html: string) -> string {
+	rooted := tk_site.rooted(html, "")
+	out, _ := strings.replace_all(context.temp_allocator, rooted, ` href="#`, ` href="/#`)
+	return out
+}
+
+@(private = "file")
+between :: proc(s, open, close: string) -> string {
+	i := strings.index_string(s, open)
+	if i < 0 { return "" }
+	rest := s[i + len(open):]
+	j := strings.index_string(rest, close)
+	return j < 0 ? "" : rest[:j]
+}
+
+// The height of the site's bar (.bar in site/style.css), in px: the menu and the table of contents stay under it.
+DOCS_BAR :: 52
+
+// The site's colours (site/style.css), under the names the docs' style sheet reads.
+DOCS_THEME :: `:root {
+  --bg: var(--bg0);
+  --surface: var(--bg1);
+  --surface-2: var(--bg2);
+  --line: #1f2a3f;
+  --line-2: #2c3a55;
+  --muted: var(--weak);
+  --soft: var(--faint);
+  --accent-dim: rgba(126, 186, 228, 0.14);
+}
+`
+
+DOCS_LOOK :: tk_site.DOCS_CODE_CSS + `
+/* a page's <main> is not centred by the site's rule for main; pictures fit the column */
+.doc-main { max-width: none; margin: 0; }
+.doc-article { overflow-wrap: break-word; }
+.doc-article img { max-width: 100%; height: auto; }
+.doc-seq a { min-width: 0; }
+`

@@ -22,7 +22,7 @@
     # the toolkit the program is built on: the same commit as the ext/gui_toolkit submodule (socletool check says so). An
     # input, not the submodule, for the package: a github: flake comes without its submodules
     gui_toolkit = {
-      url = "github:sachahjkl/gui_toolkit/v0.375.0";
+      url = "github:sachahjkl/gui_toolkit/ef142ccc4824c0a07e87d58d41af0c26c517b745";
       inputs.nixpkgs.follows = "nixpkgs";
       inputs.git-hooks.follows = "git-hooks";
     };
@@ -57,8 +57,8 @@
     # socle's live images (nix/images.nix)
     images = import ./nix/images.nix {inherit self inputs lib;};
 
-    odin = inputs.gui_toolkit.packages.${system}.odin;
-    gtNative = inputs.gui_toolkit.packages.${system}.native;
+    formula = inputs.gui_toolkit.packages.${system}.formula;
+    trameNative = inputs.gui_toolkit.packages.${system}.native;
 
     runtime = with pkgs; [
       vulkan-loader
@@ -71,12 +71,12 @@
       fontconfig
       freetype
       dbus
-      curl # (gt:http opens libcurl at run time)
+      curl # (trame:http opens libcurl at run time)
     ];
 
-    # APP_VERSION of src/version.odin
+    # APP_VERSION of src/version.fm
     version = let
-      line = lib.findFirst (lib.hasPrefix "APP_VERSION ::") "" (lib.splitString "\n" (builtins.readFile ./src/version.odin));
+      line = lib.findFirst (lib.hasPrefix "APP_VERSION ::") "" (lib.splitString "\n" (builtins.readFile ./src/version.fm));
     in
       builtins.head (builtins.match ''APP_VERSION :: "([^"]+)".*'' line);
 
@@ -96,17 +96,22 @@
         chmod -R u+w $sourceRoot/ext/gui_toolkit
       '';
       # the toolkit's prebuilt native static library: zero Cargo during socle's build
-      GT_NATIVE_PREBUILT = gtNative;
-      nativeBuildInputs = [odin pkgs.clang pkgs.lld pkgs.autoPatchelfHook pkgs.copyDesktopItems pkgs.removeReferencesTo];
+      TRAME_NATIVE_PREBUILT = trameNative;
+      nativeBuildInputs = [formula pkgs.clang pkgs.lld pkgs.autoPatchelfHook pkgs.copyDesktopItems pkgs.removeReferencesTo];
       buildInputs = [pkgs.fontconfig pkgs.freetype pkgs.stdenv.cc.cc.lib];
       # what it opens with dlopen goes in its RUNPATH; the Vulkan driver is the system's (/run/opengl-driver)
       runtimeDependencies = runtime;
-      # Odin links a foreign library as -l:<absolute path> with -L/, which the purity check of the linker wrapper drops
       NIX_ENFORCE_PURITY = 0;
       buildPhase = ''
         runHook preBuild
         mkdir -p build
-        odin run tools/socletool -collection:gt=ext/gui_toolkit/src -out:build/socletool -- build release
+        formula build --emit-obj \
+          --collection trame=ext/gui_toolkit/src \
+          --collection vendor=ext/gui_toolkit/vendor \
+          tools/socletool -o build/socletool.o
+        cc -no-pie build/socletool.o -lm -ldl -lpthread -o build/socletool
+        rm -f build/socletool.o
+        ./build/socletool build release
         runHook postBuild
       '';
       desktopItems = [
@@ -130,11 +135,11 @@
           install -Dm644 assets/logo_$size.png "$out/share/icons/hicolor/''${size}x''${size}/apps/socle.png"
         done
         install -Dm644 -t $out/share/doc/socle LICENSE README.md CHANGELOG.md
-        # (the compiler's and the native library's store paths in debug info: kept, they would pull Odin/LLVM into every system)
-        remove-references-to -t ${odin} -t ${gtNative} $out/bin/socle
+        # (the compiler's and the native library's store paths in debug info: kept, they would pull Formula into every system)
+        remove-references-to -t ${formula} -t ${trameNative} $out/bin/socle
         runHook postInstall
       '';
-      disallowedReferences = [odin gtNative];
+      disallowedReferences = [formula trameNative];
       meta = {
         description = "NixOS configuration";
         homepage = "https://socle.froment.software/";
@@ -185,7 +190,8 @@
     socleTemplates = import ./nix/templates;
 
     packages.${system} = {
-      inherit odin socle;
+      inherit formula socle;
+      trame-native = trameNative;
       socle-console = socleConsole;
       default = socle;
       # socle's live images (nix/images.nix)
@@ -226,14 +232,15 @@
     formatter.${system} = pkgs.alejandra;
 
     devShells.${system}.default = pkgs.mkShell {
-      # (cargo and rustc: only needed when editing ext/gui_toolkit/native locally; GT_NATIVE_PREBUILT reuses the built archive)
-      packages = [odin] ++ (with pkgs; [cargo rustc]) ++ preCommitCheck.enabledPackages;
+      # (cargo and rustc: only needed when editing ext/gui_toolkit/native locally; TRAME_NATIVE_PREBUILT reuses the built archive)
+      packages = [formula] ++ (with pkgs; [clang lld cargo rustc libwebp]) ++ preCommitCheck.enabledPackages;
       buildInputs = [pkgs.fontconfig];
       shellHook =
         preCommitCheck.shellHook
         + ''
           export LD_LIBRARY_PATH=${lib.makeLibraryPath runtime}
-          export GT_NATIVE_PREBUILT=${gtNative}
+          export TRAME_NATIVE_PREBUILT=${trameNative}
+          export TRAME_TEST_LAVAPIPE=${pkgs.mesa}/share/vulkan/icd.d/lvp_icd.x86_64.json
         '';
     };
   };

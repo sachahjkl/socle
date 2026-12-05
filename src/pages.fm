@@ -1,0 +1,948 @@
+#module socle
+
+// The pages. Each reads the values through value_at and the evaluation, and writes the draft through set_value,
+// set_app or the layer's procedures: the list of changes is made again then, never in a frame.
+
+#import "std:collections"
+#import "std:encoding/json"
+fmt :: #import "std:format"
+#import "std:math"
+#import "std:slice"
+#import "std:strings"
+time :: #import "std:temporal"
+#import "trame:draw"
+lucide :: #import "trame:lucide"
+#import "trame:ui"
+
+////////////////////////////////
+// Parts
+
+@(private = "file")
+fnv32a :: proc(data: []u8) -> u32 {
+	h: u32 = 2166136261
+	for b in data {
+		h = (h ~ u32(b)) * 16777619
+	}
+	return h
+}
+
+// A page's head: its title, and a line that says what the page is.
+page_head :: proc(title, line: string, em: f32) {
+	ui.next({width = ui.fill(), height = ui.children_sum(), axis = .X, cross = .Center})
+	if ui.row(id = "###head") {
+		ui.next({width = ui.text_size(), height = ui.text_size(), font_size = math.round(em * 1.55), text_pad = 0})
+		ui.label(fmt.printf_alloc(context.temp_allocator, "%s###head_title", fmt.value(title)))
+		if line != "" {
+			ui.spacer(ui.px(em * 0.9))
+			if ui.tags("weak") {
+				ui.next({width = ui.fill(), height = ui.text_size(), text_pad = 0})
+				ui.label(fmt.printf_alloc(context.temp_allocator, "%s###head_line", fmt.value(line)))
+			}
+		}
+	}
+}
+
+// A section's title: small, weak, in capitals, with room above it.
+section :: proc(title: string, em: f32) {
+	ui.spacer(ui.px(em * 1.5))
+	if ui.tags("weak") {
+		upper := strings.to_upper_alloc(context.temp_allocator, title)
+		ui.next({width = ui.fill(), height = ui.text_size(), font_size = math.round(em * 0.82), text_pad = 0})
+		ui.label(fmt.printf_alloc(context.temp_allocator, "%s###section_%s", fmt.value(upper), fmt.value(title)))
+	}
+	ui.spacer(ui.px(em * 0.6))
+}
+
+// A line of words in the weak colour, wrapped at the room it has.
+weak :: proc(text, id: string) {
+	if ui.tags("weak") {
+		ui.next({width = ui.fill(), height = ui.text_size(), text_pad = 0, flags = {.Text_Wrap}})
+		ui.label(fmt.printf_alloc(context.temp_allocator, "%s###%s", fmt.value(text), fmt.value(id)))
+	}
+}
+
+// The mark of a value that the draft changes: a dot of the accent, nothing else (window.md).
+changed_dot :: proc(id: string, on: bool, em: f32) {
+	if !on { return }
+	ui.spacer(ui.px(em * 0.5))
+	// (a height of its own: a share of a row as tall as what is in it would be a height that measures itself)
+	ui.next({width = ui.px(em * 0.5), height = ui.px(math.round(em * 1.3)), axis = .Y, cross = .Center})
+	if ui.column(.Center, id = fmt.printf_alloc(context.temp_allocator, "###%s_slot", fmt.value(id))) { ui.dot(fmt.printf_alloc(context.temp_allocator, "###%s", fmt.value(id)), em * 0.45, .Primary) }
+}
+
+// A setting's words in its card row: its title (and the changed mark), what it does; the caller's control follows at
+// the right. (card_row's scope is the caller's: a helper that opened it would close it at its own return)
+setting_words :: proc(id, title, about: string, changed_mark: bool, em: f32) {
+	ui.next({width = ui.fill(), height = ui.children_sum(), axis = .Y})
+	if ui.column(id = fmt.printf_alloc(context.temp_allocator, "###%s_words", fmt.value(id))) {
+		ui.next({width = ui.fill(), height = ui.children_sum(), axis = .X, cross = .Center})
+		if ui.row(id = fmt.printf_alloc(context.temp_allocator, "###%s_title_row", fmt.value(id))) {
+			// (a long title gives way and is cut: the row's control stays in the card)
+			ui.next({width = ui.text_size(0, 0), height = ui.text_size(), text_pad = 0})
+			ui.label(fmt.printf_alloc(context.temp_allocator, "%s###%s_title", fmt.value(title), fmt.value(id)))
+			changed_dot(fmt.printf_alloc(context.temp_allocator, "%s_dot", fmt.value(id)), changed_mark, em)
+		}
+		if about != "" { weak(about, fmt.printf_alloc(context.temp_allocator, "%s_about", fmt.value(id))) }
+	}
+	ui.spacer(ui.px(em))
+}
+
+// "Changed" for a value: what the draft sets, against the committed layer.
+changed :: proc(app: ^App, path: string) -> bool {
+	p := steps(path)
+	now, was := layer_get(app.draft, p), layer_get(app.committed, p)
+	if now == nil && was == nil { return false }
+	if now == nil || was == nil { return true }
+	return !json_equal(now, was)
+}
+
+// A tile of colour with a letter, the colour from the name (the same name, the same colour).
+letter_tile :: proc(id, name: string, em: f32) {
+	h := fnv32a(transmute([]u8)name)
+	hue := f32(h % 360) / 360
+	c := draw.hsv(hue, 0.45, 0.62)
+	letter := "?"
+	if len(name) > 0 { letter = strings.to_upper_alloc(context.temp_allocator, name[:1]) }
+	ui.next({width = ui.px(em * 2.2), height = ui.px(em * 2.2), radius = em * 0.5, bg = c, fg = {1, 1, 1, 1}, text_align = .Center, font_size = math.round(em * 1.05), text_pad = 0})
+	ui.build_box({.Draw_Background, .Draw_Text, .No_Text_Trunc}, fmt.printf_alloc(context.temp_allocator, "%s###%s", fmt.value(letter), fmt.value(id)))
+}
+
+////////////////////////////////
+// Before a system shows
+
+loading_page :: proc(app: ^App, em: f32) {
+	page_head("Reading the configuration", "", em)
+	ui.spacer(ui.px(em * 1.2))
+	ui.button("###loading", fmt.printf_alloc(context.temp_allocator, "Evaluating %s", fmt.value(app.folder)), o = {face = ui.Button_Face.Ghost, busy = true})
+}
+
+failed_page :: proc(app: ^App, em: f32) {
+	page_head("The configuration does not evaluate", app.folder, em)
+	ui.spacer(ui.px(em * 1.2))
+	note_well("failed", lucide.ALERT_TRIANGLE, .Red, "nix says", app.load_error, em)
+	ui.spacer(ui.px(em))
+	if ui.button("retry", "Read it again", lucide.REFRESH_CW, {busy = app.loading}).clicked { load_start(app) }
+}
+
+// The last evaluation failed but an earlier one shows: the pages work, the note says why.
+failure_note :: proc(app: ^App, em: f32) {
+	note_well("stale", lucide.ALERT_TRIANGLE, .Yellow, "The folder does not evaluate now", app.load_error, em)
+	ui.spacer(ui.px(em * 1.2))
+}
+
+// No configuration of socle's in the folder: take the machine over from a template (helper init), or start a home.
+setup_page :: proc(app: ^App, em: f32) {
+	tpls := collections.array_alloc_slice(&app.setup_templates)
+	if len(tpls) == 0 { return }
+	titles := collections.array_alloc_make(context.temp_allocator, string, len(tpls))
+	for t in tpls { collections.array_alloc_append(&titles, t.title) }
+	app.setup_ref = clamp(app.setup_ref, 0, titles.count - 1)
+	chosen := tpls[app.setup_ref]
+	if app.target == .Home {
+		page_head("socle does not manage your home yet", "", em)
+		ui.spacer(ui.px(em))
+		weak(fmt.printf_alloc(context.temp_allocator, "Choose what to start from. socle then writes %s: your apps and settings, for this account on this computer. Nothing changes until you apply.", fmt.value(app.folder)), "setup_intro")
+		section("Start from", em)
+		ui.segmented("###setup_template", collections.array_alloc_slice(&titles), &app.setup_ref)
+		ui.spacer(ui.px(em * 0.5))
+		weak(chosen.description, "setup_about")
+		ui.spacer(ui.px(em))
+		if ui.button("setup_go", "Start my home", lucide.ARROW_RIGHT, {intent = .Primary, busy = app.loading}).clicked {
+			home_setup_start(app, chosen.ref)
+		}
+		return
+	}
+	page_head("socle does not manage this machine yet", "", em)
+	ui.spacer(ui.px(em))
+	weak(fmt.printf_alloc(context.temp_allocator, "Choose a system to start from. socle then writes %s: its settings, this machine's hardware and its people, in a folder of its own. Nothing changes until you apply.", fmt.value(app.folder)), "setup_intro")
+	section("Start from", em)
+	ui.segmented("###setup_template", collections.array_alloc_slice(&titles), &app.setup_ref)
+	ui.spacer(ui.px(em * 0.5))
+	weak(chosen.description, "setup_about")
+	section("This machine", em)
+	note_well("setup_warn", lucide.ALERT_TRIANGLE, .Yellow, "socle takes over this machine's system",
+		"Once you apply, the system comes from socle's folder, and the configuration you have now no longer applies. Keep a copy of it.", em)
+	ui.spacer(ui.px(em * 0.8))
+	ui.next({width = ui.fill(), height = ui.px(em * 2.1)})
+	ui.toggle("###setup_sure", "I understand: socle manages this machine from now on", &app.setup_sure)
+	ui.spacer(ui.px(em * 0.8))
+	if ui.button("setup_go", "Take this machine over", lucide.ARROW_RIGHT, {intent = .Primary, disabled = !app.setup_sure}).clicked {
+		setup_start(app, chosen.ref)
+	}
+}
+
+////////////////////////////////
+// Overview
+
+overview_page :: proc(app: ^App, em: f32) {
+	ui.next({width = ui.fill(), height = ui.children_sum(), axis = .X, cross = .Center})
+	if ui.row(id = "###overview_head") {
+		ui.next({width = ui.text_size(), height = ui.text_size(), font_size = math.round(em * 1.55), text_pad = 0})
+		ui.label(fmt.printf_alloc(context.temp_allocator, "%s###host", fmt.value(app.host)))
+		if app.info != nil && app.info.template_title != "" {
+			ui.spacer(ui.px(em * 0.9))
+			ui.pill("template", app.info.template_title, lucide.LAYOUT_GRID, ui.color("accent"))
+		}
+		ui.spacer(ui.px(em * 0.9))
+		if ui.tags("weak") {
+			ui.next({width = ui.fill(), height = ui.text_size(), text_pad = 0})
+			running := running_generation(app)
+			line := app.info != nil ? fmt.printf_alloc(context.temp_allocator, "%s %s", fmt.value(app.target == .Home ? "Home Manager" : "NixOS"), fmt.value(app.info.release)) : ""
+			if running != nil { line = fmt.printf_alloc(context.temp_allocator, "Version %d, applied %s  ·  %s", fmt.value(running.number), fmt.value(when_words(running.date)), fmt.value(line)) }
+			ui.label(fmt.printf_alloc(context.temp_allocator, "%s###applied", fmt.value(line)))
+		}
+	}
+	ui.spacer(ui.px(em * 1.2))
+	ui.next({width = ui.fill(), height = ui.children_sum(), axis = .X})
+	if ui.row(id = "###status") {
+		waiting := waiting_generation(app)
+		switch {
+		case app.changes.count > 0:
+			status_card("running", fmt.printf_alloc(context.temp_allocator, "%d %s wait", fmt.value(app.changes.count), fmt.value(app.changes.count == 1 ? "change" : "changes")), "Review them in the bar under the page.", lucide.CIRCLE_DOT, .Accent, "", em)
+		case waiting != nil:
+			status_card("running", fmt.printf_alloc(context.temp_allocator, "Version %d waits for the next start", fmt.value(waiting.number)), "Restart the machine to run it.", lucide.POWER, .Yellow, "", em)
+		case:
+			status_card("running", "Running your settings", "What the pages show is what runs.", lucide.CHECK_CIRCLE, .Green, "", em)
+		}
+		ui.spacer(ui.px(em * 0.75))
+		nixpkgs_ts := collections.map_alloc_get_or_zero(&app.lock_now, "nixpkgs")
+		if status_card("updates", "Sources", fmt.printf_alloc(context.temp_allocator, "Software catalogue of %s.", fmt.value(date_words(nixpkgs_ts))), lucide.REFRESH_CW, .Yellow, "Look for updates", em) {
+			app.page = .Updates
+			updates_start(app)
+		}
+		ui.spacer(ui.px(em * 0.75))
+		status_card("space", fmt.printf_alloc(context.temp_allocator, "%d versions kept", fmt.value(app.generations.count)), "Each one can run again from the history.", lucide.HISTORY, .Blue, "", em)
+	}
+	tiles := collections.array_alloc_make(context.temp_allocator, [3]string, 8)   // page, title, text
+	if app.target == .Home {
+		section("Your home", em)
+		cnt := apps_count(app)
+		collections.array_alloc_append(&tiles, [3]string{"apps", "Apps", fmt.printf_alloc(context.temp_allocator, "%d %s", fmt.value(cnt), fmt.value(cnt == 1 ? "app" : "apps"))})
+	} else {
+		section("Your system", em)
+		collections.array_alloc_append(&tiles, [3]string{"desktop", "Desktop", fmt.printf_alloc(context.temp_allocator, "%s, %s", fmt.value(desktop_title(text_at(app, "socle.desktop.environment"))), fmt.value(bool_at(app, "socle.desktop.dark") ? "dark" : "light"))})
+		collections.array_alloc_append(&tiles, [3]string{"apps", "Apps", fmt.printf_alloc(context.temp_allocator, "%d for everyone", fmt.value(apps_count(app)))})
+		collections.array_alloc_append(&tiles, [3]string{"people", "People", people_words(app)})
+	}
+	if app.info != nil {
+		own_pages := OWN_PAGES
+		for def in collections.array_alloc_slice(&app.info.pages) {
+			own := false
+			for o in own_pages { own ||= o == def.id }
+			if own || tiles.count >= 8 { continue }
+			on := 0
+			for path in def.options { if bool_of(value_at(app, path)) { on += 1 } }
+			collections.array_alloc_append(&tiles, [3]string{def.id, def.title, fmt.printf_alloc(context.temp_allocator, "%d of %d on", fmt.value(on), fmt.value(len(def.options)))})
+		}
+	}
+	tile_sl := collections.array_alloc_slice(&tiles)
+	for line in 0 ..< (len(tile_sl) + 3) / 4 {
+		if line > 0 { ui.spacer(ui.px(em * 0.75)) }
+		ui.next({width = ui.fill(), height = ui.children_sum(), axis = .X})
+		if ui.row(id = fmt.printf_alloc(context.temp_allocator, "###tiles%d", fmt.value(line))) {
+			for k in 0 ..< 4 {
+				i := line * 4 + k
+				if k > 0 { ui.spacer(ui.px(em * 0.75)) }
+				ui.next({width = ui.fill(), height = ui.children_sum()})
+				if i >= len(tile_sl) { ui.spacer(ui.fill()); continue }
+				t := tile_sl[i]
+				icon := icon_named(t[0])
+				if ui.card(t[1], icon, fmt.printf_alloc(context.temp_allocator, "###tile_%s", fmt.value(t[0]))) {
+					weak(t[2], fmt.printf_alloc(context.temp_allocator, "tile_text_%s", fmt.value(t[0])))
+				}
+			}
+		}
+	}
+	section("Recent versions", em)
+	if ui.list_card("###recent") {
+		gens := collections.array_alloc_slice(&app.generations)
+		for g, i in gens[:min(3, len(gens))] {
+			if ui.card_row(fmt.printf_alloc(context.temp_allocator, "###recent%d", fmt.value(i))) {
+				if ui.tags("weak") {
+					ui.next({width = ui.px(em * 9), height = ui.text_size(), text_pad = 0})
+					ui.label(fmt.printf_alloc(context.temp_allocator, "%s###recent_date%d", fmt.value(when_words(g.date)), fmt.value(i)))
+				}
+				ui.next({width = ui.fill(), height = ui.text_size(), text_pad = 0})
+				ui.label(fmt.printf_alloc(context.temp_allocator, "%s###recent_title%d", fmt.value(generation_title(g)), fmt.value(i)))
+				if ui.tags("weak") {
+					ui.next({width = ui.text_size(), height = ui.text_size(), text_pad = 0})
+					ui.label(fmt.printf_alloc(context.temp_allocator, "Version %d###recent_version%d", fmt.value(g.number), fmt.value(i)))
+				}
+			}
+		}
+	}
+}
+
+status_card :: proc(id, title, line, icon: string, hue: ui.Hue, act: string, em: f32) -> (clicked: bool) {
+	ui.next({width = ui.fill(), height = ui.children_sum()})
+	if ui.card("", id = fmt.printf_alloc(context.temp_allocator, "###status_%s", fmt.value(id))) {
+		ui.next({width = ui.fill(), height = ui.children_sum(), axis = .X})
+		if ui.row(id = fmt.printf_alloc(context.temp_allocator, "###status_%s_row", fmt.value(id))) {
+			ui.next({width = ui.px(em * 2), height = ui.px(em * 1.5), font = ui.lucide_icons(), font_size = em * 1.2, fg = ui.hue(hue), text_pad = 0})
+			ui.build_box({.Draw_Text, .No_Text_Trunc}, fmt.printf_alloc(context.temp_allocator, "%s###status_%s_icon", fmt.value(icon), fmt.value(id)))
+			ui.next({width = ui.fill(), height = ui.children_sum(), axis = .Y})
+			if ui.column(id = fmt.printf_alloc(context.temp_allocator, "###status_%s_words", fmt.value(id))) {
+				ui.next({width = ui.fill(), height = ui.text_size(), text_pad = 0})
+				ui.label(fmt.printf_alloc(context.temp_allocator, "%s###status_%s_title", fmt.value(title), fmt.value(id)))
+				ui.spacer(ui.px(em * 0.2))
+				weak(line, fmt.printf_alloc(context.temp_allocator, "status_%s_line", fmt.value(id)))
+				if act != "" {
+					ui.spacer(ui.px(em * 0.6))
+					clicked = ui.button(fmt.printf_alloc(context.temp_allocator, "status_%s_act", fmt.value(id)), act, o = {size = .Small}).clicked
+				}
+			}
+		}
+	}
+	return
+}
+
+running_generation :: proc(app: ^App) -> ^Generation {
+	for &g in collections.array_alloc_slice(&app.generations) { if g.running { return &g } }
+	return nil
+}
+
+// A version that is the default but does not run: it starts at the next start.
+waiting_generation :: proc(app: ^App) -> ^Generation {
+	for &g in collections.array_alloc_slice(&app.generations) { if g.default_ && !g.running { return &g } }
+	return nil
+}
+
+generation_title :: proc(g: Generation) -> string {
+	if g.title != "" { return g.title }
+	if g.revision == "" { return "Made outside socle" }
+	return "Made by socle"
+}
+
+when_words :: proc(t: time.Time) -> string {
+	s := time.time_unix_seconds(t)
+	if s == 0 { return "" }
+	return date_words(s)
+}
+
+apps_count :: proc(app: ^App) -> (n: int) {
+	if app.info == nil { return }
+	seen := collections.map_alloc_make(context.temp_allocator, string, bool, 32)
+	if packages, ok := at(app.info.effective, {"packages"}).(json.Object); ok {
+		for e in packages.entries { if e.state == .Occupied { collections.map_alloc_set(&seen, e.key, true) } }
+	}
+	if mine, ok := layer_get(app.draft, {"socle", "packages"}).(json.Object); ok {
+		for e in mine.entries { if e.state == .Occupied { collections.map_alloc_set(&seen, e.key, true) } }
+	}
+	for e in seen.entries { if e.state == .Occupied && app_on(app, e.key) { n += 1 } }
+	return
+}
+
+people_logins :: proc(app: ^App) -> []string {
+	out := collections.array_alloc_make(context.temp_allocator, string, 8)
+	seen := collections.map_alloc_make(context.temp_allocator, string, bool, 8)
+	if app.info != nil {
+		if people, ok := at(app.info.effective, {"people"}).(json.Object); ok {
+			for e in people.entries { if e.state == .Occupied { collections.map_alloc_set(&seen, e.key, true) } }
+		}
+	}
+	if mine, ok := layer_get(app.draft, {"socle", "people"}).(json.Object); ok {
+		for e in mine.entries { if e.state == .Occupied { collections.map_alloc_set(&seen, e.key, true) } }
+	}
+	for e in seen.entries { if e.state == .Occupied { collections.array_alloc_append(&out, e.key) } }
+	sl := collections.array_alloc_slice(&out)
+	slice.sort(sl)
+	return sl
+}
+
+people_words :: proc(app: ^App) -> string {
+	logins := people_logins(app)
+	names := collections.array_alloc_make(context.temp_allocator, string, len(logins))
+	for l in logins { collections.array_alloc_append(&names, person_title(app, l)) }
+	if names.count == 0 { return "Nobody yet" }
+	out, _ := strings.join(context.temp_allocator, collections.array_alloc_slice(&names), ", ")
+	return out
+}
+
+////////////////////////////////
+// Apps
+
+apps_page :: proc(app: ^App, em: f32) {
+	logins := people_logins(app)
+	ui.next({width = ui.fill(), height = ui.children_sum(), axis = .X, cross = .Center})
+	if ui.row(id = "###apps_head") {
+		ui.next({width = ui.fill(), height = ui.text_size(), font_size = math.round(em * 1.55), text_pad = 0})
+		ui.label("Apps###apps_title")
+		// (a home's apps are its person's own: no one else to choose)
+		if app.target == .System {
+			audiences := collections.array_alloc_make(context.temp_allocator, string, 1 + len(logins))
+			collections.array_alloc_append(&audiences, "For everyone")
+			for l in logins { collections.array_alloc_append(&audiences, person_title(app, l)) }
+			if app.audience >= audiences.count { app.audience = 0 }
+			ui.segmented("###audience", collections.array_alloc_slice(&audiences), &app.audience)
+		} else {
+			app.audience = 0
+		}
+	}
+	who := app.audience > 0 ? logins[app.audience - 1] : ""
+	ui.spacer(ui.px(em * 1.1))
+	ui.next({width = ui.px(em * 24), height = ui.px(ui.control_height()), radius = em * 0.45})
+	if ui.input_frame("###apps_search") {
+		ui.next({width = ui.px(em * 2), height = ui.pct(1), font = ui.lucide_icons(), text_align = .Center})
+		ui.build_box({.Draw_Text, .No_Text_Trunc}, lucide.SEARCH + "###apps_search_icon")
+		ui.next({width = ui.fill(), height = ui.pct(1)})
+		if ui.tags("bare") { ui.line_edit("###apps_field", &app.search, {placeholder = "Search the apps"}) }
+	}
+	ui.spacer(ui.px(em * 0.9))
+	if app.info == nil { return }
+	query := strings.to_lower_alloc(context.temp_allocator, ui.line_edit_string(&app.search))
+	populars := collections.array_alloc_slice(&app.info.popular)
+	if ui.list_card("###apps_list") {
+		// (thirty apps: the whole catalogue is searched on its worker, apps.md)
+		for p, i in populars {
+			if query != "" && !contains_fold(p.name, query) && !contains_fold(p.about, query) && !contains_fold(p.category, query) { continue }
+			app_row(app, p, i, who, em)
+		}
+	}
+	if query == "" {
+		// (its answer empties the hits: a new query never shows the hits of one before it)
+		index_search(app, &app.catalogue, "")
+		return
+	}
+	section("Every package", em)
+	if app.source == .Demo {
+		weak("The demo searches its popular apps only: a real system searches every package of its Nixpkgs.", "apps_demo")
+		return
+	}
+	index_need(app, &app.catalogue, .Packages)
+	index_search(app, &app.catalogue, query)
+	switch app.catalogue.state {
+	case .Absent, .Building:
+		ui.button("###catalogue_busy", "Reading the catalogue of Nixpkgs: a minute the first time", o = {face = ui.Button_Face.Ghost, busy = true})
+	case .Failed:
+		note_well("catalogue", lucide.ALERT_TRIANGLE, .Red, "The catalogue cannot be read", app.catalogue.why, em)
+	case .Ready:
+		// (while the newest query is searched, the last answer stays: an empty list at each key made the page blink)
+		hits := collections.array_alloc_slice(&app.catalogue.hits)
+		if len(hits) == 0 {
+			if index_answered(&app.catalogue, query) { weak("No package says that.", "catalogue_none") }
+			return
+		}
+		if ui.list_card("###catalogue_hits") {
+			for e, i in hits {
+				popular := false
+				for p in populars { popular ||= p.attr == e.key }
+				if popular { continue }
+				package_row(app, e, i, who, em)
+			}
+		}
+	}
+}
+
+// A package of the whole catalogue: its attribute, its version, its description, Add or Remove.
+@(private = "file")
+package_row :: proc(app: ^App, e: Entry, i: int, who: string, em: f32) {
+	path := who == "" ? fmt.printf_alloc(context.temp_allocator, "socle.packages.%s", fmt.value(e.key)) : fmt.printf_alloc(context.temp_allocator, "socle.people.%s.packages.%s", fmt.value(who), fmt.value(e.key))
+	on := who == "" ? app_on(app, e.key) : bool_at(app, path)
+	if ui.card_row(fmt.printf_alloc(context.temp_allocator, "###package%d", fmt.value(i))) {
+		letter_tile(fmt.printf_alloc(context.temp_allocator, "package_tile%d", fmt.value(i)), e.key, em)
+		ui.spacer(ui.px(em * 0.9))
+		setting_words(fmt.printf_alloc(context.temp_allocator, "package_%d", fmt.value(i)), e.key, e.description, changed(app, path), em)
+		if ui.tags("weak") {
+			ui.next({width = ui.px(em * 6.5), height = ui.text_size(), text_pad = 0, text_align = .Right})
+			ui.label(fmt.printf_alloc(context.temp_allocator, "%s###package_version%d", fmt.value(e.version), fmt.value(i)))
+		}
+		ui.spacer(ui.px(em * 0.9))
+		ui.next({width = ui.px(em * 7.5)})
+		if ui.button(fmt.printf_alloc(context.temp_allocator, "package_act%d", fmt.value(i)), on ? "Added" : "Add", on ? lucide.CHECK : lucide.PLUS, {size = .Small}).clicked {
+			if on { reset_value(app, path) } else { set_bool(app, path, true) }
+		}
+	}
+}
+
+@(private = "file")
+app_row :: proc(app: ^App, p: Popular, i: int, who: string, em: f32) {
+	path := who == "" ? fmt.printf_alloc(context.temp_allocator, "socle.packages.%s", fmt.value(p.attr)) : fmt.printf_alloc(context.temp_allocator, "socle.people.%s.packages.%s", fmt.value(who), fmt.value(p.attr))
+	on := who == "" ? app_on(app, p.attr) : bool_at(app, path)
+	from_template := who == "" && app_from_template(app, p.attr)
+	if ui.card_row(fmt.printf_alloc(context.temp_allocator, "###app%d", fmt.value(i))) {
+		letter_tile(fmt.printf_alloc(context.temp_allocator, "app_tile%d", fmt.value(i)), p.name, em)
+		ui.spacer(ui.px(em * 0.9))
+		ui.next({width = ui.fill(), height = ui.children_sum(), axis = .Y})
+		if ui.column(id = fmt.printf_alloc(context.temp_allocator, "###app_words%d", fmt.value(i))) {
+			ui.next({width = ui.fill(), height = ui.children_sum(), axis = .X, cross = .Center})
+			if ui.row(id = fmt.printf_alloc(context.temp_allocator, "###app_title_row%d", fmt.value(i))) {
+				ui.next({width = ui.text_size(), height = ui.text_size(), text_pad = 0})
+				ui.label(fmt.printf_alloc(context.temp_allocator, "%s###app_name%d", fmt.value(p.name), fmt.value(i)))
+				changed_dot(fmt.printf_alloc(context.temp_allocator, "app_dot%d", fmt.value(i)), changed(app, path), em)
+				if p.unfree {
+					ui.spacer(ui.px(em * 0.6))
+					ui.pill(fmt.printf_alloc(context.temp_allocator, "app_unfree%d", fmt.value(i)), "Not free", "", ui.hue(.Yellow))
+				}
+			}
+			about := p.about
+			if from_template && !on { about = "From the template, removed by you" }
+			weak(about, fmt.printf_alloc(context.temp_allocator, "app_about%d", fmt.value(i)))
+		}
+		if ui.tags("weak") {
+			ui.next({width = ui.px(em * 6.5), height = ui.text_size(), text_pad = 0, text_align = .Right})
+			ui.label(fmt.printf_alloc(context.temp_allocator, "%s###app_version%d", fmt.value(p.version), fmt.value(i)))
+		}
+		ui.spacer(ui.px(em * 0.9))
+		ui.next({width = ui.px(em * 7.5)})
+		label, icon := "Add", lucide.PLUS
+		switch {
+		case on && from_template: label, icon = "Remove", lucide.TRASH_2
+		case on:                  label, icon = "Added", lucide.CHECK
+		case from_template:       label, icon = "Put back", lucide.ROTATE_CCW
+		}
+		btn_face: Maybe(ui.Button_Face) = nil
+		if label == "Put back" { btn_face = ui.Button_Face.Ghost }
+		if ui.button(fmt.printf_alloc(context.temp_allocator, "app_act%d", fmt.value(i)), label, icon, {size = .Small, face = btn_face}).clicked {
+			if who == "" { set_app(app, p, !on) } else if on { reset_value(app, path) } else { set_bool(app, path, true) }
+		}
+	}
+}
+
+////////////////////////////////
+// Desktop
+
+DESKTOP_IDS   := [4]string{"plasma", "gnome", "cosmic", "none"}
+DESKTOP_NAMES := [4]string{"Plasma", "GNOME", "COSMIC", "None"}
+DESKTOP_ABOUT := [4]string{
+	"KDE's desktop: a panel at the bottom, windows as on most computers, every detail can be changed.",
+	"A calm desktop: one bar at the top, the apps and the windows in one overview.",
+	"System76's desktop: windows that tile by themselves, or float.",
+	"No desktop: a console, for a server.",
+}
+// The screen lock's delay when it is turned on and neither the draft nor the template has one (minutes).
+LOCK_MINUTES :: 5
+
+desktop_page :: proc(app: ^App, em: f32) {
+	page_head("Desktop", "What people see after they log in.", em)
+	section("Environment", em)
+	env := text_at(app, "socle.desktop.environment")
+	if ui.card("", id = "###environment") {
+		ui.next({width = ui.fill(), height = ui.children_sum(), axis = .X, cross = .Center})
+		if ui.row(id = "###env_row") {
+			chosen := 0
+			for id, i in DESKTOP_IDS { if id == env { chosen = i } }
+			if ui.segmented("###desktop", DESKTOP_NAMES[:], &chosen) { set_text(app, "socle.desktop.environment", DESKTOP_IDS[chosen]) }
+			changed_dot("env_dot", changed(app, "socle.desktop.environment"), em)
+			ui.spacer(ui.fill())
+			if draft_sets(app, "socle.desktop.environment") && template_at(app, "socle.desktop.environment") != nil {
+				if ui.button("env_template", "Back to the template", lucide.ROTATE_CCW, {face = ui.Button_Face.Link}).clicked { reset_value(app, "socle.desktop.environment") }
+			}
+		}
+		ui.spacer(ui.px(em * 0.7))
+		for id, i in DESKTOP_IDS { if id == env { weak(DESKTOP_ABOUT[i], "env_about") } }
+		if !draft_sets(app, "socle.desktop.environment") && template_at(app, "socle.desktop.environment") != nil { weak("The template's choice.", "env_template_note") }
+	}
+	section("Session", em)
+	if ui.list_card("###session") {
+		if ui.card_row("###dark") {
+			setting_words("dark", "Dark look", "Windows, menus and panels in dark colours.", changed(app, "socle.desktop.dark"), em)
+			v := bool_at(app, "socle.desktop.dark")
+			if ui.toggle("###dark_toggle", "", &v) { set_bool(app, "socle.desktop.dark", v) }
+		}
+		if ui.card_row("###login") {
+			changed_login := changed(app, "socle.desktop.autoLogin.enable") || changed(app, "socle.desktop.autoLogin.user")
+			setting_words("login", "Log in by itself", "Opens one person's session at start, with no password.", changed_login, em)
+			on := bool_at(app, "socle.desktop.autoLogin.enable")
+			logins := people_logins(app)
+			if on && len(logins) > 0 {
+				user := text_at(app, "socle.desktop.autoLogin.user")
+				who := 0
+				names := collections.array_alloc_make(context.temp_allocator, string, len(logins))
+				for l, i in logins {
+					collections.array_alloc_append(&names, person_title(app, l))
+					if l == user { who = i }
+				}
+				if ui.segmented("###login_as", collections.array_alloc_slice(&names), &who) { set_text(app, "socle.desktop.autoLogin.user", logins[who]) }
+				ui.spacer(ui.px(em * 0.8))
+			}
+			v := on
+			if ui.toggle("###login_toggle", "", &v) {
+				set_bool(app, "socle.desktop.autoLogin.enable", v)
+				if v && text_at(app, "socle.desktop.autoLogin.user") == "" && len(logins) > 0 { set_text(app, "socle.desktop.autoLogin.user", logins[0]) }
+			}
+		}
+		if ui.card_row("###lock") {
+			setting_words("lock", "Screen lock", "Locks the session once the screen goes off.", changed(app, "socle.desktop.lockAfter"), em)
+			// (a delay of 0 is "never": the switch turns it off, the field sets the delay while it is on)
+			minutes := int(num(value_at(app, "socle.desktop.lockAfter")))
+			if minutes > 0 {
+				seconds := minutes * 60
+				if ui.duration_field("###lock_after", &seconds, least = 60, most = 1439 * 60) {
+					set_value(app, "socle.desktop.lockAfter", json.Integer(seconds / 60))
+				}
+				ui.spacer(ui.px(em * 0.8))
+			}
+			v := minutes > 0
+			if ui.toggle("###lock_toggle", "", &v) {
+				back := int(num(template_at(app, "socle.desktop.lockAfter")))
+				set_value(app, "socle.desktop.lockAfter", json.Integer(v ? (back > 0 ? back : LOCK_MINUTES) : 0))
+			}
+		}
+	}
+}
+
+////////////////////////////////
+// People
+
+people_page :: proc(app: ^App, em: f32) {
+	page_head("People", "An account each; an administrator applies the changes.", em)
+	ui.spacer(ui.px(em * 1.2))
+	logins := people_logins(app)
+	if ui.list_card("###people") {
+		for l, i in logins {
+			if ui.card_row(fmt.printf_alloc(context.temp_allocator, "###person%d", fmt.value(i))) {
+				letter_tile(fmt.printf_alloc(context.temp_allocator, "person_tile%d", fmt.value(i)), person_title(app, l), em)
+				ui.spacer(ui.px(em * 0.9))
+				admin_path := fmt.printf_alloc(context.temp_allocator, "socle.people.%s.admin", fmt.value(l))
+				setting_words(fmt.printf_alloc(context.temp_allocator, "person_%d", fmt.value(i)), person_title(app, l), fmt.printf_alloc(context.temp_allocator, "Login: %s", fmt.value(l)), changed(app, fmt.printf_alloc(context.temp_allocator, "socle.people.%s", fmt.value(l))) || changed(app, admin_path), em)
+				if ui.tags("weak") {
+					ui.next({width = ui.text_size(0, 0), height = ui.text_size(), text_pad = 0})
+					ui.label(fmt.printf_alloc(context.temp_allocator, "Administrator###person_admin_words%d", fmt.value(i)))
+				}
+				ui.spacer(ui.px(em * 0.6))
+				v := bool_at(app, admin_path)
+				if ui.toggle(fmt.printf_alloc(context.temp_allocator, "###person_admin%d", fmt.value(i)), "", &v) { set_bool(app, admin_path, v) }
+				if draft_sets(app, fmt.printf_alloc(context.temp_allocator, "socle.people.%s.description", fmt.value(l))) {
+					ui.spacer(ui.px(em * 0.6))
+					if ui.button(fmt.printf_alloc(context.temp_allocator, "person_remove%d", fmt.value(i)), icon = lucide.TRASH_2, o = {tip = "Remove this account"}).clicked {
+						reset_value(app, fmt.printf_alloc(context.temp_allocator, "socle.people.%s", fmt.value(l)))
+					}
+				}
+			}
+		}
+	}
+	section("Add a person", em)
+	ui.next({width = ui.fill(), height = ui.children_sum(), axis = .X, cross = .Center})
+	if ui.row(id = "###add_person") {
+		ui.next({width = ui.px(em * 16), height = ui.px(ui.control_height())})
+		ui.line_edit("###new_login", &app.new_person, {placeholder = "A login: lowercase letters"})
+		ui.spacer(ui.px(em * 0.6))
+		login := strings.to_lower_alloc(context.temp_allocator, strings.trim_space(ui.line_edit_string(&app.new_person)))
+		valid := len(login) > 0 && len(login) <= 32
+		for c in transmute([]u8)login { valid &&= (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_' }
+		if ui.button("person_add", "Add", lucide.PLUS, {disabled = !valid}).clicked {
+			set_text(app, fmt.printf_alloc(context.temp_allocator, "socle.people.%s.description", fmt.value(login)), login)
+			ui.line_edit_set(&app.new_person, "")
+		}
+	}
+	weak("A new account has no password: its owner sets one at the first login, or an administrator with passwd.", "people_note")
+}
+
+////////////////////////////////
+// A feature's page, made from its options' declarations
+
+feature_page :: proc(app: ^App, em: f32) {
+	if app.info == nil { return }
+	def: Page_Def
+	found := false
+	for p in collections.array_alloc_slice(&app.info.pages) { if p.id == app.feature { def, found = p, true } }
+	if !found { app.page = .Overview; return }
+	page_head(def.title, "", em)
+	ui.spacer(ui.px(em * 1.2))
+	if ui.list_card("###feature") {
+		for path, i in def.options { option_row(app, path, i, em) }
+	}
+}
+
+// One option as a row: its words from its description, its control from its type, its reset when the person set it.
+option_row :: proc(app: ^App, path: string, i: int, em: f32) {
+	f, known := collections.map_alloc_get(&app.info.facts, path)
+	if !known { return }
+	if ui.card_row(fmt.printf_alloc(context.temp_allocator, "###option%d", fmt.value(i))) {
+		setting_words(fmt.printf_alloc(context.temp_allocator, "option_%d", fmt.value(i)), description_title(f.description), path, changed(app, path), em)
+		if draft_sets(app, path) {
+			if ui.button(fmt.printf_alloc(context.temp_allocator, "option_reset%d", fmt.value(i)), "Reset", lucide.ROTATE_CCW, {face = ui.Button_Face.Link}).clicked { reset_value(app, path) }
+			ui.spacer(ui.px(em * 0.6))
+		}
+		v := value_at(app, path)
+		switch f.type {
+		case "bool":
+			b := bool_of(v)
+			if ui.toggle(fmt.printf_alloc(context.temp_allocator, "###option_toggle%d", fmt.value(i)), "", &b) { set_bool(app, path, b) }
+		case "enum":
+			if len(f.enums) > 0 && len(f.enums) <= 5 {
+				k := 0
+				for e, j in f.enums { if e == str(v) { k = j } }
+				if ui.segmented(fmt.printf_alloc(context.temp_allocator, "###option_enum%d", fmt.value(i)), f.enums, &k) { set_text(app, path, f.enums[k]) }
+			} else {
+				weak(value_words(v), fmt.printf_alloc(context.temp_allocator, "option_value%d", fmt.value(i)))
+			}
+		case "int", "ints.between", "ints.positive", "ints.unsigned":
+			n := int(num(v))
+			if ui.number(fmt.printf_alloc(context.temp_allocator, "###option_number%d", fmt.value(i)), &n, lo = 0, hi = 1000) { set_value(app, path, json.Integer(n)) }
+		case:
+			if ui.tags("weak") {
+				ui.next({width = ui.text_size(), height = ui.text_size(), text_pad = 0})
+				ui.label(fmt.printf_alloc(context.temp_allocator, "%s###option_value%d", fmt.value(value_words(v)), fmt.value(i)))
+			}
+		}
+	}
+}
+
+////////////////////////////////
+// Updates
+
+updates_page :: proc(app: ^App, em: f32) {
+	ui.next({width = ui.fill(), height = ui.children_sum(), axis = .X, cross = .Center})
+	if ui.row(id = "###updates_head") {
+		ui.next({width = ui.fill(), height = ui.text_size(), font_size = math.round(em * 1.55), text_pad = 0})
+		ui.label("Updates###updates_title")
+		if ui.button("updates_look", "Look for updates", lucide.REFRESH_CW, {busy = app.updating}).clicked { updates_start(app) }
+	}
+	ui.spacer(ui.px(em * 0.6))
+	weak("A newer source is a change like any other: it waits in the bar, and the review shows it before it applies.", "updates_intro")
+	section("Sources", em)
+	names := collections.array_alloc_make(context.temp_allocator, string, app.lock_now.count)
+	for entry in app.lock_now.entries { if entry.state == .Occupied { collections.array_alloc_append(&names, entry.key) } }
+	name_sl := collections.array_alloc_slice(&names)
+	slice.sort(name_sl)
+	if ui.list_card("###sources") {
+		for n, i in name_sl {
+			if ui.card_row(fmt.printf_alloc(context.temp_allocator, "###source%d", fmt.value(i))) {
+				was := collections.map_alloc_get_or_zero(&app.lock_committed, n)
+				now := collections.map_alloc_get_or_zero(&app.lock_now, n)
+				setting_words(fmt.printf_alloc(context.temp_allocator, "source_%d", fmt.value(i)), input_title(n), n, was != now, em)
+				if ui.tags("weak") {
+					ui.next({width = ui.text_size(0, 0), height = ui.text_size(), text_pad = 0})
+					ui.label(was != now ? fmt.printf_alloc(context.temp_allocator, "%s, in place of %s###source_date%d", fmt.value(date_words(now)), fmt.value(date_words(was)), fmt.value(i)) : fmt.printf_alloc(context.temp_allocator, "%s###source_date%d", fmt.value(date_words(now)), fmt.value(i)))
+				}
+			}
+		}
+	}
+}
+
+////////////////////////////////
+// History
+
+history_page :: proc(app: ^App, em: f32) {
+	page_head("History", "Each version stays until you free its space.", em)
+	ui.spacer(ui.px(em * 1.2))
+	gens := collections.array_alloc_slice(&app.generations)
+	if len(gens) == 0 {
+		weak(app.target == .Home ? "This home has no version yet: apply it once." : "This machine has no version of its system yet.", "history_none")
+		return
+	}
+	// (only when there is something to remove: the newest keep_versions always stay)
+	if keep := keep_versions(app); len(gens) > keep {
+		// (the changes bar says "Freeing space": the button only turns busy)
+		if ui.button("free_space", fmt.printf_alloc(context.temp_allocator, "Free space: keep the newest %d", fmt.value(keep)), lucide.TRASH_2, {busy = app.apply.stage == .Freeing, disabled = apply_busy(app)}).clicked {
+			apply_free_space(app)
+		}
+		ui.spacer(ui.px(em * 0.8))
+	}
+	if ui.list_card("###versions") {
+		for g, i in gens {
+			if ui.card_row(fmt.printf_alloc(context.temp_allocator, "###version%d", fmt.value(i))) {
+				// (wide enough for the longest date, "30 September 2026", with a gap before the title)
+				ui.next({width = ui.px(em * 11), height = ui.children_sum(), axis = .Y})
+				if ui.column(id = fmt.printf_alloc(context.temp_allocator, "###version_number%d", fmt.value(i))) {
+					ui.next({width = ui.fill(), height = ui.text_size(), text_pad = 0})
+					ui.label(fmt.printf_alloc(context.temp_allocator, "Version %d###version_title%d", fmt.value(g.number), fmt.value(i)))
+					weak(when_words(g.date), fmt.printf_alloc(context.temp_allocator, "version_date%d", fmt.value(i)))
+				}
+				ui.next({width = ui.fill(), height = ui.children_sum(), axis = .Y})
+				if ui.column(id = fmt.printf_alloc(context.temp_allocator, "###version_words%d", fmt.value(i))) {
+					ui.next({width = ui.fill(), height = ui.text_size(), text_pad = 0})
+					ui.label(fmt.printf_alloc(context.temp_allocator, "%s###version_what%d", fmt.value(generation_title(g)), fmt.value(i)))
+					if g.revision == "" { weak("Made by nixos-rebuild or another tool: no settings to compare.", fmt.printf_alloc(context.temp_allocator, "version_detail%d", fmt.value(i))) }
+				}
+				switch {
+				case g.running:
+					ui.pill(fmt.printf_alloc(context.temp_allocator, "running%d", fmt.value(i)), "Running", lucide.CHECK, ui.hue(.Green))
+				case g.default_:
+					ui.pill(fmt.printf_alloc(context.temp_allocator, "waiting%d", fmt.value(i)), "At the next start", lucide.POWER, ui.hue(.Yellow))
+				case:
+					if ui.button(fmt.printf_alloc(context.temp_allocator, "version_back%d", fmt.value(i)), "Go back to it", lucide.ROTATE_CCW, {size = .Small, disabled = apply_busy(app)}).clicked {
+						apply_go_back(app, g)
+					}
+				}
+			}
+		}
+	}
+}
+
+////////////////////////////////
+// Templates
+
+templates_page :: proc(app: ^App, em: f32) {
+	page_head("Templates", app.target == .Home ? "What your home starts from. Your own settings stay over it." : "The system you start from. Your own settings stay over it.", em)
+	ui.spacer(ui.px(em * 1.2))
+	if app.info == nil { return }
+	current := layer_template(app.draft)
+	gallery := collections.array_alloc_slice(&app.info.gallery)
+	for line in 0 ..< (len(gallery) + 2) / 3 {
+		if line > 0 { ui.spacer(ui.px(em * 0.9)) }
+		ui.next({width = ui.fill(), height = ui.children_sum(), axis = .X})
+		if ui.row(id = fmt.printf_alloc(context.temp_allocator, "###gallery%d", fmt.value(line))) {
+			for k in 0 ..< 3 {
+				i := line * 3 + k
+				if k > 0 { ui.spacer(ui.px(em * 0.9)) }
+				ui.next({width = ui.fill(), height = ui.children_sum()})
+				if i >= len(gallery) { ui.spacer(ui.fill()); continue }
+				template_card(app, gallery[i], i, current, em)
+			}
+		}
+	}
+	templates_own(app, em)
+}
+
+@(private = "file")
+template_card :: proc(app: ^App, t: Gallery_Entry, i: int, current: string, em: f32) {
+	if ui.card("", id = fmt.printf_alloc(context.temp_allocator, "###template%d", fmt.value(i))) {
+		// (the blues and violets of the mark, one per template)
+		h := fnv32a(transmute([]u8)t.ref)
+		hue := (200 + f32(h % 80)) / 360
+		ui.next({width = ui.fill(), height = ui.px(em * 5.5), radius = em * 0.45, bg = draw.hsv(hue, 0.45, 0.42), border = draw.hsv(hue, 0.45, 0.28)})
+		ui.build_box({.Draw_Background, .Draw_Border}, fmt.printf_alloc(context.temp_allocator, "###template_preview%d", fmt.value(i)))
+		ui.spacer(ui.px(em * 0.8))
+		ui.next({width = ui.fill(), height = ui.children_sum(), axis = .X, cross = .Center})
+		if ui.row(id = fmt.printf_alloc(context.temp_allocator, "###template_title_row%d", fmt.value(i))) {
+			ui.next({width = ui.text_size(), height = ui.text_size(), text_pad = 0})
+			ui.label(fmt.printf_alloc(context.temp_allocator, "%s###template_title%d", fmt.value(t.title), fmt.value(i)))
+			if t.ref == current {
+				ui.spacer(ui.px(em * 0.6))
+				ui.pill(fmt.printf_alloc(context.temp_allocator, "in_use%d", fmt.value(i)), t.ref == layer_template(app.committed) ? "In use" : "Chosen", "", ui.hue(.Green))
+			}
+			if t.code {
+				ui.spacer(ui.px(em * 0.6))
+				ui.pill(fmt.printf_alloc(context.temp_allocator, "code%d", fmt.value(i)), "Runs its own Nix", lucide.ALERT_TRIANGLE, ui.hue(.Yellow))
+			}
+		}
+		ui.spacer(ui.px(em * 0.35))
+		weak(t.description, fmt.printf_alloc(context.temp_allocator, "template_about%d", fmt.value(i)))
+		if t.parent != "" { weak(fmt.printf_alloc(context.temp_allocator, "Extends %s.", fmt.value(gallery_title(app, t.parent))), fmt.printf_alloc(context.temp_allocator, "template_parent%d", fmt.value(i))) }
+		ui.spacer(ui.px(em * 0.6))
+		if t.ref != current {
+			if ui.button(fmt.printf_alloc(context.temp_allocator, "template_use%d", fmt.value(i)), "Start from this one", o = {size = .Small}).clicked {
+				layer_set_template(&app.draft, t.ref)
+				draft_changed(app)
+			}
+		}
+	}
+}
+
+////////////////////////////////
+// All settings
+
+settings_page :: proc(app: ^App, em: f32) {
+	page_head("All settings", "Every option the pages show, and who sets it.", em)
+	ui.spacer(ui.px(em * 1.2))
+	if app.info == nil { return }
+	paths := collections.array_alloc_make(context.temp_allocator, string, app.info.facts.count)
+	for entry in app.info.facts.entries { if entry.state == .Occupied { collections.array_alloc_append(&paths, entry.key) } }
+	path_sl := collections.array_alloc_slice(&paths)
+	slice.sort(path_sl)
+	if app.option == "" && len(path_sl) > 0 { app.option = strings.clone_or_empty(context.allocator, path_sl[0]) }
+	ui.next({width = ui.fill(), height = ui.children_sum(), axis = .X})
+	if ui.row(id = "###options") {
+		ui.next({width = ui.px(em * 22), height = ui.children_sum(), axis = .Y})
+		if ui.column(id = "###options_list") {
+			ui.next({width = ui.fill(), height = ui.px(ui.control_height()), radius = em * 0.45})
+			if ui.input_frame("###options_search") {
+				ui.next({width = ui.px(em * 2), height = ui.pct(1), font = ui.lucide_icons(), text_align = .Center})
+				ui.build_box({.Draw_Text, .No_Text_Trunc}, lucide.SEARCH + "###options_search_icon")
+				ui.next({width = ui.fill(), height = ui.pct(1)})
+				if ui.tags("bare") { ui.line_edit("###options_field", &app.options_search, {placeholder = "Search the options"}) }
+			}
+			ui.spacer(ui.px(em * 0.6))
+			query := strings.to_lower_alloc(context.temp_allocator, ui.line_edit_string(&app.options_search))
+			every := query != "" && app.source == .Folder
+			// (an empty query's answer empties the hits: a new query never shows the hits of one before it)
+			if query == "" { index_search(app, &app.options_index, "") }
+			if every {
+				// (every option of the system: its index, built once)
+				index_need(app, &app.options_index, .Options)
+				index_search(app, &app.options_index, query)
+				#partial switch app.options_index.state {
+				case .Absent, .Building: ui.button("###options_busy", "Reading every option: a minute the first time", o = {face = ui.Button_Face.Ghost, busy = true, size = .Small})
+				case .Failed:            weak(app.options_index.why, "options_failed")
+				}
+			}
+			if every && app.options_index.state == .Ready {
+				for e, i in collections.array_alloc_slice(&app.options_index.hits) { option_line(app, e.key, i, em) }
+			} else {
+				for path, i in path_sl {
+					fact := collections.map_alloc_get_or_zero(&app.info.facts, path)
+					if query != "" && !contains_fold(path, query) && !contains_fold(fact.description, query) { continue }
+					option_line(app, path, i, em)
+				}
+			}
+		}
+		ui.spacer(ui.px(em * 1.2))
+		ui.next({width = ui.fill(), height = ui.children_sum()})
+		if ui.card("", id = "###option_detail") { option_detail(app, em) }
+	}
+}
+
+@(private = "file")
+option_line :: proc(app: ^App, path: string, i: int, em: f32) {
+	ui.next({width = ui.fill(), height = ui.px(ui.dense(em * 2.1))})
+	if ui.button(fmt.printf_alloc(context.temp_allocator, "option%d", fmt.value(i)), path, o = {face = ui.Button_Face.Row, selected = path == app.option, width = ui.fill(), left = true}).clicked {
+		free_str(app.option)
+		app.option = strings.clone_or_empty(context.allocator, path)
+	}
+}
+
+// The option chosen: its words, its control (a page's option) or its value (any other), and the layers that set it.
+@(private = "file")
+option_detail :: proc(app: ^App, em: f32) {
+	path := app.option
+	f, known := collections.map_alloc_get(&app.info.facts, path)
+	entry: Entry
+	if !known {
+		for e in collections.array_alloc_slice(&app.options_index.entries) { if e.key == path { entry = e; break } }
+	}
+	description := known ? f.description : entry.description
+	ui.next({width = ui.fill(), height = ui.text_size(), font_size = math.round(em * 1.15), text_pad = 0})
+	ui.label(fmt.printf_alloc(context.temp_allocator, "%s###option_path", fmt.value(path)))
+	ui.spacer(ui.px(em * 0.4))
+	weak(strings.trim_space(description), "option_about")
+	ui.spacer(ui.px(em * 0.6))
+	mine := layer_get(app.draft, steps(path))
+	tpl := template_at(app, path)
+	if known {
+		if ui.list_card("###option_edit") { option_row(app, path, 999, em) }
+	} else {
+		if ui.form_row("Type") { ui.label(fmt.printf_alloc(context.temp_allocator, "%s###option_type", fmt.value(entry.name))) }
+		if ui.form_row("Default") { ui.label(fmt.printf_alloc(context.temp_allocator, "%s###option_default", fmt.value(entry.version != "" ? entry.version : "none"))) }
+		if ui.form_row("Value") {
+			text, ready := option_value(app, path)
+			if mine != nil { text, ready = value_words(mine), true }
+			if ready {
+				if entry.name == "boolean" {
+					b := text == "true" || text == "on"
+					if ui.toggle("###option_bool", "", &b) { set_bool(app, path, b) }
+				} else {
+					ui.label(fmt.printf_alloc(context.temp_allocator, "%s###option_value", fmt.value(text)))
+				}
+			} else {
+				ui.button("###option_reading", "Evaluating", o = {face = ui.Button_Face.Ghost, busy = true, size = .Small})
+			}
+		}
+		if mine != nil {
+			if ui.button("option_detail_reset", "Back to the system's value", lucide.ROTATE_CCW, {face = ui.Button_Face.Link}).clicked { reset_value(app, path) }
+		}
+	}
+	section("Who sets it", em)
+	machine := layer_get(app.machine, steps(path))
+	if ui.list_card("###layers") {
+		// (the machine's layer is above the person's: configuration.md, "The layers")
+		layer_row("machine", app.target == .Home ? "This home" : "This machine", machine, machine != nil, em)
+		layer_row("you", "You", mine, machine == nil && mine != nil, em)
+		layer_row("template", app.info.template_title != "" ? app.info.template_title : "The template", tpl, machine == nil && mine == nil && tpl != nil, em)
+		layer_row("nixos", "NixOS and its modules", known ? f.default : json.Value(json.String(entry.version)), machine == nil && mine == nil && tpl == nil, em)
+	}
+}
+
+@(private = "file")
+layer_row :: proc(id, who: string, value: json.Value, wins: bool, em: f32) {
+	if ui.card_row(fmt.printf_alloc(context.temp_allocator, "###layer_%s", fmt.value(id))) {
+		ui.next({width = ui.px(em * 11), height = ui.text_size(), text_pad = 0})
+		ui.label(fmt.printf_alloc(context.temp_allocator, "%s###layer_who_%s", fmt.value(who), fmt.value(id)))
+		if ui.tags("weak") {
+			ui.next({width = ui.fill(), height = ui.text_size(), text_pad = 0})
+			ui.label(fmt.printf_alloc(context.temp_allocator, "%s###layer_value_%s", fmt.value(value == nil ? "—" : value_words(value)), fmt.value(id)))
+		}
+		if wins { ui.pill(fmt.printf_alloc(context.temp_allocator, "layer_wins_%s", fmt.value(id)), "Wins", lucide.CHECK, ui.hue(.Green)) }
+	}
+}

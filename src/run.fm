@@ -1,0 +1,193 @@
+#module socle
+
+// Other programs (git, nix, pkexec), run on a worker, never on the interface's thread. Every child starts through
+// trame:process, which holds the toolkit's one start lock: a start from socle and one from the toolkit never overlap.
+
+#import "base:target"
+#import "std:collections"
+#import "std:memory"
+#import "std:os"
+#import "std:strings"
+#import "std:temporal"
+process :: #import "trame:process"
+
+// Allocates a heap copy of `val` using `allocator`.
+alloc_clone :: proc(val: $T, allocator: Allocator = context.allocator) -> ^T {
+	p := memory.allocator_new(allocator, T)
+	if p != nil { p^ = val }
+	return p
+}
+
+// Frees a heap-allocated string when non-empty.
+free_str :: proc(s: string, allocator: Allocator = context.allocator) {
+	if len(s) > 0 { memory.allocator_free_string(allocator, s) }
+}
+
+// Reads every byte of `path` (regular files and virtual /proc or /sys files alike) into `allocator`.
+read_bytes :: proc(path: string, allocator: Allocator = context.allocator) -> ([]u8, bool) {
+	file, opened := os.file_open_handle(path, {.Read})
+	if !opened { return nil, false }
+	defer _ = os.file_close_handle(&file)
+	out := collections.array_alloc_make(allocator, u8)
+	chunk: [4096]u8
+	for {
+		n, read_ok := os.file_read_handle(&file, chunk[:])
+		if !read_ok {
+			collections.array_alloc_destroy(&out)
+			return nil, false
+		}
+		if n == 0 { break }
+		if !collections.array_alloc_append_slice(&out, chunk[:n]) {
+			collections.array_alloc_destroy(&out)
+			return nil, false
+		}
+	}
+	return collections.array_alloc_slice(&out), true
+}
+
+read_text :: proc(path: string, allocator: Allocator = context.allocator) -> string {
+	data, ok := read_bytes(path, allocator)
+	return ok ? string(data) : ""
+}
+
+// A path of `parts`, joined with `/` in temporary memory.
+join :: proc(parts: ..string) -> string {
+	b := strings.allocator_builder_make(context.temp_allocator)
+	for p in parts {
+		if p == "" { continue }
+		if strings.allocator_builder_len(b) > 0 {
+			bs := strings.allocator_builder_to_bytes(&b)
+			if strings.has_prefix(p, "/") {
+				p_trim := strings.trim_left(p, "/")
+				if bs[len(bs) - 1] != '/' { strings.allocator_builder_append_byte(&b, '/') }
+				strings.allocator_builder_append_string(&b, p_trim)
+			} else {
+				if bs[len(bs) - 1] != '/' { strings.allocator_builder_append_byte(&b, '/') }
+				strings.allocator_builder_append_string(&b, p)
+			}
+		} else {
+			strings.allocator_builder_append_string(&b, p)
+		}
+	}
+	return strings.allocator_builder_to_string(&b)
+}
+
+// What a program said and how it ended.
+Ran :: process.Ran
+
+// This process's environment for a child. Determinate Nix's lazy trees lock a git source with submodules (socle's own)
+// with a hash that a later evaluation refuses: socle's nix calls do without them (a Nix that has no such setting says
+// so on its standard error, and goes on).
+child_env :: proc() -> []string {
+	env, _ := os.environ_list(context.temp_allocator)
+	out := collections.array_alloc_make(context.temp_allocator, string, len(env) + 1)
+	given := ""
+	for e in env {
+		if e == "" { continue }
+		if strings.has_prefix(e, "NIX_CONFIG=") { given = e[len("NIX_CONFIG="):]; continue }
+		collections.array_alloc_append(&out, e)
+	}
+	nix_cfg, _ := strings.concatenate(context.temp_allocator, []string{"NIX_CONFIG=", given, given != "" ? "\n" : "", "lazy-trees = false"})
+	collections.array_alloc_append(&out, nix_cfg)
+	return collections.array_alloc_slice(&out)
+}
+
+// Runs `command` in `dir` ("": this process's) and waits; its output in `allocator`.
+run :: proc(command: []string, dir: string = "", allocator: Allocator = context.allocator) -> Ran {
+	return process.run(command, {dir = dir, env = child_env()}, allocator)
+}
+
+// Runs `command` with `input` on its standard input (a password: never on its command line, which any process can
+// read), and waits; its output in the temporary memory.
+run_input :: proc(command: []string, input: string) -> Ran {
+	return process.run(command, {env = child_env(), input = input}, context.temp_allocator)
+}
+
+@(private = "file")
+read_file_to_end :: proc(f: ^os.File, allocator: Allocator) -> string {
+	out := collections.array_alloc_make(allocator, u8)
+	buf: [4096]u8
+	for {
+		n, err := os.read(f, buf[:])
+		if n > 0 { collections.array_alloc_append_slice(&out, buf[:n]) }
+		if err != .None || n == 0 { break }
+	}
+	return string(collections.array_alloc_slice(&out))
+}
+
+@(private = "file")
+wait_child :: proc(p: os.Process) -> (state: os.Process_State, err: os.Error) {
+	state, err = os.process_wait(p, temporal.Duration(-1))
+	#if target.OS == .Linux {
+		if err == .None && state.exit_code > 128 && state.exit_code < 192 { state.exit_code -= 128 }
+	}
+	return
+}
+
+// Runs `command` on this terminal (it asks its own questions there), and waits; its standard output in the temporary
+// memory.
+run_terminal :: proc(command: []string) -> (r: Ran) {
+	r.code = -1
+	out_r, out_w, oerr := process.pipe()
+	if oerr != .None { return }
+	p, e := process.start({command = command, env = child_env(), stdin = os.stdin, stdout = out_w, stderr = os.stderr})
+	_ = os.close(out_w)
+	if e != .None { _ = os.close(out_r); return }
+	r.started = true
+	r.stdout = read_file_to_end(out_r, context.temp_allocator)
+	_ = os.close(out_r)
+	state, werr := wait_child(p)
+	if werr == .None && state.exited { r.code = state.exit_code }
+	r.ok = werr == .None && state.exited && state.exit_code == 0
+	return
+}
+
+// Runs `command` and gives each line of its standard error to `line` as it comes (a build's log), then waits.
+// Its standard output (a path, a result) comes back whole.
+run_lines :: proc(command: []string, dir: string, line: proc(user: rawptr, text: string), user: rawptr, allocator: Allocator = context.allocator) -> (r: Ran) {
+	r.code = -1
+	err_r, err_w, perr := process.pipe()
+	if perr != .None { return }
+	out_r, out_w, oerr := process.pipe()
+	if oerr != .None { _ = os.close(err_r); _ = os.close(err_w); return }
+	p, e := process.start({command = command, working_dir = dir, env = child_env(), stdout = out_w, stderr = err_w})
+	_ = os.close(err_w)
+	_ = os.close(out_w)
+	if e != .None { _ = os.close(err_r); _ = os.close(out_r); return }
+	r.started = true
+
+	// (the standard output is small: a path; it is read after the log, so a full pipe of it never holds the child)
+	line_buf := collections.array_alloc_make(context.allocator, u8, 4096)
+	defer collections.array_alloc_destroy(&line_buf)
+	chunk: [8192]u8
+	for {
+		n, rerr := os.read(err_r, chunk[:])
+		if n > 0 {
+			start := 0
+			for i in 0 ..< n {
+				if chunk[i] == '\n' {
+					collections.array_alloc_append_slice(&line_buf, chunk[start:i])
+					sl := collections.array_alloc_slice(&line_buf)
+					if len(sl) > 0 && sl[len(sl) - 1] == '\r' { sl = sl[:len(sl) - 1] }
+					line(user, string(sl))
+					collections.array_alloc_clear(&line_buf)
+					start = i + 1
+				}
+			}
+			if start < n { collections.array_alloc_append_slice(&line_buf, chunk[start:n]) }
+		}
+		if rerr != .None || n == 0 { break }
+	}
+	if line_buf.count > 0 {
+		sl := collections.array_alloc_slice(&line_buf)
+		if len(sl) > 0 && sl[len(sl) - 1] == '\r' { sl = sl[:len(sl) - 1] }
+		line(user, string(sl))
+	}
+	r.stdout = read_file_to_end(out_r, allocator)
+	_ = os.close(err_r)
+	_ = os.close(out_r)
+	state, werr := wait_child(p)
+	if werr == .None && state.exited { r.code = state.exit_code }
+	r.ok = werr == .None && state.exited && state.exit_code == 0
+	return
+}

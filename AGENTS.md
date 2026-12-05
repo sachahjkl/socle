@@ -1,6 +1,6 @@
 # socle
 
-A control panel for a whole NixOS system, in Odin, on the `ext/gui_toolkit` submodule (collection `gt`). socle owns
+A control panel for a whole NixOS system, in Formula, on Trame (`ext/gui_toolkit`, collection `trame`). socle owns
 one configuration: it creates it from a template, changes it from forms, builds it and switches to it, and goes back
 to an earlier generation. The person never has to write Nix; the configuration stays a plain flake that builds without
 socle.
@@ -10,14 +10,15 @@ Read first: [README.md](README.md), [src/md/README.md](src/md/README.md) (the in
 
 ## Build and test
 
-Every step is a command of `tools/socletool` (`help` lists them):
+Every step is a command of `tools/socletool` (`help` lists them). Build `tools/socletool` once:
 
-    odin run tools/socletool -collection:gt=ext/gui_toolkit/src -out:build/socletool -keep-executable -- <command>
+    mkdir -p build && formula build --emit-obj --collection trame=ext/gui_toolkit/src --collection vendor=ext/gui_toolkit/vendor tools/socletool -o build/socletool.o && cc -no-pie build/socletool.o -lm -ldl -lpthread -o build/socletool && rm -f build/socletool.o
+    ./build/socletool <command>
 
 - `build [release]`, `test`, `check`, `changelog new|check|preview`, `ship`, `notes`, `logo`, `site`.
 - `film [out.mp4]`: the site's film, socle's window driven headless on the graphics card (`tools/socle_film`).
 - `mockups [names]` draws `docs/mockups/*.html` to PNG with a headless Chromium (`CHROMIUM=<program>` for another).
-- Linux: `nix develop` first (`flake.nix`: the pinned Odin, Rust, the hooks).
+- Linux: `nix develop` first (`flake.nix`: the pinned Formula compiler, prebuilt Trame native library, Rust, the hooks).
 
 ## Rules
 

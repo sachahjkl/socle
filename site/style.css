@@ -11,7 +11,7 @@
   --cyan: #9fc7ee;
   --edge: rgba(0, 0, 0, 0.85);
   --lip: rgba(255, 255, 255, 0.06);
-  --line: #2c3a55;   /* (the toolkit's scroll bar mixes its trough and thumb from it: gt:site, SCROLLBAR_CSS) */
+  --line: #2c3a55;   /* (Trame's scroll bar mixes its trough and thumb from it: trame:site, SCROLLBAR_CSS) */
   --mono: "Cascadia Mono", "JetBrains Mono", ui-monospace, Consolas, monospace;
   --sans: "Segoe UI Variable Text", "Segoe UI", Inter, system-ui, sans-serif;
   color-scheme: dark;
@@ -39,7 +39,7 @@ em { font-style: normal; color: var(--accent); }
 .bar nav { display: flex; gap: 18px; font-size: 0.95rem; }
 .bar nav a { color: var(--weak); }
 .bar nav a:hover { color: var(--text); text-decoration: none; }
-/* the nav's last link, "Buy license": the accent button, small, as Wren's (gt:site's NAV_BUY_CLASS) */
+/* the nav's last link, "Buy license": the accent button, small, as Wren's (trame:site's NAV_BUY_CLASS) */
 .bar nav { align-items: center; }
 .bar nav a.nav-buy, .bar nav a.nav-buy:hover { padding: 4px 14px; border-radius: 7px; color: #0b1424; font-size: 0.88rem; }
 /* the burger: a bevelled button with three carved bars, only on narrow screens */

@@ -19,8 +19,8 @@ same three things; this page is where a person changes them later.
 
 - A time zone is an IANA name (`Europe/Paris`), never a fixed offset: the offset changes twice a year, the name stays.
 - The list is the system's (`timedatectl list-timezones`), about 600 names, read once on a worker. Each name's offset
-  now ("UTC+01:00") is computed on that worker too, from the system's tz database (`core:time/timezone`).
-- The person searches it: the zones index is one more index of `search.odin` (a query on a worker, the newest answer
+  now ("UTC+01:00") is computed on that worker too, from the system's tz database (TZif files in `search.fm`).
+- The person searches it: the zones index is one more index of `search.fm` (a query on a worker, the newest answer
   shown). "paris", "new york" and "utc+9" find what they say: the search reads the name with its underscores as spaces,
   and the offset.
 - Refused: a dropdown of 600 rows (the installer's, before), and a map (its picture and its hit test are more work than

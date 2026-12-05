@@ -1,0 +1,78 @@
+#module socle
+
+// A home that socle starts (src/md/data/targets.md): the person's own folder, ~/.config/socle, written as the
+// installer writes a machine's (install.fm): the flake, the person's layer with its template, and this home's own
+// layer (who, where, which release), named <person>@<host> as Home Manager names a home. No root: the person owns it.
+
+#import "std:collections"
+#import "std:encoding/json"
+fmt :: #import "std:format"
+#import "std:memory"
+#import "std:os"
+#import "std:strings"
+#import "trame:ui"
+
+// The folder of a home, written in `dir`: "" or what went wrong.
+home_write :: proc(dir, template, user, home_dir, host, socle_url: string) -> string {
+	if os.path_exists(join(dir, "flake.nix")) { return fmt.printf_alloc(context.temp_allocator, "%s holds a configuration already", fmt.value(dir)) }
+	for d in ([2]string{join(dir, "socle", "homes"), join(dir, "custom")}) {
+		if !os.make_directory_all(d) { return fmt.printf_alloc(context.temp_allocator, "%s cannot be made", fmt.value(d)) }
+	}
+	person := layer_parse("")
+	defer layer_destroy(&person)
+	layer_set_template(&person, template)
+	own := layer_parse("")
+	defer layer_destroy(&own)
+	layer_set(&own, {"home", "username"}, json.String(strings.clone_or_empty(context.allocator, user)))
+	layer_set(&own, {"home", "homeDirectory"}, json.String(strings.clone_or_empty(context.allocator, home_dir)))
+	// (Home Manager's release this home starts with: socle's own, which its flake follows)
+	layer_set(&own, {"home", "stateVersion"}, json.String(strings.clone_or_empty(context.allocator, HOME_RELEASE)))
+	name := host != "" ? fmt.printf_alloc(context.temp_allocator, "%s@%s", fmt.value(user), fmt.value(host)) : user
+	writes := [4][2]string{
+		{join(dir, "flake.nix"), flake_text(inputs_default("", socle_url), context.temp_allocator)},
+		{join(dir, "socle", INPUTS_FILE), inputs_text(inputs_default("", socle_url), context.temp_allocator)},
+		{join(dir, "socle", "system.json"), layer_text(person, context.temp_allocator)},
+		{join(dir, "socle", "homes", fmt.printf_alloc(context.temp_allocator, "%s.json", fmt.value(name))), layer_text(own, context.temp_allocator)},
+	}
+	for w in writes {
+		if !os.write_entire_file(w[0], transmute([]u8)w[1]) { return fmt.printf_alloc(context.temp_allocator, "%s cannot be written", fmt.value(w[0])) }
+	}
+	git :: proc(dir: string, args: ..string) -> bool {
+		cmd := collections.array_alloc_make(context.temp_allocator, string, 3 + len(args))
+		collections.array_alloc_append_slice(&cmd, []string{"git", "-C", dir})
+		collections.array_alloc_append_slice(&cmd, args)
+		return run(collections.array_alloc_slice(&cmd), allocator = context.temp_allocator).ok
+	}
+	if !(git(dir, "init", "-q") && git(dir, "add", "-A") &&
+		git(dir, "-c", "user.name=socle", "-c", "user.email=socle@localhost", "-c", "commit.gpgsign=false", "commit", "-q", "-m", fmt.printf_alloc(context.temp_allocator, "Start from %s", fmt.value(template)))) {
+		return "git could not record the folder"
+	}
+	return ""
+}
+
+// Home Manager's release of socle's flake (its input follows the same Nixpkgs).
+HOME_RELEASE :: "26.05"
+
+@(private = "file")
+Home_Start :: struct { app: ^App, folder, template, why: string }
+
+// The person's home started from `ref`: its folder written, then read as any folder.
+home_setup_start :: proc(app: ^App, ref: string) {
+	if app.loading { return }
+	app.loading = true
+	ui.task(&app.main.state, proc(d: rawptr) {
+		h := (^Home_Start)(d)
+		home_dir := os.get_env(context.temp_allocator, "HOME")
+		user := os.get_env(context.temp_allocator, "USER")
+		if user == "" || home_dir == "" { h.why = strings.clone_or_empty(context.allocator, "HOME and USER are not set"); return }
+		if why := home_write(h.folder, h.template, user, home_dir, machine_hostname(), ""); why != "" { h.why = strings.clone_or_empty(context.allocator, why) }
+	}, proc(d: rawptr, _: u64) {
+		h := (^Home_Start)(d)
+		app := h.app
+		app.loading = false
+		if h.why != "" { ui.announce(&app.announcer, .Bad, "Your home could not be started", h.why, stays = true) }
+		else { load_start(app) }
+		free_str(h.folder); free_str(h.template); free_str(h.why)
+		memory.allocator_free_ptr(context.allocator, h)
+	}, alloc_clone(Home_Start{app = app, folder = strings.clone_or_empty(context.allocator, app.folder), template = strings.clone_or_empty(context.allocator, ref)}), proc(d: rawptr) { memory.allocator_free_ptr(context.allocator, (^Home_Start)(d)) })
+}

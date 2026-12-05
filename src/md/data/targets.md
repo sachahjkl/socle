@@ -30,12 +30,12 @@ A NixOS machine has both: the system target, and a home target for each person w
 
 ## The start
 
-At start, socle reads what it runs on, on a worker (source.odin, `load_work`):
+At start, socle reads what it runs on, on a worker (source.fm, `load_work`):
 
 1. No folder named and `/etc/NIXOS` exists: the system target, `/etc/socle`. `socle --home` opens the person's home on
    NixOS too.
 2. No folder named, no NixOS: a home, `~/.config/socle`. Without one, the start page offers the home templates and
-   writes the folder as the person (home.odin).
+   writes the folder as the person (home.fm).
 3. A folder named (`--folder`): its layers say its target (`socle/hosts` or `socle/homes`).
 4. No Nix: socle's program comes through Nix today, so it does not run there yet. Installing Nix for the person waits
    for a program that runs without it (ROADMAP.md).

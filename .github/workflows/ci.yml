@@ -1,8 +1,9 @@
 name: CI
 
 # Every push to master and every pull request: the flake's checks (the hooks, the layers, the templates) and socle's
-# package, then socletool's check (the program built with -vet, the changelog, the roadmap) and the unit tests, in the
-# flake's shell, as on a developer's machine. The switch test boots a virtual machine: it stays opt-in.
+# package, then socletool's check (formula check of the program and the tools, the changelog, the roadmap, the unit
+# tests, a release build), in the flake's shell, as on a developer's machine. The switch test boots a virtual machine:
+# it stays opt-in.
 on:
   push:
     branches: [master]
@@ -44,7 +45,8 @@ jobs:
           nix develop --command sh -c '
             set -e
             mkdir -p build
-            odin build tools/socletool -collection:gt=ext/gui_toolkit/src -out:build/socletool -vet -strict-style
-            build/socletool check
-            build/socletool test
+            formula build --emit-obj --collection trame=ext/gui_toolkit/src --collection vendor=ext/gui_toolkit/vendor tools/socletool -o build/socletool.o
+            cc -no-pie build/socletool.o -lm -ldl -lpthread -o build/socletool
+            rm -f build/socletool.o
+            ./build/socletool check
           '

@@ -24,7 +24,7 @@ enough.
 - The info button in the title bar opens `ui.about_modal`: socle's logo (`assets/logo_{32,64,128}.png`, given once by `ui.set_logo`; the title bar draws it too with `ui.logo`), version, toolkit
   version, MIT licence, links (Website, Online release notes, Repository, Docs), Copy version, Copy diagnostics
   (target, host, NixOS release, renderer), and **What's new** as the primary action.
-- **What's new** (`Page.Whats_New`) embeds `CHANGELOG.md` and renders its releases through `gt:markdown`
+- **What's new** (`Page.Whats_New`) embeds `CHANGELOG.md` and renders its releases through `trame:markdown`
   (`markdown.view`: cached across frames, selectable text, clickable links). It opens from About (and
   `--page=whats-new`) and is not listed in Manage, which holds the system's own controls. When no configuration is
   loaded yet, a Back link returns to the page before it.
@@ -53,7 +53,7 @@ preference.
 
 ## As built
 
-- **One model, two sources** (`src/model.odin`, `src/source.odin`). What the window shows is an evaluation of the
+- **One model, two sources** (`src/model.fm`, `src/source.fm`). What the window shows is an evaluation of the
   folder (`socleInfo` of the library: the values that result, the templates' values, the facts of each page's options,
   the pages, the popular apps with their versions, the gallery) and the person's layer as a JSON tree. `--demo` reads
   a kept evaluation of `tests/demo` (`src/demo/info.json`, made by `socletool demo`): the demo and a real system go
@@ -64,7 +64,7 @@ preference.
 - **The pages of NixOS's own options** (Hardware, Sound, Network, Printing, Gaming, Sharing, Start and power) come
   from `socle.ui.pages` (`nix/modules/pages.nix`): each option's control from its type (a switch, a segmented choice,
   a number), its title from its description. A page added by a template shows the same way.
-- **The apply** (`src/apply.odin`): `nix build --log-format internal-json` on a worker, its progress posted to the
+- **The apply** (`src/apply.fm`): `nix build --log-format internal-json` on a worker, its progress posted to the
   bar (downloads, builds, what it does now); then `pkexec socle helper try` and the countdown; keep, go back, or the
   helper's timer; then the commit of the layers. In the demo, preparing is a clock and the helper is the window.
 - **The versions** are the generations of `/nix/var/nix/profiles/system`, each joined to the commit whose layers'
@@ -72,7 +72,7 @@ preference.
 - **No configuration in the folder**: the setup page writes `/etc/socle` from a template (`socle helper init`), with
   this machine's hardware (`nixos-generate-config`) and its people (`/etc/passwd`, administrators from `wheel`).
 
-`socletool film` drives the demo headless on the graphics card (`tools/socle_film`, gt:film): the site's film and its
+`socletool film` drives the demo headless on the graphics card (`tools/socle_film`, trame:film): the site's film and its
 pictures come from it. `nix run .#vm` starts a virtual machine that socle manages for real (`nix/vm.nix`).
 
 ## At rest

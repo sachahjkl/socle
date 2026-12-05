@@ -1,0 +1,252 @@
+#module socle
+
+// Templates of a person's own (src/md/data/templates.md): the folder's flake written from data (socle/inputs.json),
+// a template added from a link, and the applied system saved as a template of its own.
+
+#import "std:collections"
+#import "std:encoding/json"
+fmt :: #import "std:format"
+#import "std:memory"
+#import "std:os"
+#import "std:slice"
+#import "std:strings"
+tk_json :: #import "trame:json"
+
+// An input of a folder's flake: its name and its address.
+Input :: struct { name, url: string }
+
+INPUTS_FILE :: "inputs.json"   // in socle/
+
+// The flake of a folder that socle manages: its inputs (nixpkgs and socle first, then the templates' in their names'
+// order) and one call to socle's library (configuration.md).
+flake_text :: proc(inputs: []Input, allocator: Allocator = context.allocator) -> string {
+	b := strings.allocator_builder_make(allocator)
+	strings.allocator_builder_append_string(&b, "{\n  description = \"This machine's system, managed by socle: socle/*.json are its settings, custom/*.nix its code.\";\n  inputs = {\n")
+	for i in inputs {
+		switch i.name {
+		case "nixpkgs":
+			fmt.printf_builder(&b, "    nixpkgs.url = %s;\n", fmt.value(tk_json.quote(i.url)))
+		case "socle":
+			fmt.printf_builder(&b, "    socle = {\n      url = %s;\n      inputs.nixpkgs.follows = \"nixpkgs\";\n    };\n", fmt.value(tk_json.quote(i.url)))
+		case:
+			// (a template's flake has no inputs of its own: nothing to follow)
+			fmt.printf_builder(&b, "    %s.url = %s;\n", fmt.value(i.name), fmt.value(tk_json.quote(i.url)))
+		}
+	}
+	strings.allocator_builder_append_string(&b, "  };\n  outputs = inputs: inputs.socle.lib.configuration {\n    inherit inputs;\n    root = ./.;\n  };\n}\n")
+	return strings.allocator_builder_to_string(&b)
+}
+
+// A new folder's inputs: socle's Nixpkgs and socle.
+inputs_default :: proc(nixpkgs, socle: string) -> []Input {
+	out := memory.allocator_make_slice(context.temp_allocator, Input, 2)
+	out[0] = {"nixpkgs", nixpkgs != "" ? nixpkgs : NIXPKGS_URL}
+	out[1] = {"socle", socle != "" ? socle : SOCLE_URL}
+	return out
+}
+
+// The text of socle/inputs.json for `inputs`.
+inputs_text :: proc(inputs: []Input, allocator: Allocator = context.allocator) -> string {
+	o := json_obj_make(context.temp_allocator)
+	for i in inputs { json_obj_set(&o, i.name, json.String(i.url)) }
+	body := tk_json.to_text(o, "  ", context.temp_allocator)
+	out, _ := strings.concatenate(allocator, []string{body, "\n"})
+	return out
+}
+
+// A folder's inputs, from socle/inputs.json: nixpkgs and socle first. In the temporary memory.
+inputs_read :: proc(folder: string) -> []Input {
+	out := collections.array_alloc_make(context.temp_allocator, Input)
+	raw := read_text(join(folder, "socle", INPUTS_FILE), context.temp_allocator)
+	if raw != "" {
+		v, err := json.parse_value(context.temp_allocator, transmute([]u8)raw)
+		if o, ok := v.(json.Object); err.kind == .None && ok {
+			for entry in o.entries {
+				if entry.state == .Occupied { collections.array_alloc_append(&out, Input{entry.key, str(entry.value)}) }
+			}
+		}
+	}
+	rank :: proc(n: string) -> int { return n == "nixpkgs" ? 0 : n == "socle" ? 1 : 2 }
+	sl := collections.array_alloc_slice(&out)
+	slice.sort_by(sl, proc(a, b: Input) -> bool {
+		if rank(a.name) != rank(b.name) { return rank(a.name) < rank(b.name) }
+		return a.name < b.name
+	})
+	return sl
+}
+
+// A link to a template: <flake reference>#<name>. Its parts, or why it is not one.
+template_link :: proc(link: string) -> (url, name, why: string) {
+	text := strings.trim_space(link)
+	hash := strings.last_index_byte(text, '#')
+	if hash <= 0 || hash == len(text) - 1 { return "", "", "A link ends with # and the template's name: github:owner/repo#name." }
+	url, name = text[:hash], text[hash + 1:]
+	for c in transmute([]u8)name {
+		if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_') { return "", "", "A template's name takes lowercase letters, digits, - and _." }
+	}
+	ok := false
+	for scheme in ([7]string{"github:", "gitlab:", "git+https:", "git+ssh:", "git+file:", "path:", "https:"}) { ok ||= strings.has_prefix(url, scheme) }
+	if !ok { return "", "", "The link's address is a flake's: github:, gitlab:, git+https:, git+file:, path: or https:." }
+	return url, name, ""
+}
+
+// The input's name for a template's flake: from the template's name, as Nix names an input.
+template_input :: proc(name: string) -> string {
+	b := strings.allocator_builder_make(context.temp_allocator)
+	strings.allocator_builder_append_string(&b, "template-")
+	for c in transmute([]u8)name { strings.allocator_builder_append_byte(&b, c == '_' ? '-' : c) }
+	return strings.allocator_builder_to_string(&b)
+}
+
+// The template at `link` made an input of `folder`: socle/inputs.json and flake.nix written again. The reference the
+// person's layer names, or why it failed.
+template_add :: proc(folder, link: string) -> (ref, why: string) {
+	url, name, bad := template_link(link)
+	if bad != "" { return "", bad }
+	input := template_input(name)
+	inputs := collections.array_alloc_make(context.temp_allocator, Input)
+	for i in inputs_read(folder) { if i.name != input { collections.array_alloc_append(&inputs, i) } }
+	if inputs.count < 2 { return "", "The folder has no socle/inputs.json: socle writes it when it makes a folder." }
+	collections.array_alloc_append(&inputs, Input{input, url})
+	sl := collections.array_alloc_slice(&inputs)
+	if !os.write_entire_file(join(folder, "socle", INPUTS_FILE), transmute([]u8)inputs_text(sl, context.temp_allocator)) ||
+	   !os.write_entire_file(join(folder, "flake.nix"), transmute([]u8)flake_text(sl, context.temp_allocator)) {
+		return "", "The folder's flake cannot be written."
+	}
+	return fmt.printf_alloc(context.temp_allocator, "%s#%s", fmt.value(input), fmt.value(name)), ""
+}
+
+////////////////////////////////
+// Save as a template
+
+Template_Export :: struct {
+	name, title, description: string,
+	target: Target,
+	parent: string,      // a template of socle's ("": none)
+	values: json.Value,  // the layer's values: the person's, without people or accounts
+}
+
+// The applied system's layer as a template's (templates.md, "Save as template"): `committed`'s values without
+// socle.people and users; a parent of socle's kept, any other flattened under them from `template` (the chain's
+// values merged). The values in the temporary memory.
+export_of :: proc(committed: Layer, template: json.Value) -> (values: json.Value, parent: string) {
+	mine := json.clone_value(at(committed.tree, {"values"}), context.temp_allocator)
+	o, ok := mine.(json.Object)
+	if !ok { o = json_obj_make(context.temp_allocator) }
+	json_obj_delete(&o, "users")
+	if slot := json_obj_get_ptr(&o, "socle"); slot != nil {
+		if s, is := slot^.(json.Object); is {
+			json_obj_delete(&s, "people")
+			slot^ = s
+		}
+	}
+	parent = layer_template(committed)
+	if parent != "" && !strings.has_prefix(parent, "socle#") {
+		base := json.clone_value(template, context.temp_allocator)
+		return json_prune(json_merge(base, o)), ""
+	}
+	return json_prune(o), parent
+}
+
+// `v` without the objects left empty (socle with no more people in it): a layer says only what it sets.
+json_prune :: proc(v: json.Value) -> json.Value {
+	o, ok := v.(json.Object)
+	if !ok { return v }
+	empty := collections.array_alloc_make(context.temp_allocator, string)
+	for &entry in o.entries {
+		if entry.state != .Occupied { continue }
+		entry.value = json_prune(entry.value)
+		if c, is := entry.value.(json.Object); is && c.count == 0 { collections.array_alloc_append(&empty, entry.key) }
+	}
+	for k in collections.array_alloc_slice(&empty) { json_obj_delete(&o, k) }
+	return o
+}
+
+// `over` merged over `base`, object by object; the result reuses both (temporary memory).
+json_merge :: proc(base, over: json.Value) -> json.Value {
+	b, bo := base.(json.Object)
+	v, vo := over.(json.Object)
+	if !bo || !vo { return over }
+	for entry in v.entries {
+		if entry.state != .Occupied { continue }
+		if existing, has := json.object_get(&b, entry.key); has {
+			merged := json_merge(existing, entry.value)
+			slot := json_obj_get_ptr(&b, entry.key)
+			if slot != nil { slot^ = merged }
+		} else {
+			json_obj_set(&b, entry.key, entry.value)
+		}
+	}
+	return b
+}
+
+// The template written in `dir` (a new git repository). "" or what went wrong.
+template_export :: proc(dir: string, e: Template_Export) -> string {
+	if os.path_exists(dir) { return fmt.printf_alloc(context.temp_allocator, "%s exists already", fmt.value(dir)) }
+	if !os.make_directory_all(dir) { return fmt.printf_alloc(context.temp_allocator, "%s cannot be made", fmt.value(dir)) }
+	meta := json_obj_make(context.temp_allocator)
+	json_obj_set(&meta, "title", json.String(e.title))
+	json_obj_set(&meta, "description", json.String(e.description))
+	json_obj_set(&meta, "target", json.String(e.target == .Home ? "home" : "system"))
+	json_obj_set(&meta, "parent", e.parent != "" ? json.Value(json.String(e.parent)) : json.Value(json.Null{}))
+	meta_data := tk_json.to_text(meta, "  ", context.temp_allocator)
+	meta_text, _ := strings.concatenate(context.temp_allocator, []string{meta_data, "\n"})
+	tree := json_obj_make(context.temp_allocator)
+	json_obj_set(&tree, "socle", json.Integer(1))
+	json_obj_set(&tree, "values", e.values)
+	layer := Layer{tree = tree}
+	writes := [4][2]string{
+		{join(dir, "flake.nix"), fmt.printf_alloc(context.temp_allocator, TEMPLATE_FLAKE, fmt.value(e.name), fmt.value(e.name))},
+		{join(dir, "template.json"), meta_text},
+		{join(dir, "layer.json"), layer_text(layer, context.temp_allocator)},
+		{join(dir, "README.md"), fmt.printf_alloc(context.temp_allocator, TEMPLATE_README, fmt.value(e.title), fmt.value(e.description), fmt.value(e.name))},
+	}
+	for w in writes {
+		if !os.write_entire_file(w[0], transmute([]u8)w[1]) { return fmt.printf_alloc(context.temp_allocator, "%s cannot be written", fmt.value(w[0])) }
+	}
+	git :: proc(dir: string, args: ..string) -> bool {
+		cmd := collections.array_alloc_make(context.temp_allocator, string, 3 + len(args))
+		collections.array_alloc_append_slice(&cmd, []string{"git", "-C", dir})
+		collections.array_alloc_append_slice(&cmd, args)
+		return run(collections.array_alloc_slice(&cmd), allocator = context.temp_allocator).ok
+	}
+	if !(git(dir, "init", "-q") && git(dir, "add", "-A") && git(dir, "-c", "user.name=socle", "-c", "user.email=socle@localhost", "-c", "commit.gpgsign=false", "commit", "-q", "-m", fmt.printf_alloc(context.temp_allocator, "%s, saved by socle", fmt.value(e.title)))) {
+		return "git could not record the template"
+	}
+	return ""
+}
+
+// A template's name from its title: lowercase letters and digits, dashes between the words.
+template_name :: proc(title: string) -> string {
+	b := strings.allocator_builder_make(context.temp_allocator)
+	dash := false
+	lower := strings.to_lower_alloc(context.temp_allocator, title)
+	for r in lower {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			if dash && strings.allocator_builder_len(b) > 0 { strings.allocator_builder_append_byte(&b, '-') }
+			strings.allocator_builder_append_rune(&b, u32(r))
+			dash = false
+		} else {
+			dash = true
+		}
+	}
+	return strings.allocator_builder_to_string(&b)
+}
+
+TEMPLATE_FLAKE :: `# A template of socle's (https://socle.froment.software): its values in layer.json, what it is in template.json.
+# Start from it in socle's Templates with this repository's address and "#%s".
+{
+  outputs = _: {
+    socleTemplates."%s" = builtins.fromJSON (builtins.readFile ./template.json) // {layer = ./layer.json;};
+  };
+}
+`
+
+TEMPLATE_README :: `# %s
+
+%s
+
+A template of [socle](https://socle.froment.software), saved from a system that socle manages. To start a machine
+from it: push this folder to a git host, then in socle's Templates, use the link
+` + "`github:<owner>/<repository>#%s`" + `.
+`

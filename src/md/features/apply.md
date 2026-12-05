@@ -3,7 +3,7 @@
 ## The draft
 
 - The draft is the layers on disk. Each change of a control writes its layer at once: there is no Save button and
-  nothing to lose when the window closes. The window keeps an undo history for its session (gt:undo).
+  nothing to lose when the window closes. The window keeps an undo history for its session (trame:undo).
 - "Discard" brings the layers back to the last commit.
 - The bar of changes counts the values that differ from the applied version. It is the JSON difference of the layers
   against `HEAD`, put in words with the titles of the options.

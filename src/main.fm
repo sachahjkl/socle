@@ -1,0 +1,295 @@
+// socle: your whole system in one window. src/md/README.md says how it is built.
+//   socle                     the window on this machine's configuration (/etc/socle)
+//   socle --folder=<path>     the window on another folder that socle manages
+//   socle --home              the window on this person's home (~/.config/socle), on NixOS too
+//   socle --demo              the window on the demo system (tests/demo): the pictures and the film
+//   socle --page=apps         a page first (overview, apps, desktop, people, history, templates, updates, settings, ...)
+//   socle --headless          no window of the system (a picture, a film)
+//   socle install             the installer's window (installer.fm); with --disk=..., the terminal's (install_cli.fm)
+//   socle helper <verb> ...   the root part, run by pkexec (helper.fm)
+#module socle
+
+#import "std:collections"
+fmt :: #import "std:format"
+#import "std:memory"
+#import "std:os"
+#import "std:strings"
+#import "std:text/strconv"
+#import "trame:devtools"
+host :: #import "trame:host"
+markdown :: #import "trame:markdown"
+#import "trame:platform"
+#import "trame:render"
+#import "trame:ui"
+
+APP_NAME  :: "socle"
+APP_TITLE :: "Socle"
+
+WINDOW_SIZE :: [2]int{1280, 800}
+
+// The pages of the sidebar: socle's own, then the features' pages that the evaluation lists (generic: made from their
+// options' declarations).
+Page :: enum { Overview, Apps, People, Desktop, Region, Feature, Updates, History, Templates, All_Settings, Whats_New }
+
+App :: struct {
+	shared:    host.Shared,
+	main:      host.Host,
+	themes:    collections.Array(ui.Theme_Def),
+	users:     collections.Array(ui.Theme_Def),
+	choice:    ui.Theme_Choice,
+	shown:     ui.Theme_Shown,
+	announcer: ui.Announcer,
+
+	// where the system comes from (source.fm)
+	source:         Source,
+	target:         Target,   // what the folder manages: a system or a home (the worker finds it)
+	folder:         string,
+	folder_named:   bool,    // --folder or --home: the folder is not the default of what socle runs on
+	host:           string,
+	load:           Load_State,
+	load_error:     string,
+	loading:        bool,
+	info:           ^Info,
+	draft:          Layer,
+	committed:      Layer,
+	machine:        Layer,   // this machine's layer: read only
+	changes:        collections.Array(Change),
+	lock_now:       collections.Map(string, i64),
+	lock_committed: collections.Map(string, i64),
+	generations:    collections.Array(Generation),
+	apply:          Apply,
+	eval_due_ms:    f64,
+	evaluating:     bool,
+	eval_error:     string,
+	updating:       bool,
+
+	// the pages' own state
+	page:            Page,
+	feature:         string,         // the feature page shown (its id in socle.ui.pages)
+	audience:        int,            // Apps: for everyone, or a person
+	search:          ui.Line_Edit,   // Apps: the search
+	category:        string,         // Apps: the category shown ("": all)
+	option:          string,         // All settings: the option shown
+	options_search:  ui.Line_Edit,
+	zone_search:     ui.Line_Edit,
+	new_person:      ui.Line_Edit,   // People: a login to add
+	setup_ref:       int,            // Setup: the template chosen
+	setup_sure:      bool,
+	setup_templates: collections.Array(Gallery_Entry),   // Setup: socle's templates of the target, read when the folder is absent
+	templates:       Template_State,                     // Templates: save as a template, start from a link
+
+	// About modal and built-in What's new page (about.fm)
+	about_open:    bool,
+	about_return:  Page,
+	changelog_doc: markdown.Doc,
+	devtools:      ^devtools.Server,
+
+	// the installer's window, in place of the system's (installer.fm): nil unless `socle install`
+	installer: ^Installer,
+
+	// the big lists (search.fm)
+	catalogue:     Index,
+	options_index: Index,
+	zones:         Index,
+	option_values: collections.Map(string, string),   // an option's value, evaluated when it was first shown
+	option_asked:  collections.Map(string, bool),
+}
+
+// The window, for the posts of the workers (one window per process).
+the_app: ^App
+
+Open_Options :: struct {
+	args:     []string,
+	headless: bool,
+	gpu:      bool,   // headless on the graphics card (a film)
+	install:  bool,   // the installer's window
+}
+
+// socle's colours: the Midnight theme with the blue of its mark (Nix's).
+THEME_SOCLE :: `[Socle]
+from = Midnight
+accent = #7ebae4
+blue = #5277c3
+light.accent = #3b6fc0
+`
+
+// The window, up to its first frame (the caller makes the frames: `frame`). nil: it cannot start, and has said why.
+open :: proc(o: Open_Options) -> ^App {
+	app := memory.allocator_new(context.allocator, App)
+	headless := o.headless
+	size := WINDOW_SIZE
+	app.choice = {name = "Socle", mode = .Dark, finish = .Machined, glow = 1}
+	app.source, app.folder = .Folder, strings.clone_or_empty(context.allocator, DEFAULT_FOLDER)
+	page := ""
+	for a in o.args {
+		switch {
+		case a == "--headless": headless = true
+		case a == "--light": app.choice.mode = .Light
+		case a == "--demo": app.source = .Demo
+		case strings.has_prefix(a, "--folder="):
+			free_str(app.folder)
+			raw := a[len("--folder="):]
+			abs, err := os.get_absolute_path(raw, context.allocator)
+			app.folder = err == .None ? abs : strings.clone_or_empty(context.allocator, raw)
+			app.folder_named = true
+		case a == "--home":
+			free_str(app.folder)
+			app.folder, app.target, app.folder_named = home_folder(), .Home, true
+		case strings.has_prefix(a, "--page="): page = a[len("--page="):]
+		case strings.has_prefix(a, "--size="):
+			v := a[len("--size="):]
+			if x := strings.index_byte(v, 'x'); x > 0 {
+				w, wok := strconv.parse_int(v[:x])
+				h, hok := strconv.parse_int(v[x + 1:])
+				if wok && hok && w > 0 && h > 0 { size = {w, h} }
+			}
+		}
+	}
+	// (socle draws its own title bar: GNOME draws none, and the bar holds the search and the window buttons)
+	if !host.host_open(&app.main, &app.shared, {title = APP_TITLE, size = size, integrated_title = !headless, headless = headless, headless_gpu = o.gpu}, build, app) {
+		free_str(app.folder)
+		memory.allocator_free_ptr(context.allocator, app)
+		return nil
+	}
+	the_app = app
+	h := &app.main
+	// (a headless window has no system to frame it: the pictures and the film show the same bar as a person sees)
+	if headless { platform.set_integrated_title(h.win, true) }
+	h.state.icon_font = ui.lucide_icons()
+	ui.set_animations(&h.state, .On)
+	ui.set_toast_position(&h.state, .Bottom_Right)
+	h.after_input = 4
+	h.settle = 4
+	h.params = params
+	// (headless too: an agent on a machine with no desktop drives and pictures the window over CDP)
+	app.devtools = devtools.start_from_env(h.win, APP_NAME)
+	h.before_input = proc(h: ^host.Host) { app := (^App)(h.user); devtools.service(app.devtools, &h.state, &app.shared.r) }
+	app.users = ui.themes_read(THEME_SOCLE, ui.THEMES[:], ui.THEMES[0])
+	app.themes = collections.array_alloc_make(context.allocator, ui.Theme_Def, len(ui.THEMES) + app.users.count)
+	collections.array_alloc_append_slice(&app.themes, ui.THEMES[:])
+	collections.array_alloc_append_slice(&app.themes, collections.array_alloc_slice(&app.users))
+	app.announcer = {mode = .Window, window = h.win}
+	app.changes = collections.array_alloc_make(context.allocator, Change)
+	app.generations = collections.array_alloc_make(context.allocator, Generation)
+	app.lock_now = collections.map_alloc_make(context.allocator, string, i64, 8)
+	app.lock_committed = collections.map_alloc_make(context.allocator, string, i64, 8)
+	app.option_values = collections.map_alloc_make(context.allocator, string, string, 16)
+	app.option_asked = collections.map_alloc_make(context.allocator, string, bool, 16)
+	views_register_all(app)
+	about_init(app)
+	debug_panels_register(&h.state, app)
+	if o.install {
+		installer_open(app)
+		return app
+	}
+	load_start(app)
+	page_open(app, page)
+	return app
+}
+
+// A page by its name on the command line.
+page_open :: proc(app: ^App, name: string) {
+	switch name {
+	case "", "overview": app.page = .Overview
+	case "apps":         app.page = .Apps
+	case "people":       app.page = .People
+	case "desktop":      app.page = .Desktop
+	case "updates":      app.page = .Updates
+	case "history":      app.page = .History
+	case "templates":    app.page = .Templates
+	case "settings":     app.page = .All_Settings
+	case "whats-new":    app.page = .Whats_New
+	case:
+		app.page = .Feature
+		free_str(app.feature)
+		app.feature = strings.clone_or_empty(context.allocator, name)
+	}
+}
+
+close :: proc(app: ^App) {
+	ui.chores_stop()
+	about_destroy(app)
+	devtools.stop(app.devtools)
+	host.host_close(&app.main)
+	the_app = nil
+	installer_close(app)
+	for c in collections.array_alloc_slice(&app.changes) { free_str(c.text); free_str(c.page) }
+	collections.array_alloc_destroy(&app.changes)
+	generations_destroy(&app.generations)
+	build_log_destroy(&app.apply.log)
+	layer_destroy(&app.draft)
+	layer_destroy(&app.committed)
+	layer_destroy(&app.machine)
+	gallery_destroy(&app.setup_templates)
+	template_state_destroy(&app.templates)
+	info_destroy(app.info)
+	ui.line_edit_destroy(&app.search)
+	ui.line_edit_destroy(&app.options_search)
+	ui.line_edit_destroy(&app.zone_search)
+	ui.line_edit_destroy(&app.new_person)
+	index_destroy(&app.catalogue)
+	index_destroy(&app.options_index)
+	index_destroy(&app.zones)
+	for entry in app.option_values.entries {
+		if entry.state == .Occupied { free_str(entry.key); free_str(entry.value) }
+	}
+	collections.map_alloc_destroy(&app.option_values)
+	for entry in app.option_asked.entries {
+		if entry.state == .Occupied { free_str(entry.key) }
+	}
+	collections.map_alloc_destroy(&app.option_asked)
+	lock_dates_destroy(&app.lock_now)
+	lock_dates_destroy(&app.lock_committed)
+	free_str(app.folder)
+	free_str(app.host)
+	free_str(app.load_error)
+	free_str(app.eval_error)
+	free_str(app.feature)
+	free_str(app.option)
+	free_str(app.apply.failure)
+	free_str(app.apply.summary)
+	free_str(app.apply.path)
+	free_str(app.apply.progress.doing)
+	collections.array_alloc_destroy(&app.themes)
+	ui.themes_destroy(&app.users)
+	memory.allocator_free_ptr(context.allocator, app)
+}
+
+frame :: proc(app: ^App) { host.host_frame(&app.main) }
+
+// What a worker's answer owes the window: frames that show it.
+host_settle :: proc(app: ^App) { host.host_settle(&app.main) }
+
+// Before each build: the theme (applied again only when what it reads changed), and what moves with the clock.
+@(private = "file")
+params :: proc(h: ^host.Host, _: ^ui.Build_Params) {
+	app := (^App)(h.user)
+	if ui.theme_show(&app.shared.theme, collections.array_alloc_slice(&app.themes), app.choice, &app.shown, render.blend_space(&app.shared.r)) {
+		platform.set_dark_title(h.win, !app.shown.light)
+		h.background = ui.theme_lookup(&app.shared.theme, {}, "background")
+	}
+}
+
+main :: proc() {
+	args := os.args[1:]
+	if len(args) > 0 && args[0] == "helper" { os.exit_process(helper_main(args[1:])) }
+	// (with a disk named, the terminal's install; without, the installer's window)
+	install := len(args) > 0 && args[0] == "install"
+	if install {
+		args = args[1:]
+		for a in args { if strings.has_prefix(a, "--disk=") { os.exit_process(install_cli(args)) } }
+	}
+	if len(args) > 0 && (args[0] == "version" || args[0] == "--version") {
+		_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "%s %s\n", fmt.value(APP_NAME), fmt.value(APP_VERSION)))
+		return
+	}
+	app := open({args = args, install = install})
+	if app == nil { _ = os.write_standard_error("socle: no window could be opened\n"); os.exit_process(1) }
+	defer close(app)
+	if !platform.is_offscreen(app.main.win) { platform.show_window(app.main.win) }
+	hosts := [1]^host.Host{&app.main}
+	for !platform.is_closed(app.main.win) {
+		host.hosts_wait(hosts[:])
+		frame(app)
+	}
+}

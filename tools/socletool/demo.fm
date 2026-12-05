@@ -1,0 +1,73 @@
+#module socletool
+
+#import "std:collections"
+fmt :: #import "std:format"
+#import "std:os"
+cli :: #import "trame:cli"
+process :: #import "trame:process"
+toolbox :: #import "trame:toolbox"
+
+DEMO_OUT       :: "src/demo/info.json"
+DEMO_LAYER_OUT :: "src/demo/system.json"
+GALLERY_OUT    :: "src/demo/gallery.json"
+
+@(private = "file")
+read_file_bytes :: proc(allocator: Allocator, path: string) -> ([]u8, bool) {
+	file, opened := os.file_open_handle(path, {.Read})
+	if !opened { return nil, false }
+	defer _ = os.file_close_handle(&file)
+	out := collections.array_alloc_make(allocator, u8)
+	chunk: [4096]u8
+	for {
+		n, read_ok := os.file_read_handle(&file, chunk[:])
+		if !read_ok {
+			collections.array_alloc_destroy(&out)
+			return nil, false
+		}
+		if n == 0 { break }
+		if !collections.array_alloc_append_slice(&out, chunk[:n]) {
+			collections.array_alloc_destroy(&out)
+			return nil, false
+		}
+	}
+	return collections.array_alloc_slice(&out), true
+}
+
+// `demo`: src/demo/info.json, the evaluation of tests/demo that the window shows with --demo (the pictures, the film,
+// the tests). An evaluation kept, so the demo needs no nix and gives the same pictures each time.
+demo_run :: proc(_: []string) -> cli.Exit {
+	expr := `let f = builtins.getFlake (toString ./.); in (f.lib.configuration { inputs = f.inputs // { self = f; }; root = ./tests/demo; }).socleInfo.house-laptop`
+	r := process.run({"nix", "eval", "--json", "--impure", "--no-warn-dirty", "--expr", expr}, allocator = context.temp_allocator)
+	if !r.ok {
+		_ = os.write_standard_error(r.stderr)
+		return toolbox.done("nix eval of tests/demo failed (its files must be known to git)")
+	}
+	_ = os.make_directory_all("src/demo")
+	if !os.write_entire_file(DEMO_OUT, transmute([]u8)r.stdout) {
+		return toolbox.done(fmt.printf_alloc(context.temp_allocator, "%s cannot be written", fmt.value(DEMO_OUT)))
+	}
+	_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "wrote %s\n", fmt.value(DEMO_OUT)))
+	// (its layer beside it: the program embeds both, and its package has no tests/ folder)
+	layer, r_ok := read_file_bytes(context.temp_allocator, "tests/demo/socle/system.json")
+	if !r_ok || !os.write_entire_file(DEMO_LAYER_OUT, layer) {
+		return toolbox.done(fmt.printf_alloc(context.temp_allocator, "%s cannot be written", fmt.value(DEMO_LAYER_OUT)))
+	}
+	_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "wrote %s\n", fmt.value(DEMO_LAYER_OUT)))
+	machine, m_ok := read_file_bytes(context.temp_allocator, "tests/demo/socle/hosts/house-laptop.json")
+	if !m_ok || !os.write_entire_file("src/demo/host.json", machine) {
+		return toolbox.done("src/demo/host.json cannot be written")
+	}
+	_ = os.write_standard_output("wrote src/demo/host.json\n")
+	// (every template, of both targets: the installer and the start of a home list them before any folder evaluates)
+	gallery := `let f = builtins.getFlake (toString ./.); in builtins.attrValues (builtins.mapAttrs (n: t: { ref = "socle#${n}"; inherit (t) title description target; parent = t.parent or null; }) f.socleTemplates)`
+	g := process.run({"nix", "eval", "--json", "--impure", "--no-warn-dirty", "--expr", gallery}, allocator = context.temp_allocator)
+	if !g.ok {
+		_ = os.write_standard_error(g.stderr)
+		return toolbox.done("nix eval of the templates failed")
+	}
+	if !os.write_entire_file(GALLERY_OUT, transmute([]u8)g.stdout) {
+		return toolbox.done(fmt.printf_alloc(context.temp_allocator, "%s cannot be written", fmt.value(GALLERY_OUT)))
+	}
+	_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "wrote %s\n", fmt.value(GALLERY_OUT)))
+	return .Done
+}

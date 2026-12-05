@@ -1,0 +1,7 @@
+#+build !linux
+#module socle
+
+// The helper switches NixOS systems only: elsewhere there is nothing to keep apart.
+helper_lock :: proc(_: cstring) -> bool { return true }
+
+is_root :: proc() -> bool { return false }

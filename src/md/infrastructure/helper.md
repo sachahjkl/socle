@@ -3,7 +3,7 @@
 `socle helper <verb>` is the only part of socle that runs as root. The window runs it through `pkexec`; polkit's
 action `software.froment.socle.apply` (`auth_admin_keep`) names the installed program's path, so an administrator
 types a password once per five minutes. socle's NixOS module installs the program and the action, so every system that
-socle manages has them. Code: `src/helper.odin`.
+socle manages has them. Code: `src/helper.fm`.
 
 ## Why pkexec and not a service
 

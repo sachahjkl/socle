@@ -16,5 +16,5 @@ type: Added
 - A change that no user can see has no fragment.
 
 `socletool changelog new <type> <text> [-subject:<subject>]` writes one; `socletool check` refuses a malformed one;
-`socletool changelog preview` prints what the next version brings. gui_toolkit's `gt:changelog` reads and assembles
+`socletool changelog preview` prints what the next version brings. Trame's `trame:changelog` reads and assembles
 them (its docs/changelog.md).

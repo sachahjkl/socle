@@ -5,10 +5,10 @@
 ```sh
 git clone --recurse-submodules https://github.com/sachahjkl/socle
 cd socle
-nix develop        # the pinned Odin, prebuilt toolkit native library, Rust, and git hooks
+nix develop        # the pinned Formula compiler, prebuilt Trame native library, Rust, and git hooks
 ```
 
-Without Nix: Odin `dev-2026-11a` (`odin.version`), clang and lld, fontconfig, and Vulkan loader (`libvulkan1`). socle drives `nix` and `git`: both
+Without Nix: Formula (`v0.6.2`), clang and lld, fontconfig, and Vulkan loader (`libvulkan1`). socle drives `nix` and `git`: both
 must be on the path at run time.
 
 ## socletool
@@ -16,30 +16,33 @@ must be on the path at run time.
 Every step is a command of `tools/socletool`. `./build.sh` is its shortcut for `build`.
 
 ```sh
-odin run tools/socletool -collection:gt=ext/gui_toolkit/src -out:build/socletool -keep-executable -- help
+mkdir -p build
+formula build --emit-obj --collection trame=ext/gui_toolkit/src --collection vendor=ext/gui_toolkit/vendor tools/socletool -o build/socletool.o
+cc -no-pie build/socletool.o -lm -ldl -lpthread -o build/socletool
+rm -f build/socletool.o
+./build/socletool help
 ```
 
 | Command | What it does |
 |---|---|
 | `changelog new <type> <text>`, `check`, `preview` | a fragment of `changelog.d/`, their check, what the next version brings |
-| `ship <patch\|minor\|major\|x.y.z>`, `notes <version>` | a version: the changelog's section, `src/version.odin`, the commit, the tag, the push; a version's notes |
-| `logo` | `assets/logo*.png`, `assets/socle.ico` and `.project/image.png`, drawn by the toolkit's paint package |
+| `ship <patch\|minor\|major\|x.y.z>`, `notes <version>` | a version: the changelog's section, `src/version.fm`, the commit, the tag, the push; a version's notes |
+| `logo` | `assets/logo*.png`, `assets/socle.ico` and `.project/image.png`, drawn by Trame's paint package |
 | `mockups [names]` | `docs/mockups/*.html` drawn to PNG at 1280 × 800 by a headless Chromium |
-| `build [release]`, `test`, `check` | the program `build/socle` (the toolkit's native library first), its tests, every check (gui_toolkit's `toolbox.build_commands`) |
-| `film [out.mp4]` | the presentation film: `tools/socle_film` drives socle's window headless on the graphics card (gt:film), ffmpeg encodes it (NVENC when there is one): `site/socle.mp4`. `--install`: the installer on the demo; `--folder=<path>`: a check of a real folder |
-| `site build <site> <out>`, `check`, `card` | the site's pages (gt:site) and its Docs section from `docs/*.md` and `docs/_nav.txt`, published by `.github/workflows/pages.yml`; `check` opens them in a headless Chrome (`--browser <program>`) |
+| `build [release]`, `test`, `check` | the program `build/socle` (Trame's native library first), its tests, every check |
+| `film [out.mp4]` | the presentation film: `tools/socle_film` drives socle's window headless on the graphics card (`trame:film`), ffmpeg encodes it (NVENC when there is one): `site/socle.mp4`. `--install`: the installer on the demo; `--folder=<path>`: a check of a real folder |
+| `site build <site> <out>`, `check`, `card` | the site's pages (`trame:site`) and its Docs section from `docs/*.md` and `docs/_nav.txt`, published by `.github/workflows/pages.yml`; `check` opens them in a headless Chrome (`--browser <program>`) |
 
-`build`, `test` and `check` come from gui_toolkit (`toolbox.build_commands`) with the first code of the program.
-`GT=<folder>` builds against another checkout of gui_toolkit.
+`TRAME=<folder>` (or `GT=<folder>`) builds against another checkout of Trame.
 
 ## Driving the window
 
-A debug build (`socletool build`) serves the toolkit's DevTools endpoint when `TOOLKIT_DEVTOOLS=<port>` is set, also
-with `--headless`. `tk cdp` of gui_toolkit then clicks, types and takes pictures:
+A debug build (`socletool build`) serves Trame's DevTools endpoint when `TOOLKIT_DEVTOOLS=<port>` is set, also
+with `--headless`. `trame cdp` of Trame then clicks, types and takes pictures:
 
 ```sh
 TOOLKIT_DEVTOOLS=9333 build/socle --demo --headless &
-ext/gui_toolkit/build/tk cdp --port 9333 wait-for socle , click --name about , idle , shot about.png
+ext/gui_toolkit/build/trame cdp --port 9333 wait-for socle , click --name about , idle , shot about.png
 ```
 
 On a machine with no graphics card, point `VK_DRIVER_FILES` at Mesa's software driver (`lvp_icd.x86_64.json`).

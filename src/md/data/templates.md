@@ -46,7 +46,7 @@ chain that loops is refused when the configuration is evaluated.
 - A parent of socle's stays a parent (`socle#family-desktop`): every configuration has the input `socle`. Another
   parent is flattened into the layer (the chain's values, under the person's): the configuration that starts from the
   template may not have that parent's input.
-- The export writes a new git repository, `~/socle-templates/<name>` (template.odin, `template_export`): `flake.nix`,
+- The export writes a new git repository, `~/socle-templates/<name>` (template.fm, `template_export`): `flake.nix`,
   `template.json` (title, description, target, parent: data, so no text needs escaping in Nix), `layer.json`, a
   README. The flake reads `template.json` and adds the layer. It can be pushed to any git host; `github:owner/repo#name`
   is then enough to start from it. Pictures wait.

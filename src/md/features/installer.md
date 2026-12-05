@@ -7,7 +7,7 @@ installed machine has socle and socle's base from its first start.
 ## The plan is a folder
 
 The window (or `socle install` in a terminal) writes, without root, the folder as it will be on the disk:
-`flake.nix`, `socle/system.json` and `socle/hosts/<host>.json` (`install.odin`, `plan_write`). Everything that the
+`flake.nix`, `socle/system.json` and `socle/hosts/<host>.json` (`install.fm`, `plan_write`). Everything that the
 install needs is in it, the disk included: the machine's layer names the disk (`socle.disk`), the language, the
 keyboard, the time zone and the password's hash. The helper's one verb, `socle helper install <folder>`, takes that
 folder and nothing else.

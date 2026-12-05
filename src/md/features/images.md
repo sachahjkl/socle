@@ -65,6 +65,6 @@ stays a setting, so an expert can turn it off.
 
 ## The terminal
 
-socle has a command line (gt:cli) with the same pipeline as the window, for SSH and for scripts: `socle status`,
+socle has a command line (trame:cli) with the same pipeline as the window, for SSH and for scripts: `socle status`,
 `socle apply [--boot]`, `socle back <version>`, `socle install`. In a terminal, the countdown of a try is a prompt
 ("Keep? [y/N] 42 s").

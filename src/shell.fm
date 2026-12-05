@@ -1,0 +1,381 @@
+#module socle
+
+// The frame every page stands in: the title bar (the mark, the search, the machine), the sidebar of the pages (socle's
+// own, and the features' pages the evaluation lists), the page, the bar of changes under it.
+
+#import "std:collections"
+fmt :: #import "std:format"
+#import "std:math"
+#import "std:memory"
+#import "std:os"
+#import "std:strings"
+host :: #import "trame:host"
+lucide :: #import "trame:lucide"
+#import "trame:ui"
+
+PAGE_TITLES := [Page]string{
+	.Overview = "Overview", .Apps = "Apps", .People = "People", .Desktop = "Desktop", .Region = "Region", .Feature = "",
+	.Updates = "Updates", .History = "History", .Templates = "Templates", .All_Settings = "All settings",
+	.Whats_New = "What's new",
+}
+
+PAGE_IDS := [Page]string{
+	.Overview = "Overview", .Apps = "Apps", .People = "People", .Desktop = "Desktop", .Region = "Region", .Feature = "Feature",
+	.Updates = "Updates", .History = "History", .Templates = "Templates", .All_Settings = "All_Settings",
+	.Whats_New = "Whats_New",
+}
+
+PAGE_ICONS := [Page]string{
+	.Overview = lucide.LAYOUT_DASHBOARD, .Apps = lucide.PACKAGE, .People = lucide.USERS, .Desktop = lucide.MONITOR, .Region = lucide.GLOBE,
+	.Feature = lucide.SLIDERS_HORIZONTAL, .Updates = lucide.REFRESH_CW, .History = lucide.HISTORY,
+	.Templates = lucide.LAYOUT_GRID, .All_Settings = lucide.SLIDERS_HORIZONTAL,
+	.Whats_New = lucide.SCROLL_TEXT,
+}
+
+// A Lucide icon by the name a feature gives (socle.ui.pages.<id>.icon).
+icon_named :: proc(name: string) -> string {
+	switch name {
+	case "cpu":       return lucide.CPU
+	case "volume-2":  return lucide.VOLUME_2
+	case "wifi":      return lucide.WIFI
+	case "printer":   return lucide.PRINTER
+	case "gamepad-2": return lucide.GAMEPAD_2
+	case "share-2":   return lucide.SHARE_2
+	case "power":     return lucide.POWER
+	case "monitor":   return lucide.MONITOR
+	case "package":   return lucide.PACKAGE
+	case "users":     return lucide.USERS
+	case "globe":     return lucide.GLOBE
+	}
+	return lucide.SLIDERS_HORIZONTAL
+}
+
+// socle's own pages that a feature's page stands for: they have a page of their own.
+OWN_PAGES :: [4]string{"apps", "desktop", "people", "region"}
+
+build :: proc(h: ^host.Host, size: host.Vec2) {
+	app := (^App)(h.user)
+	em := ui.font_size()
+	if app.installer != nil {
+		installer_build(app, em)
+		ui.set_toast_area({{0, ui.dense(em * 2.8)}, {size.x, size.y - ui.dense(em * 3.6)}})
+		return
+	}
+	// (in the build: what moves with the clock asks for its frames and its wakes here)
+	apply_step(app)
+	evaluator_step(app)
+	ui.next({width = ui.fill(), height = ui.fill(), axis = .Y})
+	if ui.column(id = "###app") {
+		top_bar(app, em)
+		ui.next({width = ui.fill(), height = ui.fill(), axis = .X})
+		if ui.row(id = "###body") {
+			ready := app.load == .Ready || (app.load == .Failed && app.info != nil)
+			if ready { sidebar(app, em) }
+			ui.next({width = ui.fill(), height = ui.fill(), axis = .Y})
+			if ui.column(id = "###main") {
+				ui.next({width = ui.fill(), height = ui.fill()})
+				if ui.scroll_y("###page_scroll") {
+					ui.next({width = ui.fill(), height = ui.children_sum(), axis = .X})
+					if ui.row(id = "###page_margin") {
+						ui.spacer(ui.px(em * 1.8))
+						ui.next({width = ui.fill(), height = ui.children_sum(), axis = .Y})
+						if ui.column(id = "###page") {
+							ui.spacer(ui.px(em * 1.4))
+							switch {
+							case app.page == .Whats_New: whats_new_page(app, em, ready)
+							case app.load == .Absent:    setup_page(app, em)
+							case !ready && app.load == .Failed: failed_page(app, em)
+							case !ready:                 loading_page(app, em)
+							case:
+								if app.load == .Failed { failure_note(app, em) }
+								page_build(app, em)
+							}
+							ui.spacer(ui.px(em * 1.6))
+						}
+						ui.spacer(ui.px(em * 1.8))
+					}
+				}
+				if ready {
+					build_log_panel(app, em)
+					changes_bar(app, em)
+				}
+			}
+		}
+	}
+	about_modal_build(app)
+	ui.set_toast_area({{0, ui.dense(em * 2.8)}, {size.x, size.y - ui.dense(em * 3.6)}})
+}
+
+@(private = "file")
+page_build :: proc(app: ^App, em: f32) {
+	switch app.page {
+	case .Overview:     overview_page(app, em)
+	case .Apps:         apps_page(app, em)
+	case .People:       people_page(app, em)
+	case .Desktop:      desktop_page(app, em)
+	case .Region:       region_page(app, em)
+	case .Feature:      feature_page(app, em)
+	case .Updates:      updates_page(app, em)
+	case .History:      history_page(app, em)
+	case .Templates:    templates_page(app, em)
+	case .All_Settings: settings_page(app, em)
+	case .Whats_New:    whats_new_page(app, em, true)
+	}
+}
+
+@(private = "file")
+top_bar :: proc(app: ^App, em: f32) {
+	if ui.tags("bar") {
+		ui.next({width = ui.fill(), height = ui.px(ui.dense(em * 2.8)), radius = 0})
+		if ui.title_bar("###top", {.Draw_Background, .Draw_Side_Bottom}) {
+			ui.spacer(ui.px(em * 0.9))
+			ui.logo("logo", math.round(em * 1.4))
+			ui.spacer(ui.px(em * 0.5))
+			ui.next({width = ui.text_size(), height = ui.pct(1), font_size = math.round(em * 1.05), text_pad = 0})
+			ui.label("socle###brand")
+			ui.spacer(ui.px(em * 1.4))
+			ui.next({width = {kind = .Pixels, value = math.round(em * 22), strictness = 0, least = math.round(em * 10)}})
+			if ui.search_launcher("###search", "Search settings, apps, actions", "Ctrl+K", tip = "Find a page, an app or any setting").clicked {
+				app.page = .All_Settings
+			}
+			ui.spacer(ui.fill())
+			if ui.tags("weak") {
+				ui.next({width = ui.text_size(0, 0), height = ui.pct(1), text_pad = 0})
+				place := app.host
+				if n := current_number(app); n > 0 { place = fmt.printf_alloc(context.temp_allocator, "%s  ·  version %d", fmt.value(app.host), fmt.value(n)) }
+				if app.source == .Demo { place = fmt.printf_alloc(context.temp_allocator, "%s  ·  demo", fmt.value(place)) }
+				ui.label(fmt.printf_alloc(context.temp_allocator, "%s###where", fmt.value(place)))
+			}
+			ui.spacer(ui.px(em * 0.6))
+			if ui.button("about", "", lucide.INFO, {face = ui.Button_Face.Ghost, tip = "About socle"}).clicked { app.about_open = true }
+			ui.spacer(ui.px(em * 0.4))
+			ui.window_buttons()
+		}
+	}
+}
+
+@(private = "file")
+nav_line :: proc(_: ^App, id, title, icon: string, selected: bool, em: f32) -> bool {
+	clicked := false
+	ui.next({width = ui.fill(), height = ui.px(em * 2.2), axis = .X})
+	if ui.row(id = fmt.printf_alloc(context.temp_allocator, "###navrow_%s", fmt.value(id))) {
+		ui.spacer(ui.px(em * (0.6 - ui.ROW_FACE_INSET_EM)))
+		clicked = ui.button(fmt.printf_alloc(context.temp_allocator, "nav_%s", fmt.value(id)), title, icon, {face = ui.Button_Face.Row, selected = selected, width = ui.fill(), left = true}).clicked
+		ui.spacer(ui.px(em * (0.6 - ui.ROW_FACE_INSET_EM)))
+	}
+	return clicked
+}
+
+@(private = "file")
+nav_group :: proc(title: string, em: f32) {
+	ui.spacer(ui.px(em * 0.7))
+	if ui.tags("weak") {
+		ui.next({width = ui.fill(), height = ui.px(em * 1.6), font_size = math.round(em * 0.8), text_pad = em * 1.0})
+		ui.label(fmt.printf_alloc(context.temp_allocator, "%s###group_%s", fmt.value(title), fmt.value(title)))
+	}
+}
+
+@(private = "file")
+sidebar :: proc(app: ^App, em: f32) {
+	if ui.tags("bar") {
+		ui.next({width = ui.px(em * 13.5), height = ui.fill(), axis = .Y, radius = 0})
+		if ui.column(flags = {.Draw_Background, .Draw_Side_Right}, id = "###nav") {
+			ui.next({width = ui.fill(), height = ui.fill()})
+			if ui.strip("###nav_strip", {axes = {.Y}}) {
+				ui.spacer(ui.px(em * 0.8))
+				if nav_line(app, "Overview", "Overview", PAGE_ICONS[.Overview], app.page == .Overview, em) { app.page = .Overview }
+				nav_group(app.target == .Home ? "Home" : "System", em)
+				// (socle's own pages, where the target's evaluation lists them: a home has no people, no desktop)
+				Own_Entry :: struct { page: Page, id: string }
+				own_entries := [4]Own_Entry{{.Apps, "apps"}, {.People, "people"}, {.Desktop, "desktop"}, {.Region, "region"}}
+				for o in own_entries {
+					listed := app.info == nil
+					if app.info != nil {
+						for def in collections.array_alloc_slice(&app.info.pages) { listed ||= def.id == o.id }
+					}
+					if !listed { continue }
+					if nav_line(app, PAGE_IDS[o.page], PAGE_TITLES[o.page], PAGE_ICONS[o.page], app.page == o.page, em) { app.page = o.page }
+				}
+				if app.info != nil {
+					own_pages := OWN_PAGES
+					for def in collections.array_alloc_slice(&app.info.pages) {
+						own := false
+						for o in own_pages { own ||= o == def.id }
+						if own || def.group != "System" { continue }
+						if nav_line(app, def.id, def.title, icon_named(def.icon), app.page == .Feature && app.feature == def.id, em) {
+							app.page = .Feature
+							free_str(app.feature)
+							app.feature = strings.clone_or_empty(context.allocator, def.id)
+						}
+					}
+				}
+				nav_group("Manage", em)
+				for p in ([4]Page{.Updates, .History, .Templates, .All_Settings}) {
+					if nav_line(app, PAGE_IDS[p], PAGE_TITLES[p], PAGE_ICONS[p], app.page == p, em) { app.page = p }
+				}
+			}
+		}
+	}
+}
+
+// The bar of changes: shown while the draft differs from the applied version, or while an apply runs. It is the only
+// place that says that changes wait (window.md).
+@(private = "file")
+changes_bar :: proc(app: ^App, em: f32) {
+	stage := app.apply.stage
+	if app.changes.count == 0 && stage == .Idle && app.eval_error == "" { return }
+	ui.next({width = ui.fill(), height = ui.px(ui.dense(em * 3.4)), axis = .X, cross = .Center, radius = 0})
+	if ui.row(.Center, {.Draw_Background, .Draw_Side_Top}, "###changes_bar") {
+		ui.spacer(ui.px(em * 1.6))
+		switch stage {
+		case .Preparing:
+			k := apply_fraction(app)
+			ui.button("###changes_busy", "Preparing", o = {face = ui.Button_Face.Ghost, busy = true})
+			ui.spacer(ui.px(em * 0.6))
+			ui.next({width = ui.px(em * 14), height = ui.px(ui.dense(em * 0.45))})
+			ui.progress("###changes_progress", k, app.source == .Folder && k == 0)
+			ui.spacer(ui.px(em * 0.9))
+			if ui.tags("weak") {
+				ui.next({width = ui.fill(), height = ui.pct(1), text_pad = 0})
+				ui.label(fmt.printf_alloc(context.temp_allocator, "%s###changes_numbers", fmt.value(progress_words(app, k))))
+			}
+			details_button(app, em)
+		case .Starting:
+			ui.button("###changes_busy", "Starting the new version", o = {face = ui.Button_Face.Ghost, busy = true})
+			ui.spacer(ui.fill())
+		case .Trying, .Finishing:
+			ui.button("###changes_busy", "On trial", o = {face = ui.Button_Face.Ghost, busy = true})
+			ui.spacer(ui.fill())
+		case .Freeing:
+			ui.button("###changes_busy", "Freeing space", o = {face = ui.Button_Face.Ghost, busy = true})
+			ui.spacer(ui.fill())
+		case .Idle:
+			if app.eval_error != "" {
+				ui.dot("###changes_dot", em * 0.55, .Danger)
+			} else {
+				ui.dot("###changes_dot", em * 0.55, .Primary)
+			}
+			ui.spacer(ui.px(em * 0.6))
+			ui.next({width = ui.text_size(0, 0), height = ui.pct(1), text_pad = 0})
+			ui.label(fmt.printf_alloc(context.temp_allocator, "%d %s###changes_count", fmt.value(app.changes.count), fmt.value(app.changes.count == 1 ? "change" : "changes")))
+			if app.evaluating {
+				ui.spacer(ui.px(em * 0.9))
+				ui.button("###changes_checking", "Checking", o = {face = ui.Button_Face.Ghost, busy = true, size = .Small})
+			} else if app.eval_error != "" {
+				ui.spacer(ui.px(em * 0.9))
+				if ui.tags("weak") {
+					ui.next({width = ui.text_size(0, 0), height = ui.pct(1), text_pad = 0})
+					ui.label("They do not evaluate: the review says why###changes_invalid")
+				}
+			}
+			ui.spacer(ui.fill())
+			// (the lines of a build that failed stay to be read: apply.md, "The build's details")
+			if app.apply.failure != "" && app.apply.log.lines.count > 0 {
+				details_button(app, em)
+				ui.spacer(ui.px(em * 0.5))
+			}
+			if ui.button("changes_discard", "Discard", o = {face = ui.Button_Face.Ghost}).clicked { draft_discard(app) }
+			ui.spacer(ui.px(em * 0.5))
+			if ui.button("changes_review", "Review and apply", lucide.ARROW_RIGHT, {intent = .Primary, disabled = app.changes.count == 0}).clicked { review_open(app) }
+		}
+		ui.spacer(ui.px(em * 1.2))
+	}
+}
+
+// The draft brought back to the committed layer, and the lock to the committed one.
+draft_discard :: proc(app: ^App) {
+	layer_destroy(&app.draft)
+	app.draft = layer_clone(app.committed)
+	draft_changed(app)
+	if app.source != .Folder { return }
+	// (socle's own files of the folder as its last commit has them: a template's link, the sources moved forward)
+	Discard :: struct { app: ^App, folder: string }
+	ui.task(&app.main.state, proc(d: rawptr) {
+		x := (^Discard)(d)
+		// (system.json too, before the folder is read again: the draft's save may not have ended, and both hold the
+		// commit's values)
+		_ = run({"git", "-C", x.folder, "checkout", "HEAD", "--", "flake.nix", "flake.lock", "socle/system.json"}, allocator = context.temp_allocator)
+		inputs := join(x.folder, "socle", INPUTS_FILE)
+		if !run({"git", "-C", x.folder, "checkout", "HEAD", "--", "socle/inputs.json"}, allocator = context.temp_allocator).ok { _ = os.remove(inputs) }
+	}, proc(d: rawptr, _: u64) {
+		x := (^Discard)(d)
+		load_start(x.app)
+		free_str(x.folder)
+		memory.allocator_free_ptr(context.allocator, x)
+	}, alloc_clone(Discard{app = app, folder = strings.clone_or_empty(context.allocator, app.folder)}), proc(d: rawptr) { memory.allocator_free_ptr(context.allocator, (^Discard)(d)) })
+}
+
+// The build's lines unfolded above the bar, or folded.
+@(private = "file")
+details_button :: proc(app: ^App, _: f32) {
+	l := &app.apply.log
+	if ui.button("changes_details", "Details", l.open ? lucide.CHEVRON_DOWN : lucide.CHEVRON_UP, {face = ui.Button_Face.Ghost}).clicked { l.open = !l.open }
+}
+
+// The height of the build's lines unfolded, in ems, and the size of their text, of the font's.
+@(private = "file") LOG_HEIGHT_EM :: f32(14)
+@(private = "file") LOG_TEXT      :: f32(0.86)
+
+// The build's lines (apply.md, "The build's details"): a virtual list of the lines kept, which follows the end until the
+// person scrolls up.
+@(private = "file")
+build_log_panel :: proc(app: ^App, em: f32) {
+	l := &app.apply.log
+	if !l.open { return }
+	if app.apply.stage != .Preparing && !(app.apply.stage == .Idle && app.apply.failure != "" && l.lines.count > 0) { return }
+	// (sunk in a well: the page above and the bar below are not one surface with it)
+	ui.next({width = ui.fill(), height = ui.px(math.round(em * LOG_HEIGHT_EM)), axis = .Y, radius = 0, bg = ui.color("well")})
+	if ui.column(flags = {.Draw_Background, .Draw_Side_Top}, id = "###build_log_panel") {
+		// (at the end at the last layout, or never laid out: the new lines are followed)
+		at_end := true
+		view := em * LOG_HEIGHT_EM
+		if prev := ui.prev_box("###build_log"); prev != nil {
+			at_end = prev.view_target.y + prev.size.y >= prev.view_bounds.y - em
+			view = prev.size.y
+		}
+		size := math.round(em * LOG_TEXT)
+		ui.next({width = ui.fill(), height = ui.fill()})
+		lines := collections.array_alloc_slice(&l.lines)
+		if rows, ok := ui.vlist("###build_log", &l.vl, collections.array_alloc_slice(&l.ids), ids_version = l.version); ok {
+			for i in rows.first ..< rows.last {
+				ui.next({width = ui.fill(), height = ui.px(math.round(size * 1.55)), font = ui.mono_font(), font_size = size, text_pad = math.round(em * 1.2)})
+				b := ui.build_box({.Draw_Text}, ui.vlist_row_name(i))
+				b.text = lines[i]
+			}
+		}
+		// (after the build: the list's height counts the new lines then. A place past the end is not clamped, and a view
+		// there builds no row)
+		if at_end && l.shown != l.version {
+			ui.vlist_scroll_to(&l.vl, max(f32(0), ui.vlist_total(&l.vl) - view))
+			l.shown = l.version
+		}
+	}
+}
+
+progress_words :: proc(app: ^App, k: f32) -> string {
+	if app.source == .Demo {
+		return fmt.printf_alloc(context.temp_allocator, "%d of 640 MB  ·  %d of 52 parts", fmt.value(int(k * 640)), fmt.value(int(k * 52)))
+	}
+	p := app.apply.progress
+	parts := collections.array_alloc_make(context.temp_allocator, string, 4)
+	if p.bytes_expected > 0 { collections.array_alloc_append(&parts, fmt.printf_alloc(context.temp_allocator, "%d of %d MB", fmt.value(p.bytes_done / 1_000_000), fmt.value(p.bytes_expected / 1_000_000))) }
+	if p.paths_expected > 0 { collections.array_alloc_append(&parts, fmt.printf_alloc(context.temp_allocator, "%d of %d downloaded", fmt.value(p.paths_done), fmt.value(p.paths_expected))) }
+	if p.builds_expected > 0 { collections.array_alloc_append(&parts, fmt.printf_alloc(context.temp_allocator, "%d of %d built", fmt.value(p.builds_done), fmt.value(p.builds_expected))) }
+	if parts.count == 0 { collections.array_alloc_append(&parts, "Evaluating the system") }
+	if p.doing != "" { collections.array_alloc_append(&parts, short_doing(p.doing)) }
+	out, _ := strings.join(context.temp_allocator, collections.array_alloc_slice(&parts), "  ·  ")
+	return out
+}
+
+// "building '/nix/store/…-firefox-145.0.drv'" -> "building firefox-145.0".
+short_doing :: proc(s: string) -> string {
+	out := s
+	if idx := strings.index_string(out, "/nix/store/"); idx >= 0 {
+		rest := out[idx + len("/nix/store/"):]
+		if dash := strings.index_byte(rest, '-'); dash >= 0 { rest = rest[dash + 1:] }
+		rest = strings.trim_right(rest, "'\"")
+		rest = strings.trim_suffix(rest, ".drv")
+		out = fmt.printf_alloc(context.temp_allocator, "%s%s", fmt.value(out[:idx]), fmt.value(rest))
+	}
+	return strings.trim_space(strings.trim_right(out, "'"))
+}

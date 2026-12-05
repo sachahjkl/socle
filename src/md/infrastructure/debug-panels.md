@@ -1,8 +1,8 @@
 # The debug panels
 
-socle registers one debug panel (`gt:debug`) per area of its own state: **Folder**, **Draft**, **Apply**, **Indexes**
+socle registers one debug panel (`trame:debug`) per area of its own state: **Folder**, **Draft**, **Apply**, **Indexes**
 and **Installer**. Ctrl+Alt+Shift+D opens them beside the window; the devtools reach the same values and acts by path
-(`tk cdp debug`, `debug-set`, `debug-press`). The toolkit's guide is [docs/debug.md](../../../ext/gui_toolkit/docs/debug.md).
+(`trame cdp debug`, `debug-set`, `debug-press`). Trame's guide is [docs/debug.md](../../../ext/gui_toolkit/docs/debug.md).
 
 ## What they are for
 
@@ -31,5 +31,5 @@ and **Installer**. Ctrl+Alt+Shift+D opens them beside the window; the devtools r
 
 ## Tests
 
-`src/debug_panels_test.odin` runs every panel on a bare `ui.State` (no window, no fonts), with a demo App: it lists the
+`src/debug_panels_test.fm` runs every panel on a bare `ui.State` (no window, no fonts), with a demo App: it lists the
 paths and presses the acts that need no worker.
