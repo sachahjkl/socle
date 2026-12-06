@@ -11,25 +11,26 @@ fmt :: #import "std:format"
 // It reads; it never builds or switches.
 @(test)
 a_folder_evaluates_and_reads :: proc(t: ^testing.T) {
-	folder := os.get_env(context.temp_allocator, "SOCLE_FOLDER_TEST")
+	folder := os.get_env("SOCLE_FOLDER_TEST", context.temp_allocator)
 	if folder == "" { return }
 	host := pick_host_for_test(folder)
 	testing.expect(t, host != "", "the folder has a machine")
 	text, why := evaluate(folder, host)
-	testing.expect(t, why == "", fmt.printf_alloc(context.temp_allocator, "the folder evaluates: %s", fmt.value(why)))
+	testing.expect(t, why == "", fmt.temp("the folder evaluates: {}", why))
 	info, perr := info_parse(text)
-	testing.expect(t, info != nil, fmt.printf_alloc(context.temp_allocator, "its evaluation reads: %s", fmt.value(perr)))
+	testing.expect(t, info != nil, fmt.temp("its evaluation reads: {}", perr))
 	defer info_destroy(info)
 	testing.expect(t, info.popular.count > 10, "the popular apps come with it")
 	testing.expect(t, info.pages.count > 5, "the pages come with it")
 	testing.expect(t, info.nixpkgs != "", "the locked Nixpkgs is named")
 	testing.expect(t, str(at(info.effective, {"desktop", "environment"})) != "", "socle's values are there")
 	locks := lock_dates(read_text(join(folder, "flake.lock"), context.temp_allocator))
-	testing.expect(t, collections.map_alloc_get_or_zero(&locks, "nixpkgs") > 0, "the lock gives Nixpkgs's date")
+	nixpkgs_ts, _ := collections.get(&locks, "nixpkgs")
+	testing.expect(t, nixpkgs_ts > 0, "the lock gives Nixpkgs's date")
 	gens := generations_read(folder, host, .System)
 	defer generations_destroy(&gens)
 	running := 0
-	for g in collections.array_alloc_slice(&gens) { if g.running { running += 1 } }
+	for g in collections.to_slice(&gens) { if g.running { running += 1 } }
 	testing.expect(t, gens.count == 0 || running <= 1, "at most one version runs")
 	free_str(text)
 	lock_dates_destroy(&locks)
@@ -37,7 +38,7 @@ a_folder_evaluates_and_reads :: proc(t: ^testing.T) {
 
 @(private = "file")
 pick_host_for_test :: proc(folder: string) -> string {
-	entries, err := os.read_directory_entries_err(context.temp_allocator, join(folder, "socle", "hosts"))
+	entries, err := os.read_directory(join(folder, "socle", "hosts"), context.temp_allocator)
 	if err != .None { return "" }
 	for e in entries { if strings.has_suffix(e.name, ".json") { return strings.trim_suffix(e.name, ".json") } }
 	return ""

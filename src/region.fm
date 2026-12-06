@@ -30,29 +30,29 @@ region_page :: proc(app: ^App, em: f32) {
 		if ui.card_row("###language") {
 			setting_words("language", "Language", "The words of the system and of its apps, the dates and the numbers.", changed(app, LOCALE_PATH), em)
 			locale := text_at(app, LOCALE_PATH)
-			names := collections.array_alloc_make(context.temp_allocator, string, len(LANGUAGES) + 1)
+			names := collections.array_make(string, len(LANGUAGES) + 1, context.temp_allocator)
 			chosen := -1
 			for l, i in LANGUAGES {
-				collections.array_alloc_append(&names, l.title)
+				_ = collections.append(&names, l.title)
 				if l.locale == locale { chosen = i }
 			}
 			// (a locale set by hand stays, under its own name, until another is picked)
-			if chosen < 0 { collections.array_alloc_append(&names, locale); chosen = names.count - 1 }
-			if ui.dropdown("###language_pick", collections.array_alloc_slice(&names), &chosen) && chosen < len(LANGUAGES) {
+			if chosen < 0 { _ = collections.append(&names, locale); chosen = names.count - 1 }
+			if ui.dropdown("###language_pick", collections.to_slice(&names), &chosen) && chosen < len(LANGUAGES) {
 				set_text(app, LOCALE_PATH, LANGUAGES[chosen].locale)
 			}
 		}
 		if ui.card_row("###keyboard") {
 			setting_words("keyboard", "Keyboard", "On the desktop and on the console, where the disk's passphrase is typed.", changed(app, KEYBOARD_PATH), em)
 			layout := text_at(app, KEYBOARD_PATH)
-			names := collections.array_alloc_make(context.temp_allocator, string, len(KEYBOARDS) + 1)
+			names := collections.array_make(string, len(KEYBOARDS) + 1, context.temp_allocator)
 			chosen := -1
 			for k, i in KEYBOARDS {
-				collections.array_alloc_append(&names, k[0])
+				_ = collections.append(&names, k[0])
 				if k[1] == layout { chosen = i }
 			}
-			if chosen < 0 { collections.array_alloc_append(&names, layout); chosen = names.count - 1 }
-			if ui.dropdown("###keyboard_pick", collections.array_alloc_slice(&names), &chosen) && chosen < len(KEYBOARDS) {
+			if chosen < 0 { _ = collections.append(&names, layout); chosen = names.count - 1 }
+			if ui.dropdown("###keyboard_pick", collections.to_slice(&names), &chosen) && chosen < len(KEYBOARDS) {
 				set_text(app, KEYBOARD_PATH, KEYBOARDS[chosen][1])
 			}
 		}
@@ -86,19 +86,19 @@ zone_picker :: proc(app: ^App, current: string, changed_mark: bool, em: f32) -> 
 zone_line :: proc(app: ^App, zone: string) -> string {
 	e, ok := zone_entry(app, zone != "" ? zone : "UTC")
 	if !ok { return "" }
-	now := time.now()
-	t := time.time_add(now, time.from_seconds(i64(e.offset)))
+	now := time.instant_now()
+	t := time.instant_add(now, time.from_seconds(i64(e.offset)))
 	h, m, s := time.clock(t)
 	// (the next minute's frame: the time shown turns with the clock)
 	ui.wake_within(&app.main.state, (60 - s) * 1000)
-	return fmt.printf_alloc(context.temp_allocator, "%s · %02d:%02d now", fmt.value(e.name), fmt.value(h), fmt.value(m))
+	return fmt.temp("{} · {:02}:{:02} now", e.name, h, m)
 }
 
 // A zone of the index by its name: the entries are in the order of their names.
 @(private = "file")
 zone_entry :: proc(app: ^App, name: string) -> (Entry, bool) {
 	if app.zones.state != .Ready { return {}, false }
-	entries := collections.array_alloc_slice(&app.zones.entries)
+	entries := collections.to_slice(&app.zones.entries)
 	lo, hi := 0, len(entries)
 	for lo < hi {
 		mid := lo + (hi - lo) / 2
@@ -112,7 +112,7 @@ zone_entry :: proc(app: ^App, name: string) -> (Entry, bool) {
 // The zones that the search finds; the one clicked.
 @(private = "file")
 zone_hits :: proc(app: ^App, current: string, em: f32) -> (picked: string, ok: bool) {
-	query := strings.to_lower_alloc(context.temp_allocator, strings.trim_space(ui.line_edit_string(&app.zone_search)))
+	query, _ := strings.to_lower(strings.trim_space(ui.line_edit_string(&app.zone_search)), context.temp_allocator)
 	// (an empty query too: its answer empties the hits, so a new query never shows the hits of one before it)
 	index_search(app, &app.zones, query)
 	if query == "" { return "", false }
@@ -124,7 +124,7 @@ zone_hits :: proc(app: ^App, current: string, em: f32) -> (picked: string, ok: b
 		note_well("zones", lucide.ALERT_TRIANGLE, .Red, "The time zones cannot be read", app.zones.why, em)
 	case .Ready:
 		// (while the newest query is searched, the last answer stays: an empty list at each key made the page blink)
-		hits := collections.array_alloc_slice(&app.zones.hits)
+		hits := collections.to_slice(&app.zones.hits)
 		if len(hits) == 0 {
 			if index_answered(&app.zones, query) { weak("No time zone says that.", "zones_none") }
 			return
@@ -133,7 +133,7 @@ zone_hits :: proc(app: ^App, current: string, em: f32) -> (picked: string, ok: b
 			for e, i in hits {
 				if i >= ZONE_HITS { break }
 				on := e.key == current
-				if ui.button(fmt.printf_alloc(context.temp_allocator, "zone_hit%d", fmt.value(i)), fmt.printf_alloc(context.temp_allocator, "%s  ·  %s", fmt.value(e.key), fmt.value(e.name)), o = {face = ui.Button_Face.Row, selected = on, width = ui.fill(), left = true}).clicked && !on {
+				if ui.button(fmt.temp("zone_hit{}", i), fmt.temp("{}  ·  {}", e.key, e.name), o = {face = ui.Button_Face.Row, selected = on, width = ui.fill(), left = true}).clicked && !on {
 					picked, ok = e.key, true
 					ui.line_edit_set(&app.zone_search, "")
 				}

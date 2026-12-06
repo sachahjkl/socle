@@ -11,6 +11,7 @@
 fmt :: #import "std:format"
 #import "std:os"
 #import "std:strings"
+time :: #import "std:temporal"
 
 // The helper's install of the folder `dir`, through pkexec unless this is root already. Each line it says goes to
 // `line`.
@@ -84,22 +85,22 @@ install_cli :: proc(args: []string) -> int {
 			else if v, ok = value(a, "--nixpkgs="); ok { p.nixpkgs = v }
 			else if v, ok = value(a, "--socle="); ok { p.socle = v }
 			else if v, ok = value(a, "--release="); ok { p.release = v }
-			else { _ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "socle install: %s is not a flag of install\n", fmt.value(a))); return 2 }
+			else { _ = os.write_standard_error(fmt.temp("socle install: {} is not a flag of install\n", a)); return 2 }
 		}
 	}
 	if p.name == "" { p.name = p.login }
 	// (the checks that need no password first: a mistake is said before any question)
 	probe := p
 	probe.hash, probe.passphrase = "$", "--------"
-	if why := plan_check(probe); why != "" { _ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "socle install: %s\n", fmt.value(why))); return 2 }
+	if why := plan_check(probe); why != "" { _ = os.write_standard_error(fmt.temp("socle install: {}\n", why)); return 2 }
 
 	about := run({"lsblk", "-dno", "MODEL,SIZE", p.disk}, allocator = context.temp_allocator)
-	_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "socle installs %s on %s as %s, for %s (%s).\n", fmt.value(p.template), fmt.value(p.host), fmt.value(p.disk), fmt.value(p.name), fmt.value(p.login)))
-	_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "Everything on %s (%s) is erased.\n", fmt.value(p.disk), fmt.value(strings.trim_space(about.stdout))))
+	_ = os.write_standard_output(fmt.temp("socle installs {} on {} as {}, for {} ({}).\n", p.template, p.host, p.disk, p.name, p.login))
+	_ = os.write_standard_output(fmt.temp("Everything on {} ({}) is erased.\n", p.disk, strings.trim_space(about.stdout)))
 	if !yes { _ = os.write_standard_output("Add --yes to install.\n"); return 2 }
 
 	if p.hash == "" {
-		_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "The password of %s:\n", fmt.value(p.login)))
+		_ = os.write_standard_output(fmt.temp("The password of {}:\n", p.login))
 		h := run_terminal({"mkpasswd", "--method=yescrypt"})
 		if !h.ok { _ = os.write_standard_error("socle install: the password was not set\n"); return 1 }
 		p.hash = strings.trim_space(h.stdout)
@@ -111,8 +112,8 @@ install_cli :: proc(args: []string) -> int {
 		p.passphrase = strings.trim_right(first.stdout, "\n")
 	}
 
-	dir := fmt.printf_alloc(context.temp_allocator, "/tmp/socle-install-%d", fmt.value(os.get_pid()))
-	if why := plan_write(dir, p); why != "" { _ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "socle install: %s\n", fmt.value(why))); return 1 }
+	dir := fmt.temp("/tmp/socle-install-{}", os.pid())
+	if why := plan_write(dir, p); why != "" { _ = os.write_standard_error(fmt.temp("socle install: {}\n", why)); return 1 }
 
 	Said :: struct { log: Nix_Log, shown_ms: f64, last: collections.Array(string) }
 	said: Said
@@ -120,21 +121,21 @@ install_cli :: proc(args: []string) -> int {
 	defer nix_log_destroy(&said.log)
 	r := install_run(dir, proc(user: rawptr, text: string) {
 		s := (^Said)(user)
-		if step, ok := install_step_of(text); ok { _ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "• %s\n", fmt.value(install_step_words(step)))); return }
+		if step, ok := install_step_of(text); ok { _ = os.write_standard_output(fmt.temp("• {}\n", install_step_words(step))); return }
 		if nix_log_line(&s.log, text) {
 			// (a line every few seconds: a terminal over SSH need not get each change)
-			now := f64(os.tick_now().nanoseconds) / 1e6
+			now := f64(i64(time.monotonic_now())) / 1e6
 			if now - s.shown_ms > 3000 {
 				s.shown_ms = now
 				pr := s.log.progress
-				_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "  %d of %d built, %d of %d downloaded\n", fmt.value(pr.builds_done), fmt.value(pr.builds_expected), fmt.value(pr.paths_done), fmt.value(pr.paths_expected)))
+				_ = os.write_standard_output(fmt.temp("  {} of {} built, {} of {} downloaded\n", pr.builds_done, pr.builds_expected, pr.paths_done, pr.paths_expected))
 			}
 			return
 		}
-		_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "%s\n", fmt.value(text)))
+		_ = os.write_standard_output(fmt.temp("{}\n", text))
 	}, &said)
 	if !r.ok {
-		if e := nix_log_errors(&said.log); e != "" { _ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "%s\n", fmt.value(e))) }
+		if e := nix_log_errors(&said.log); e != "" { _ = os.write_standard_error(fmt.temp("{}\n", e)) }
 		_ = os.write_standard_error("socle install: the install stopped\n")
 		return 1
 	}

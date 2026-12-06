@@ -29,11 +29,11 @@ Plan :: struct {
 
 // Writes `data` to `path` with mode 0600 from creation so secrets are never world-readable.
 write_secret_file :: proc(path: string, data: []u8) -> bool {
-	file, opened := os.file_open_handle(path, {.Write, .Create, .Truncate}, 0o600)
-	if !opened { return false }
-	defer _ = os.file_close_handle(&file)
-	written, ok := os.file_write_handle(&file, data)
-	return ok && written == len(data)
+	file, err := os.open(path, {.Write, .Create, .Trunc}, {.Read_User, .Write_User})
+	if err != .None { return false }
+	defer _ = os.close(file)
+	written, werr := os.write(file, data)
+	return werr == .None && written == len(data)
 }
 
 // What is wrong with `p`, in a person's words ("": nothing).
@@ -72,42 +72,42 @@ name_ok :: proc(s: string, most: int, host: bool) -> bool {
 // password's hash; the system's layer holds what could be shared: the template and the person.
 plan_write :: proc(dir: string, p: Plan) -> string {
 	if why := plan_check(p); why != "" { return why }
-	if os.path_exists(join(dir, "flake.nix")) { return fmt.printf_alloc(context.temp_allocator, "%s holds a configuration already", fmt.value(dir)) }
+	if os.exists(join(dir, "flake.nix")) { return fmt.temp("{} holds a configuration already", dir) }
 	for d in ([2]string{join(dir, "socle", "hosts"), join(dir, "custom")}) {
-		if !os.make_directory_all(d) { return fmt.printf_alloc(context.temp_allocator, "%s cannot be made", fmt.value(d)) }
+		if os.make_directory_all(d) != .None { return fmt.temp("{} cannot be made", d) }
 	}
 
 	system := layer_parse("")
 	defer layer_destroy(&system)
 	layer_set_template(&system, p.template)
-	layer_set(&system, {"socle", "people", p.login, "description"}, json.String(strings.clone_or_empty(context.allocator, p.name)))
+	layer_set(&system, {"socle", "people", p.login, "description"}, json.String(clone_str(p.name)))
 	layer_set(&system, {"socle", "people", p.login, "admin"}, json.Boolean(true))
 	// (the region in the person's layer: the Region page changes it there, region.md)
-	layer_set(&system, {"i18n", "defaultLocale"}, json.String(strings.clone_or_empty(context.allocator, p.locale)))
-	layer_set(&system, {"time", "timeZone"}, json.String(strings.clone_or_empty(context.allocator, p.zone)))
-	layer_set(&system, {"services", "xserver", "xkb", "layout"}, json.String(strings.clone_or_empty(context.allocator, p.keyboard)))
+	layer_set(&system, {"i18n", "defaultLocale"}, json.String(clone_str(p.locale)))
+	layer_set(&system, {"time", "timeZone"}, json.String(clone_str(p.zone)))
+	layer_set(&system, {"services", "xserver", "xkb", "layout"}, json.String(clone_str(p.keyboard)))
 
 	machine := layer_parse("")
 	defer layer_destroy(&machine)
 	release := p.release != "" ? p.release : release_now()
-	layer_set(&machine, {"system", "stateVersion"}, json.String(strings.clone_or_empty(context.allocator, release)))
-	layer_set(&machine, {"socle", "disk", "device"}, json.String(strings.clone_or_empty(context.allocator, p.disk)))
+	layer_set(&machine, {"system", "stateVersion"}, json.String(clone_str(release)))
+	layer_set(&machine, {"socle", "disk", "device"}, json.String(clone_str(p.disk)))
 	if p.encrypt { layer_set(&machine, {"socle", "disk", "encrypt"}, json.Boolean(true)) }
-	layer_set(&machine, {"socle", "people", p.login, "hashedPassword"}, json.String(strings.clone_or_empty(context.allocator, p.hash)))
+	layer_set(&machine, {"socle", "people", p.login, "hashedPassword"}, json.String(clone_str(p.hash)))
 
 	inputs := inputs_default(p.nixpkgs, p.socle)
 	writes := [4][2]string{
 		{join(dir, "flake.nix"), flake_text(inputs, context.temp_allocator)},
 		{join(dir, "socle", INPUTS_FILE), inputs_text(inputs, context.temp_allocator)},
 		{join(dir, "socle", "system.json"), layer_text(system, context.temp_allocator)},
-		{join(dir, "socle", "hosts", fmt.printf_alloc(context.temp_allocator, "%s.json", fmt.value(p.host))), layer_text(machine, context.temp_allocator)},
+		{join(dir, "socle", "hosts", fmt.temp("{}.json", p.host)), layer_text(machine, context.temp_allocator)},
 	}
 	for w in writes {
-		if !os.write_entire_file(w[0], transmute([]u8)w[1]) { return fmt.printf_alloc(context.temp_allocator, "%s cannot be written", fmt.value(w[0])) }
+		if os.write_entire_file(w[0], transmute([]u8)w[1]) != .None { return fmt.temp("{} cannot be written", w[0]) }
 	}
 	if p.encrypt {
 		key := key_path(dir)
-		if !write_secret_file(key, transmute([]u8)p.passphrase) { return fmt.printf_alloc(context.temp_allocator, "%s cannot be written", fmt.value(key)) }
+		if !write_secret_file(key, transmute([]u8)p.passphrase) { return fmt.temp("{} cannot be written", key) }
 	}
 	return ""
 }
@@ -115,7 +115,7 @@ plan_write :: proc(dir: string, p: Plan) -> string {
 // Where the passphrase of the folder `dir` waits for the helper: beside the folder, never in it (the folder is
 // committed).
 key_path :: proc(dir: string) -> string {
-	return fmt.printf_alloc(context.temp_allocator, "%s.key", fmt.value(strings.trim_right(dir, "/")))
+	return fmt.temp("{}.key", strings.trim_right(dir, "/"))
 }
 
 // The running NixOS's release, "26.05" (a new system's stateVersion: the release it was installed with).

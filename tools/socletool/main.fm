@@ -35,19 +35,19 @@ project :: proc() -> toolbox.Project {
 
 commands :: proc() -> []toolbox.Command {
 	p := project()
-	list := collections.array_alloc_make(context.temp_allocator, toolbox.Command, 12)
+	list := collections.array_make(toolbox.Command, 12, context.temp_allocator)
 	b := socle_build_commands()
-	collections.array_alloc_append_slice(&list, []toolbox.Command{b[0], b[1], b[2]})
-	collections.array_alloc_append(&list, changelog.command(p))
+	_ = collections.append_slice(&list, []toolbox.Command{b[0], b[1], b[2]})
+	_ = collections.append(&list, changelog.command(p))
 	// (notes and ship: a version is the changelog's section, its tag and the site)
 	r := release.commands({project = p, dist = "build/dist", check = proc() -> cli.Exit { return .Done }})
-	collections.array_alloc_append_slice(&list, []toolbox.Command{r[1], r[2]})
-	collections.array_alloc_append(&list, toolbox.logo_command(logo()))
-	collections.array_alloc_append(&list, site_command())
-	collections.array_alloc_append(&list, toolbox.Command{name = "demo", usage = "src/demo/info.json: the evaluation of tests/demo that socle --demo shows", run = demo_run})
-	collections.array_alloc_append(&list, toolbox.Command{name = "film", usage = "[out.mp4]  the presentation film: socle's window driven headless on the graphics card (site/socle.mp4)", run = film_run})
-	collections.array_alloc_append(&list, toolbox.Command{name = "mockups", usage = "[names]  docs/mockups/*.html drawn to PNG by a headless Chromium", run = mockups_run})
-	return collections.array_alloc_slice(&list)
+	_ = collections.append_slice(&list, []toolbox.Command{r[1], r[2]})
+	_ = collections.append(&list, toolbox.logo_command(logo()))
+	_ = collections.append(&list, site_command())
+	_ = collections.append(&list, toolbox.Command{name = "demo", usage = "src/demo/info.json: the evaluation of tests/demo that socle --demo shows", run = demo_run})
+	_ = collections.append(&list, toolbox.Command{name = "film", usage = "[out.mp4]  the presentation film: socle's window driven headless on the graphics card (site/socle.mp4)", run = film_run})
+	_ = collections.append(&list, toolbox.Command{name = "mockups", usage = "[names]  docs/mockups/*.html drawn to PNG by a headless Chromium", run = mockups_run})
+	return collections.to_slice(&list)
 }
 
 main :: proc() {

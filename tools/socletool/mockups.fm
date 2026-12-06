@@ -13,29 +13,29 @@ MOCKUPS :: "docs/mockups"
 // The screens are HTML so that a design can change in minutes, before any window code exists. Chromium draws each one
 // headless at the window's size, so no window opens on the desktop.
 mockups_run :: proc(args: []string) -> cli.Exit {
-	browser := os.get_env(context.temp_allocator, "CHROMIUM")
+	browser := os.get_env("CHROMIUM", context.temp_allocator)
 	if browser == "" { browser = "chromium" }
-	entries, err := os.read_directory_entries_err(context.temp_allocator, MOCKUPS)
-	if err != .None { return toolbox.done(fmt.printf_alloc(context.temp_allocator, "%s cannot be read", fmt.value(MOCKUPS))) }
-	pages := collections.array_alloc_make(context.temp_allocator, string, 0)
+	entries, err := os.read_directory(MOCKUPS, context.temp_allocator)
+	if err != .None { return toolbox.done(fmt.temp("{} cannot be read", MOCKUPS)) }
+	pages := collections.array_make(string, 0, context.temp_allocator)
 	for e in entries {
-		if e.type != .Directory && strings.has_suffix(e.name, ".html") { collections.array_alloc_append(&pages, e.name) }
+		if !e.is_dir && strings.has_suffix(e.name, ".html") { _ = collections.append(&pages, e.name) }
 	}
-	page_slice := collections.array_alloc_slice(&pages)
+	page_slice := collections.to_slice(&pages)
 	slice.sort(page_slice)
-	root, _ := os.get_working_directory(context.temp_allocator)
+	root, _ := os.working_directory(context.temp_allocator)
 	for name in page_slice {
 		stem := strings.trim_suffix(name, ".html")
 		if len(args) > 0 && !slice.contains(args, stem) { continue }
-		png := fmt.printf_alloc(context.temp_allocator, "%s/%s/%s.png", fmt.value(root), fmt.value(MOCKUPS), fmt.value(stem))
-		url := fmt.printf_alloc(context.temp_allocator, "file://%s/%s/%s", fmt.value(root), fmt.value(MOCKUPS), fmt.value(name))
+		png := fmt.temp("{}/{}/{}.png", root, MOCKUPS, stem)
+		url := fmt.temp("file://{}/{}/{}", root, MOCKUPS, name)
 		command := [8]string{
 			browser, "--headless", "--disable-gpu", "--hide-scrollbars", "--force-device-scale-factor=1",
-			"--window-size=1280,800", "--virtual-time-budget=2000", fmt.printf_alloc(context.temp_allocator, "--screenshot=%s", fmt.value(png)),
+			"--window-size=1280,800", "--virtual-time-budget=2000", fmt.temp("--screenshot={}", png),
 		}
 		full := [9]string{command[0], command[1], command[2], command[3], command[4], command[5], command[6], command[7], url}
-		if !toolbox.run(full[:], {log = "build/mockups.log"}) { return toolbox.done(fmt.printf_alloc(context.temp_allocator, "%s: see build/mockups.log", fmt.value(name))) }
-		_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "%s\n", fmt.value(png)))
+		if !toolbox.run(full[:], {log = "build/mockups.log"}) { return toolbox.done(fmt.temp("{}: see build/mockups.log", name)) }
+		_ = os.write_standard_output(fmt.temp("{}\n", png))
 	}
 	return .Done
 }

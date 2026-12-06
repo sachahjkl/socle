@@ -23,13 +23,13 @@ Install_Step :: enum { Check, Disk, Folder, Hardware, Build, Install, Done }
 
 @(private = "file")
 say_step :: proc(s: Install_Step) {
-	_ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "@socle %s\n", fmt.value(install_step_name(s))))
+	_ = os.write_standard_error(fmt.temp("@socle {}\n", install_step_name(s)))
 }
 
 // Each line of a program, passed on.
 @(private = "file")
 pass_on :: proc(_: rawptr, text: string) {
-	_ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "%s\n", fmt.value(text)))
+	_ = os.write_standard_error(fmt.temp("{}\n", text))
 }
 
 // `command`, its standard error passed on line by line; its standard output whole.
@@ -44,7 +44,7 @@ helper_install :: proc(folder: string) -> int {
 	if why != "" { return helper_fail(why) }
 	if why = install_disk_check(target.disk); why != "" { return helper_fail(why) }
 	if mounted := run({SW + "findmnt", "-n", INSTALL_ROOT}, allocator = context.temp_allocator); mounted.ok {
-		return helper_fail(fmt.printf_alloc(context.temp_allocator, "%s is in use: the install needs it free", fmt.value(INSTALL_ROOT)))
+		return helper_fail(fmt.temp("{} is in use: the install needs it free", INSTALL_ROOT))
 	}
 	// (the passphrase leaves the person's folder for root's: disko reads it at the format, then it is gone)
 	if target.encrypt {
@@ -59,7 +59,7 @@ helper_install :: proc(folder: string) -> int {
 	say_step(.Disk)
 	// (a path: flake, not git: the folder is not a repository yet. Its lock is written once, by the folder's own form
 	// in git below: a path: flake's lock does not suit it)
-	disko := install_build(fmt.printf_alloc(context.temp_allocator, "path:%s#nixosConfigurations.%s.config.system.build.diskoScript", fmt.value(folder), fmt.value(target.host)), "", "--no-write-lock-file")
+	disko := install_build(fmt.temp("path:{}#nixosConfigurations.{}.config.system.build.diskoScript", folder, target.host), "", "--no-write-lock-file")
 	if disko == "" { return helper_fail("the disk's script could not be built") }
 	// (an install that stops after this leaves nothing mounted nor open: the next try starts from a free /mnt)
 	installed := false
@@ -67,33 +67,33 @@ helper_install :: proc(folder: string) -> int {
 		_ = run({SW + "umount", "-R", INSTALL_ROOT}, allocator = context.temp_allocator)
 		if target.encrypt { _ = run({SW + "cryptsetup", "close", "system"}, allocator = context.temp_allocator) }
 	}
-	if r := run_said({disko, "--yes-wipe-all-disks"}); !r.ok { return helper_fail(fmt.printf_alloc(context.temp_allocator, "%s could not be formatted", fmt.value(target.disk))) }
+	if r := run_said({disko, "--yes-wipe-all-disks"}); !r.ok { return helper_fail(fmt.temp("{} could not be formatted", target.disk)) }
 
 	say_step(.Folder)
-	if !os.make_directory_all(join(INSTALL_ROOT, "etc")) || os.copy_directory_all(INSTALL_FOLDER, folder) != .None {
-		return helper_fail(fmt.printf_alloc(context.temp_allocator, "%s cannot be written", fmt.value(INSTALL_FOLDER)))
+	if os.make_directory_all(join(INSTALL_ROOT, "etc")) != .None || os.copy_directory_all(folder, INSTALL_FOLDER) != .None {
+		return helper_fail(fmt.temp("{} cannot be written", INSTALL_FOLDER))
 	}
 
 	say_step(.Hardware)
 	// (a folder that brings its own hardware keeps it: a test's, or a machine prepared elsewhere)
 	hardware := join(INSTALL_FOLDER, "hosts", target.host)
-	if !os.path_exists(join(hardware, "facter.json")) && !os.path_exists(join(hardware, "hardware.nix")) {
+	if !os.exists(join(hardware, "facter.json")) && !os.exists(join(hardware, "hardware.nix")) {
 		_ = os.make_directory_all(hardware)
 		if r := run_said({SW + "nixos-facter", "-o", join(hardware, "facter.json")}); !r.ok { return helper_fail("the hardware could not be read") }
 	}
 	git :: proc(args: ..string) -> bool {
-		cmd := collections.array_alloc_make(context.temp_allocator, string, 3 + len(args))
-		collections.array_alloc_append_slice(&cmd, []string{SW + "git", "-C", INSTALL_FOLDER})
-		collections.array_alloc_append_slice(&cmd, args)
-		return run_said(collections.array_alloc_slice(&cmd)).ok
+		cmd := collections.array_make(string, 3 + len(args), context.temp_allocator)
+		_ = collections.append_slice(&cmd, []string{SW + "git", "-C", INSTALL_FOLDER})
+		_ = collections.append_slice(&cmd, args)
+		return run_said(collections.to_slice(&cmd)).ok
 	}
 	// (the group's: an administrator edits and commits without root; wheel is group 1 on every NixOS. A flake in git sees
 	// only the files git knows: they are added before the lock, which then joins them in the first commit)
 	if !(git("init", "-q", "--shared=group") && git("add", "-A")) { return helper_fail("git could not record the folder") }
-	if r := run_said({SW + "nix", "--extra-experimental-features", "nix-command flakes", "flake", "lock", fmt.printf_alloc(context.temp_allocator, "git+file://%s", fmt.value(INSTALL_FOLDER))}); !r.ok {
+	if r := run_said({SW + "nix", "--extra-experimental-features", "nix-command flakes", "flake", "lock", fmt.temp("git+file://{}", INSTALL_FOLDER)}); !r.ok {
 		return helper_fail("the folder's sources could not be locked")
 	}
-	if !(git("add", "-A") && git("-c", "user.name=socle", "-c", "user.email=socle@localhost", "-c", "commit.gpgsign=false", "commit", "-q", "-m", fmt.printf_alloc(context.temp_allocator, "Install from %s", fmt.value(target.template)))) {
+	if !(git("add", "-A") && git("-c", "user.name=socle", "-c", "user.email=socle@localhost", "-c", "commit.gpgsign=false", "commit", "-q", "-m", fmt.temp("Install from {}", target.template))) {
 		return helper_fail("git could not record the folder")
 	}
 	_ = run({SW + "chgrp", "-R", "1", INSTALL_FOLDER}, allocator = context.temp_allocator)
@@ -104,9 +104,9 @@ helper_install :: proc(folder: string) -> int {
 	// the installed machine can build its system with no network. A source has no signature: it comes from this
 	// machine's own store)
 	archive := run_said({SW + "nix", "--extra-experimental-features", "nix-command flakes", "flake", "archive", "--no-check-sigs",
-		"--to", INSTALL_ROOT, fmt.printf_alloc(context.temp_allocator, "git+file://%s", fmt.value(INSTALL_FOLDER))})
+		"--to", INSTALL_ROOT, fmt.temp("git+file://{}", INSTALL_FOLDER)})
 	if !archive.ok { return helper_fail("the folder's sources could not be copied to the new disk") }
-	system := install_build(fmt.printf_alloc(context.temp_allocator, "git+file://%s#nixosConfigurations.%s.config.system.build.toplevel", fmt.value(INSTALL_FOLDER), fmt.value(target.host)), INSTALL_ROOT)
+	system := install_build(fmt.temp("git+file://{}#nixosConfigurations.{}.config.system.build.toplevel", INSTALL_FOLDER, target.host), INSTALL_ROOT)
 	if system == "" { return helper_fail("the system could not be built") }
 
 	say_step(.Install)
@@ -124,22 +124,22 @@ Install_Target :: struct { host, disk, template: string, encrypt: bool }
 
 @(private = "file")
 install_target :: proc(folder: string) -> (t: Install_Target, why: string) {
-	entries, err := os.read_directory_entries_err(context.temp_allocator, join(folder, "socle", "hosts"))
-	if err != .None { return t, fmt.printf_alloc(context.temp_allocator, "%s is not a folder that socle wrote", fmt.value(folder)) }
+	entries, err := os.read_directory(join(folder, "socle", "hosts"), context.temp_allocator)
+	if err != .None { return t, fmt.temp("{} is not a folder that socle wrote", folder) }
 	for e in entries {
 		if !strings.has_suffix(e.name, ".json") { continue }
 		if t.host != "" { return t, "the folder holds more than one machine" }
-		t.host = strings.clone_or_empty(context.temp_allocator, e.name[:len(e.name) - len(".json")])
+		t.host = clone_str(e.name[:len(e.name) - len(".json")], context.temp_allocator)
 	}
 	if t.host == "" { return t, "the folder holds no machine" }
-	machine := layer_parse(read_text(join(folder, "socle", "hosts", fmt.printf_alloc(context.temp_allocator, "%s.json", fmt.value(t.host))), context.temp_allocator))
+	machine := layer_parse(read_text(join(folder, "socle", "hosts", fmt.temp("{}.json", t.host)), context.temp_allocator))
 	defer layer_destroy(&machine)
-	t.disk = strings.clone_or_empty(context.temp_allocator, str(layer_get(machine, {"socle", "disk", "device"})))
+	t.disk = clone_str(str(layer_get(machine, {"socle", "disk", "device"})), context.temp_allocator)
 	enc, _ := layer_get(machine, {"socle", "disk", "encrypt"}).(json.Boolean)
 	t.encrypt = bool(enc)
 	system := layer_parse(read_text(join(folder, "socle", "system.json"), context.temp_allocator))
 	defer layer_destroy(&system)
-	t.template = strings.clone_or_empty(context.temp_allocator, layer_template(system))
+	t.template = clone_str(layer_template(system), context.temp_allocator)
 	if !strings.has_prefix(t.disk, "/dev/") { return t, "the folder names no disk" }
 	return t, ""
 }
@@ -148,16 +148,16 @@ install_target :: proc(folder: string) -> (t: Install_Target, why: string) {
 // UEFI only: the base starts with systemd-boot.
 @(private = "file")
 install_disk_check :: proc(disk: string) -> string {
-	if !os.path_exists("/sys/firmware/efi") { return "This machine started in legacy BIOS mode: socle installs a system that starts with UEFI." }
+	if !os.exists("/sys/firmware/efi") { return "This machine started in legacy BIOS mode: socle installs a system that starts with UEFI." }
 	r := run({SW + "lsblk", "-nr", "-o", "TYPE,MOUNTPOINTS", disk}, allocator = context.temp_allocator)
-	if !r.ok { return fmt.printf_alloc(context.temp_allocator, "%s is not a disk", fmt.value(disk)) }
+	if !r.ok { return fmt.temp("{} is not a disk", disk) }
 	trimmed := strings.trim_space(r.stdout)
 	rest := trimmed
 	i := 0
-	for line in strings.split_lines_iterator(&rest) {
-		fields := strings.fields_alloc(context.temp_allocator, line)
-		if i == 0 && (len(fields) == 0 || fields[0] != "disk") { return fmt.printf_alloc(context.temp_allocator, "%s is not a whole disk", fmt.value(disk)) }
-		if len(fields) > 1 { return fmt.printf_alloc(context.temp_allocator, "%s is in use: %s is mounted from it", fmt.value(disk), fmt.value(fields[1])) }
+	for line in strings.lines_iterator(&rest) {
+		fields, _ := strings.fields(line, context.temp_allocator)
+		if i == 0 && (len(fields) == 0 || fields[0] != "disk") { return fmt.temp("{} is not a whole disk", disk) }
+		if len(fields) > 1 { return fmt.temp("{} is in use: {} is mounted from it", disk, fields[1]) }
 		i += 1
 	}
 	return ""
@@ -167,27 +167,27 @@ install_disk_check :: proc(disk: string) -> string {
 // in plain lines (the failure's words: the last plain lines).
 @(private = "file")
 install_build :: proc(target, store: string, extra: ..string) -> string {
-	cmd := collections.array_alloc_make(context.temp_allocator, string, 16)
-	collections.array_alloc_append_slice(&cmd, []string{SW + "nix", "--extra-experimental-features", "nix-command flakes", "build", "--no-link", "--print-out-paths",
+	cmd := collections.array_make(string, 16, context.temp_allocator)
+	_ = collections.append_slice(&cmd, []string{SW + "nix", "--extra-experimental-features", "nix-command flakes", "build", "--no-link", "--print-out-paths",
 		"--log-format", "internal-json", "-v"})
-	collections.array_alloc_append_slice(&cmd, extra)
+	_ = collections.append_slice(&cmd, extra)
 	// (the new disk's store, which takes from this machine's what it already has, through the daemon. As root, "auto"
 	// and "local" open a local store as the new disk's is, and nix takes nothing from them: everything was built again)
 	// (and all of it: NixOS's small derivations say allowSubstitutes = false, and building them needs a whole stdenv)
 	if store != "" {
-		collections.array_alloc_append_slice(&cmd, []string{"--store", store, "--extra-substituters", "daemon?trusted=1", "--option", "always-allow-substitutes", "true"})
+		_ = collections.append_slice(&cmd, []string{"--store", store, "--extra-substituters", "daemon?trusted=1", "--option", "always-allow-substitutes", "true"})
 	}
-	collections.array_alloc_append(&cmd, target)
+	_ = collections.append(&cmd, target)
 	log: Nix_Log
 	nix_log_init(&log)
 	defer nix_log_destroy(&log)
-	r := run_lines(collections.array_alloc_slice(&cmd), "", proc(user: rawptr, text: string) {
+	r := run_lines(collections.to_slice(&cmd), "", proc(user: rawptr, text: string) {
 		_ = nix_log_line((^Nix_Log)(user), text)
-		_ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "%s\n", fmt.value(text)))
+		_ = os.write_standard_error(fmt.temp("{}\n", text))
 	}, &log, context.temp_allocator)
 	if !r.ok {
-		if e := nix_log_errors(&log); e != "" { _ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "%s\n", fmt.value(e))) }
+		if e := nix_log_errors(&log); e != "" { _ = os.write_standard_error(fmt.temp("{}\n", e)) }
 		return ""
 	}
-	return strings.clone_or_empty(context.temp_allocator, strings.trim_space(r.stdout))
+	return clone_str(strings.trim_space(r.stdout), context.temp_allocator)
 }

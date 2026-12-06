@@ -38,7 +38,7 @@ target_dir :: proc(t: Target) -> string { return t == .Home ? "homes" : "hosts" 
 
 // A home's folder: the person's own.
 home_folder :: proc() -> string {
-	return strings.clone_or_empty(context.allocator, join(os.get_env(context.temp_allocator, "HOME"), ".config", "socle"))
+	return clone_str(join(os.get_env("HOME", context.temp_allocator), ".config", "socle"))
 }
 
 Load_State :: enum {
@@ -52,7 +52,7 @@ Load_State :: enum {
 Generation :: struct {
 	number:   int,
 	path:     string,
-	date:     time.Time,
+	date:     time.Instant,
 	revision: string,
 	title:    string,   // the commit's subject; "" when no commit of the folder made it
 	running:  bool,
@@ -82,7 +82,7 @@ Loaded :: struct {
 load_start :: proc(app: ^App) {
 	if app.source == .Demo { demo_load(app); return }
 	app.loading = true
-	l := Loaded{app = app, host = strings.clone_or_empty(context.allocator, app.host), folder = strings.clone_or_empty(context.allocator, app.folder), target = app.target, pick = !app.folder_named}
+	l := Loaded{app = app, host = clone_str(app.host), folder = clone_str(app.folder), target = app.target, pick = !app.folder_named}
 	ui.task(&app.main.state, load_work, load_done, alloc_clone(l), load_lost)
 }
 
@@ -90,24 +90,24 @@ load_start :: proc(app: ^App) {
 load_work :: proc(data: rawptr) {
 	l := (^Loaded)(data)
 	// (no folder named: a NixOS is managed whole, any other system has a home: targets.md, "The start")
-	if l.pick && l.target == .System && !os.path_exists("/etc/NIXOS") {
+	if l.pick && l.target == .System && !os.exists("/etc/NIXOS") {
 		l.target = .Home
 		free_str(l.folder)
 		l.folder = home_folder()
 	}
 	folder := l.folder
-	if !os.path_exists(join(folder, "flake.nix")) || !os.path_exists(join(folder, "socle")) {
+	if !os.exists(join(folder, "flake.nix")) || !os.exists(join(folder, "socle")) {
 		l.state = .Absent
 		return
 	}
 	// (a folder holds one target: its layers say which)
-	if os.path_exists(join(folder, "socle", "homes")) && !os.path_exists(join(folder, "socle", "hosts")) { l.target = .Home }
-	if os.path_exists(join(folder, "socle", "hosts")) { l.target = .System }
+	if os.exists(join(folder, "socle", "homes")) && !os.exists(join(folder, "socle", "hosts")) { l.target = .Home }
+	if os.exists(join(folder, "socle", "hosts")) { l.target = .System }
 	if l.host == "" { l.host = pick_host(folder, l.target) }
-	if l.host == "" { l.state, l.why = .Failed, fmt.printf_alloc(context.allocator, "socle/%s holds nothing", fmt.value(target_dir(l.target))); return }
+	if l.host == "" { l.state, l.why = .Failed, fmt.to_string("socle/{} holds nothing", target_dir(l.target)); return }
 	l.draft = read_text(join(folder, "socle", "system.json"))
 	l.committed = git_show(folder, "HEAD:socle/system.json")
-	l.machine = read_text(join(folder, "socle", target_dir(l.target), fmt.printf_alloc(context.temp_allocator, "%s.json", fmt.value(l.host))))
+	l.machine = read_text(join(folder, "socle", target_dir(l.target), fmt.temp("{}.json", l.host)))
 	l.lock_now = lock_dates(read_text(join(folder, "flake.lock"), context.temp_allocator))
 	l.lock_committed = lock_dates(git_show(folder, "HEAD:flake.lock"))
 	text, why := evaluate(folder, l.host)
@@ -116,7 +116,7 @@ load_work :: proc(data: rawptr) {
 	} else {
 		info, perr := info_parse(text)
 		free_str(text)
-		if info == nil { l.state, l.why = .Failed, strings.clone_or_empty(context.allocator, perr) } else { l.info, l.state = info, .Ready }
+		if info == nil { l.state, l.why = .Failed, clone_str(perr) } else { l.info, l.state = info, .Ready }
 	}
 	l.generations = generations_read(folder, l.host, l.target)
 }
@@ -158,32 +158,32 @@ load_done :: proc(data: rawptr, _: u64) {
 	free_str(l.draft)
 	free_str(l.committed)
 	free_str(l.machine)
-	memory.allocator_free_ptr(context.allocator, l)
+	memory.free(l)
 	host_settle(app)
 }
 
 @(private = "file")
-load_lost :: proc(data: rawptr) { memory.allocator_free_ptr(context.allocator, (^Loaded)(data)) }
+load_lost :: proc(data: rawptr) { memory.free((^Loaded)(data)) }
 
 // This machine's name in the folder when the folder has it, else the first: a host by its name, a home as
 // <person>@<host> (Home Manager's own way), else as <person>.
 @(private = "file")
 pick_host :: proc(folder: string, target: Target) -> string {
-	entries, err := os.read_directory_entries_err(context.temp_allocator, join(folder, "socle", target_dir(target)))
+	entries, err := os.read_directory(join(folder, "socle", target_dir(target)), context.temp_allocator)
 	if err != .None { return "" }
-	names := collections.array_alloc_make(context.temp_allocator, string)
-	for e in entries { if strings.has_suffix(e.name, ".json") { collections.array_alloc_append(&names, strings.trim_suffix(e.name, ".json")) } }
-	sl := collections.array_alloc_slice(&names)
+	names := collections.array_make(string, 0, context.temp_allocator)
+	for e in entries { if strings.has_suffix(e.name, ".json") { _ = collections.append(&names, strings.trim_suffix(e.name, ".json")) } }
+	sl := collections.to_slice(&names)
 	slice.sort(sl)
 	host := machine_hostname()
-	user := os.get_env(context.temp_allocator, "USER")
+	user := os.get_env("USER", context.temp_allocator)
 	if target == .Home {
-		wanted := [2]string{fmt.printf_alloc(context.temp_allocator, "%s@%s", fmt.value(user), fmt.value(host)), user}
-		for w in wanted { for n in sl { if n == w { return strings.clone_or_empty(context.allocator, n) } } }
+		wanted := [2]string{fmt.temp("{}@{}", user, host), user}
+		for w in wanted { for n in sl { if n == w { return clone_str(n) } } }
 	} else {
-		for n in sl { if n == host { return strings.clone_or_empty(context.allocator, n) } }
+		for n in sl { if n == host { return clone_str(n) } }
 	}
-	return len(sl) > 0 ? strings.clone_or_empty(context.allocator, sl[0]) : ""
+	return len(sl) > 0 ? clone_str(sl[0]) : ""
 }
 
 // This machine's host name (/etc/hostname, else the kernel's).
@@ -203,7 +203,7 @@ git_show :: proc(folder, what: string) -> string {
 // The flake's evaluation for the window (lib.nix, socleInfo): its JSON, or why it failed (nix's own words).
 evaluate :: proc(folder, host: string) -> (text: string, why: string) {
 	// (the name quoted: a home's holds an @)
-	r := run({"nix", "eval", "--json", "--no-warn-dirty", fmt.printf_alloc(context.temp_allocator, "%s#socleInfo.\"%s\"", fmt.value(folder), fmt.value(host))})
+	r := run({"nix", "eval", "--json", "--no-warn-dirty", fmt.temp("{}#socleInfo.\"{}\"", folder, host)})
 	if !r.ok {
 		free_str(r.stdout)
 		return "", nix_error(r.stderr)
@@ -216,25 +216,25 @@ evaluate :: proc(folder, host: string) -> (text: string, why: string) {
 nix_error :: proc(stderr: string) -> string {
 	s := stderr
 	if idx := strings.last_index_string(s, "error:"); idx >= 0 { s = s[idx:] } else { s = "" }
-	out := strings.clone_or_empty(context.allocator, strings.trim_space(s))
+	out := clone_str(strings.trim_space(s))
 	free_str(stderr)
-	return out == "" ? strings.clone_or_empty(context.allocator, "nix failed") : out
+	return out == "" ? clone_str("nix failed") : out
 }
 
 // The lastModified of each input of a flake.lock (the root's inputs, by their names).
 lock_dates :: proc(text: string) -> collections.Map(string, i64) {
-	out := collections.map_alloc_make(context.allocator, string, i64, 8)
+	out := collections.map_make(string, i64, 8)
 	if text == "" { return out }
-	v, err := json.parse_value(context.temp_allocator, transmute([]u8)text)
+	v, err := json.parse(text, allocator = context.temp_allocator)
 	if err.kind != .None { return out }
 	nodes, _ := at(v, {"nodes"}).(json.Object)
 	root_inputs, _ := at(v, {"nodes", "root", "inputs"}).(json.Object)
-	for entry in root_inputs.entries {
+	for entry in json.object_entries(&root_inputs) {
 		if entry.state != .Occupied { continue }
 		key, is := entry.value.(json.String)
 		if !is { continue }   // (a follows: no lock of its own)
 		node, _ := json.object_get(&nodes, string(key))
-		collections.map_alloc_set(&out, strings.clone_or_empty(context.allocator, entry.key), i64(num(at(node, {"locked", "lastModified"}))))
+		_ = collections.set(&out, clone_str(entry.key), i64(num(at(node, {"locked", "lastModified"}))))
 	}
 	return out
 }
@@ -243,14 +243,14 @@ lock_dates_destroy :: proc(m: ^collections.Map(string, i64)) {
 	for entry in m.entries {
 		if entry.state == .Occupied { free_str(entry.key) }
 	}
-	collections.map_alloc_destroy(m)
+	collections.destroy(m)
 }
 
 date_words :: proc(t: i64) -> string {
 	if t == 0 { return "an unknown date" }
-	y, m, d := time.date(time.time_from_unix_nanoseconds(t * time.NANOSECONDS_PER_SECOND))
+	y, m, d := time.date(time.instant_from_unix_seconds(t))
 	MONTHS := [12]string{"January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"}
-	return fmt.printf_alloc(context.temp_allocator, "%d %s %d", fmt.value(d), fmt.value(MONTHS[int(m) - 1]), fmt.value(y))
+	return fmt.temp("{} {} {}", d, MONTHS[int(m) - 1], y)
 }
 
 ////////////////////////////////
@@ -259,14 +259,14 @@ date_words :: proc(t: i64) -> string {
 // The generations of the system profile, newest first, each joined to its commit (the layers' hash of each commit of
 // the folder, until every generation is named).
 generations_read :: proc(folder, host: string, target: Target) -> collections.Array(Generation) {
-	out := collections.array_alloc_make(context.allocator, Generation)
+	out := collections.array_make(Generation)
 	profiles, name := profile_of(target)
-	entries, err := os.read_directory_entries_err(context.temp_allocator, profiles)
+	entries, err := os.read_directory(profiles, context.temp_allocator)
 	if err != .None { return out }
 	// (a home has no start of its own: the version that runs is its profile's)
 	default_ := link_target(join(profiles, name))
 	running := target == .Home ? default_ : link_target("/run/current-system")
-	prefix := fmt.printf_alloc(context.temp_allocator, "%s-", fmt.value(name))
+	prefix := fmt.temp("{}-", name)
 	for e in entries {
 		if !strings.has_prefix(e.name, prefix) || !strings.has_suffix(e.name, "-link") { continue }
 		n, ok := strconv.parse_int(e.name[len(prefix):len(e.name) - len("-link")])
@@ -274,14 +274,14 @@ generations_read :: proc(folder, host: string, target: Target) -> collections.Ar
 		link := join(profiles, e.name)
 		path := link_target(link)
 		info, _ := os.lstat(link, context.temp_allocator)
-		g := Generation{number = n, path = strings.clone_or_empty(context.allocator, path), date = info.modification_time}
+		g := Generation{number = n, path = clone_str(path), date = info.modification_time}
 		rev_raw := read_text(join(path, "socle-revision"), context.temp_allocator)
-		g.revision = strings.clone_or_empty(context.allocator, strings.trim_space(rev_raw))
+		g.revision = clone_str(strings.trim_space(rev_raw))
 		g.running = path != "" && path == running
 		g.default_ = path != "" && path == default_
-		collections.array_alloc_append(&out, g)
+		_ = collections.append(&out, g)
 	}
-	sl := collections.array_alloc_slice(&out)
+	sl := collections.to_slice(&out)
 	slice.sort_by(sl, proc(a, b: Generation) -> bool { return a.number > b.number })
 	// the commits: their layers' hash, until each generation of socle's has its title
 	wanted := 0
@@ -290,17 +290,17 @@ generations_read :: proc(folder, host: string, target: Target) -> collections.Ar
 	r := run({"git", "-C", folder, "log", "-n", "60", "--format=%H%x1f%s"}, allocator = context.temp_allocator)
 	if !r.ok { return out }
 	rest := r.stdout
-	for line in strings.split_lines_iterator(&rest) {
+	for line in strings.lines_iterator(&rest) {
 		if wanted == 0 { break }
-		parts := strings.split_alloc(context.temp_allocator, line, "\x1f")
+		parts, _ := strings.split(line, "\x1f", context.temp_allocator)
 		if len(parts) != 2 { continue }
-		system := git_show(folder, fmt.printf_alloc(context.temp_allocator, "%s:socle/system.json", fmt.value(parts[0])))
-		host_text := git_show(folder, fmt.printf_alloc(context.temp_allocator, "%s:socle/%s/%s.json", fmt.value(parts[0]), fmt.value(target_dir(target)), fmt.value(host)))
+		system := git_show(folder, fmt.temp("{}:socle/system.json", parts[0]))
+		host_text := git_show(folder, fmt.temp("{}:socle/{}/{}.json", parts[0], target_dir(target), host))
 		h := layers_hash(system, host_text)
 		free_str(system); free_str(host_text)
 		for &g in sl {
 			if g.revision == h && g.title == "" {
-				g.title = strings.clone_or_empty(context.allocator, parts[1])
+				g.title = clone_str(parts[1])
 				wanted -= 1
 			}
 		}
@@ -312,29 +312,27 @@ generations_read :: proc(folder, host: string, target: Target) -> collections.Ar
 // person's state folder, or in /nix/var/nix/profiles/per-user when Nix keeps it there.
 profile_of :: proc(target: Target) -> (folder, name: string) {
 	if target == .System { return PROFILES, "system" }
-	state := os.get_env(context.temp_allocator, "XDG_STATE_HOME")
-	if state == "" { state = join(os.get_env(context.temp_allocator, "HOME"), ".local", "state") }
+	state := os.get_env("XDG_STATE_HOME", context.temp_allocator)
+	if state == "" { state = join(os.get_env("HOME", context.temp_allocator), ".local", "state") }
 	folder = join(state, "nix", "profiles")
-	if !os.path_exists(join(folder, "home-manager")) {
-		folder = join(PROFILES, "per-user", os.get_env(context.temp_allocator, "USER"))
+	if !os.exists(join(folder, "home-manager")) {
+		folder = join(PROFILES, "per-user", os.get_env("USER", context.temp_allocator))
 	}
 	return folder, "home-manager"
 }
 
 generations_destroy :: proc(gs: ^collections.Array(Generation)) {
-	for g in collections.array_alloc_slice(gs) { free_str(g.path); free_str(g.revision); free_str(g.title) }
-	collections.array_alloc_destroy(gs)
+	for g in collections.to_slice(gs) { free_str(g.path); free_str(g.revision); free_str(g.title) }
+	collections.destroy(gs)
 }
 
 // The layers' hash, as the library computes it (lib.nix: sha256 of the system layer's text then the host's).
 layers_hash :: proc(system, host: string) -> string {
-	combined, _ := strings.concatenate(context.temp_allocator, []string{system, host})
+	combined, _ := strings.concatenate([]string{system, host}, context.temp_allocator)
 	digest := sha2.sha256_hash_bytes(transmute([]u8)combined)
-	dst, ok := memory.allocator_allocate_bytes_non_zeroed(context.temp_allocator, len(digest) * 2, 1)
-	if !ok { return "" }
-	out, err := hex.hex_encode(dst, digest[:])
+	out, err := hex.hex_encode(digest[:], allocator = context.temp_allocator)
 	if err != .None { return "" }
-	return string(out)
+	return out
 }
 
 link_target :: proc(path: string) -> string {
@@ -357,7 +355,7 @@ draft_changed :: proc(app: ^App) {
 	changes_update(app)
 	if app.source != .Folder { return }
 	text := layer_text(app.draft)
-	ui.task(&app.main.state, save_work, nil, alloc_clone(Save{path = strings.clone_or_empty(context.allocator, join(app.folder, "socle", "system.json")), text = text}), save_lost)
+	ui.task(&app.main.state, save_work, nil, alloc_clone(Save{path = clone_str(join(app.folder, "socle", "system.json")), text = text}), save_lost)
 	app.eval_due_ms = ui.now_ms() + EVAL_DELAY_MS
 }
 
@@ -370,14 +368,14 @@ Save :: struct { path, text: string }
 save_work :: proc(data: rawptr) {
 	s := (^Save)(data)
 	// (written beside, then renamed: an evaluation never reads half a file)
-	tmp := fmt.printf_alloc(context.temp_allocator, "%s.new", fmt.value(s.path))
-	if os.write_entire_file(tmp, transmute([]u8)s.text) { _ = os.rename_file(tmp, s.path) }
+	tmp := fmt.temp("{}.new", s.path)
+	if os.write_entire_file(tmp, transmute([]u8)s.text) == .None { _ = os.rename(tmp, s.path) }
 	free_str(s.path); free_str(s.text)
-	memory.allocator_free_ptr(context.allocator, s)
+	memory.free(s)
 }
 
 @(private = "file")
-save_lost :: proc(data: rawptr) { memory.allocator_free_ptr(context.allocator, (^Save)(data)) }
+save_lost :: proc(data: rawptr) { memory.free((^Save)(data)) }
 
 // The evaluator (README.md, "State machines"): one evaluation at a time; a newer draft makes one more after it. Its
 // result replaces the info and says whether the draft is valid. Called before each build.
@@ -408,7 +406,7 @@ eval_work :: proc(data: rawptr) {
 	if why != "" { e.why = why; return }
 	info, perr := info_parse(text)
 	free_str(text)
-	if info == nil { e.why = strings.clone_or_empty(context.allocator, perr) } else { e.info = info }
+	if info == nil { e.why = clone_str(perr) } else { e.info = info }
 }
 
 @(private = "file")
@@ -423,12 +421,12 @@ eval_done :: proc(data: rawptr, _: u64) {
 		app.info = e.info
 		changes_update(app)
 	}
-	memory.allocator_free_ptr(context.allocator, e)
+	memory.free(e)
 	host_settle(app)
 }
 
 @(private = "file")
-eval_lost :: proc(data: rawptr) { memory.allocator_free_ptr(context.allocator, (^Evaluation)(data)) }
+eval_lost :: proc(data: rawptr) { memory.free((^Evaluation)(data)) }
 
 ////////////////////////////////
 // Updates
@@ -436,11 +434,11 @@ eval_lost :: proc(data: rawptr) { memory.allocator_free_ptr(context.allocator, (
 // Moves the folder's sources forward (nix flake update): the lock changes like any draft, and the review shows it.
 updates_start :: proc(app: ^App) {
 	if app.source == .Demo {
-		prev := collections.map_alloc_get_or_zero(&app.lock_committed, "nixpkgs")
-		if collections.map_alloc_has(&app.lock_now, "nixpkgs") {
-			collections.map_alloc_set(&app.lock_now, "nixpkgs", prev + 7 * 86400)
+		prev, _ := collections.get(&app.lock_committed, "nixpkgs")
+		if collections.has(&app.lock_now, "nixpkgs") {
+			_ = collections.set(&app.lock_now, "nixpkgs", prev + 7 * 86400)
 		} else {
-			collections.map_alloc_set(&app.lock_now, strings.clone_or_empty(context.allocator, "nixpkgs"), prev + 7 * 86400)
+			_ = collections.set(&app.lock_now, clone_str("nixpkgs"), prev + 7 * 86400)
 		}
 		changes_update(app)
 		return
@@ -469,12 +467,12 @@ update_done :: proc(data: rawptr, _: u64) {
 		ui.announce(&app.announcer, .Bad, "The sources could not be updated", u.why)
 		free_str(u.why)
 	}
-	memory.allocator_free_ptr(context.allocator, u)
+	memory.free(u)
 	load_start(app)
 }
 
 @(private = "file")
-update_lost :: proc(data: rawptr) { memory.allocator_free_ptr(context.allocator, (^Update)(data)) }
+update_lost :: proc(data: rawptr) { memory.free((^Update)(data)) }
 
 ////////////////////////////////
 // The demo
@@ -491,22 +489,22 @@ demo_load :: proc(app: ^App) {
 	layer_destroy(&app.machine)
 	app.machine = layer_parse(DEMO_MACHINE)
 	free_str(app.host)
-	app.host = strings.clone_or_empty(context.allocator, DEMO_HOST)
+	app.host = clone_str(DEMO_HOST)
 	app.load = .Ready
 	if app.generations.count == 0 { app.generations = demo_generations() }
 	if app.lock_now.count == 0 {
 		// (the demo's sources: the catalogue of 11 November 2026)
-		collections.map_alloc_set(&app.lock_now, strings.clone_or_empty(context.allocator, "nixpkgs"), i64(1794355200))
-		collections.map_alloc_set(&app.lock_now, strings.clone_or_empty(context.allocator, "socle"), i64(1795046400))
-		collections.map_alloc_set(&app.lock_committed, strings.clone_or_empty(context.allocator, "nixpkgs"), i64(1794355200))
-		collections.map_alloc_set(&app.lock_committed, strings.clone_or_empty(context.allocator, "socle"), i64(1795046400))
+		_ = collections.set(&app.lock_now, clone_str("nixpkgs"), i64(1794355200))
+		_ = collections.set(&app.lock_now, clone_str("socle"), i64(1795046400))
+		_ = collections.set(&app.lock_committed, clone_str("nixpkgs"), i64(1794355200))
+		_ = collections.set(&app.lock_committed, clone_str("socle"), i64(1795046400))
 	}
 	changes_update(app)
 }
 
 @(private = "file")
 demo_generations :: proc() -> collections.Array(Generation) {
-	out := collections.array_alloc_make(context.allocator, Generation, 6)
+	out := collections.array_make(Generation, 6)
 	day :: i64(86400)
 	now :: i64(1795081920)   // (19 November 2026, 09:12: the demo's own clock)
 	Item :: struct { n: int, ago: i64, title: string }
@@ -519,10 +517,10 @@ demo_generations :: proc() -> collections.Array(Generation) {
 		{209, 22 * day, "Template Family desktop 1.3"},
 	}
 	for it in items {
-		collections.array_alloc_append(&out, Generation{
-			number = it.n, date = time.time_from_unix_nanoseconds((now - it.ago) * time.NANOSECONDS_PER_SECOND), title = strings.clone_or_empty(context.allocator, it.title),
-			revision = strings.clone_or_empty(context.allocator, it.title == "" ? "" : "demo"), running = it.n == 214, default_ = it.n == 214,
-			path = fmt.printf_alloc(context.allocator, "/nix/store/demo-%d", fmt.value(it.n)),
+		_ = collections.append(&out, Generation{
+			number = it.n, date = time.instant_from_unix_seconds(now - it.ago), title = clone_str(it.title),
+			revision = clone_str(it.title == "" ? "" : "demo"), running = it.n == 214, default_ = it.n == 214,
+			path = fmt.to_string("/nix/store/demo-{}", it.n),
 		})
 	}
 	return out

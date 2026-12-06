@@ -13,36 +13,25 @@ process :: #import "trame:process"
 
 // Allocates a heap copy of `val` using `allocator`.
 alloc_clone :: proc(val: $T, allocator: Allocator = context.allocator) -> ^T {
-	p := memory.allocator_new(allocator, T)
-	if p != nil { p^ = val }
+	p, _ := memory.new_clone(val, allocator)
 	return p
+}
+
+// Clones a string into `allocator` ("" on allocation failure).
+clone_str :: proc(s: string, allocator: Allocator = context.allocator) -> string {
+	out, _ := strings.clone(s, allocator)
+	return out
 }
 
 // Frees a heap-allocated string when non-empty.
 free_str :: proc(s: string, allocator: Allocator = context.allocator) {
-	if len(s) > 0 { memory.allocator_free_string(allocator, s) }
+	if len(s) > 0 { memory.free(s, allocator) }
 }
 
 // Reads every byte of `path` (regular files and virtual /proc or /sys files alike) into `allocator`.
 read_bytes :: proc(path: string, allocator: Allocator = context.allocator) -> ([]u8, bool) {
-	file, opened := os.file_open_handle(path, {.Read})
-	if !opened { return nil, false }
-	defer _ = os.file_close_handle(&file)
-	out := collections.array_alloc_make(allocator, u8)
-	chunk: [4096]u8
-	for {
-		n, read_ok := os.file_read_handle(&file, chunk[:])
-		if !read_ok {
-			collections.array_alloc_destroy(&out)
-			return nil, false
-		}
-		if n == 0 { break }
-		if !collections.array_alloc_append_slice(&out, chunk[:n]) {
-			collections.array_alloc_destroy(&out)
-			return nil, false
-		}
-	}
-	return collections.array_alloc_slice(&out), true
+	data, err := os.read_entire_file(path, allocator)
+	return data, err == .None
 }
 
 read_text :: proc(path: string, allocator: Allocator = context.allocator) -> string {
@@ -52,24 +41,24 @@ read_text :: proc(path: string, allocator: Allocator = context.allocator) -> str
 
 // A path of `parts`, joined with `/` in temporary memory.
 join :: proc(parts: ..string) -> string {
-	b := strings.allocator_builder_make(context.temp_allocator)
+	b := strings.builder_make(0, context.temp_allocator)
 	for p in parts {
 		if p == "" { continue }
-		if strings.allocator_builder_len(b) > 0 {
-			bs := strings.allocator_builder_to_bytes(&b)
+		if strings.builder_len(&b) > 0 {
+			bs := strings.to_string(&b)
 			if strings.has_prefix(p, "/") {
 				p_trim := strings.trim_left(p, "/")
-				if bs[len(bs) - 1] != '/' { strings.allocator_builder_append_byte(&b, '/') }
-				strings.allocator_builder_append_string(&b, p_trim)
+				if bs[len(bs) - 1] != '/' { _ = strings.builder_write_byte(&b, '/') }
+				_, _ = strings.builder_write_string(&b, p_trim)
 			} else {
-				if bs[len(bs) - 1] != '/' { strings.allocator_builder_append_byte(&b, '/') }
-				strings.allocator_builder_append_string(&b, p)
+				if bs[len(bs) - 1] != '/' { _ = strings.builder_write_byte(&b, '/') }
+				_, _ = strings.builder_write_string(&b, p)
 			}
 		} else {
-			strings.allocator_builder_append_string(&b, p)
+			_, _ = strings.builder_write_string(&b, p)
 		}
 	}
-	return strings.allocator_builder_to_string(&b)
+	return strings.to_string(&b)
 }
 
 // What a program said and how it ended.
@@ -80,16 +69,16 @@ Ran :: process.Ran
 // so on its standard error, and goes on).
 child_env :: proc() -> []string {
 	env, _ := os.environ_list(context.temp_allocator)
-	out := collections.array_alloc_make(context.temp_allocator, string, len(env) + 1)
+	out := collections.array_make(string, len(env) + 1, context.temp_allocator)
 	given := ""
 	for e in env {
 		if e == "" { continue }
 		if strings.has_prefix(e, "NIX_CONFIG=") { given = e[len("NIX_CONFIG="):]; continue }
-		collections.array_alloc_append(&out, e)
+		_ = collections.append(&out, e)
 	}
-	nix_cfg, _ := strings.concatenate(context.temp_allocator, []string{"NIX_CONFIG=", given, given != "" ? "\n" : "", "lazy-trees = false"})
-	collections.array_alloc_append(&out, nix_cfg)
-	return collections.array_alloc_slice(&out)
+	nix_cfg, _ := strings.concatenate([]string{"NIX_CONFIG=", given, given != "" ? "\n" : "", "lazy-trees = false"}, context.temp_allocator)
+	_ = collections.append(&out, nix_cfg)
+	return collections.to_slice(&out)
 }
 
 // Runs `command` in `dir` ("": this process's) and waits; its output in `allocator`.
@@ -104,19 +93,19 @@ run_input :: proc(command: []string, input: string) -> Ran {
 }
 
 @(private = "file")
-read_file_to_end :: proc(f: ^os.File, allocator: Allocator) -> string {
-	out := collections.array_alloc_make(allocator, u8)
+read_file_to_end :: proc(f: os.File, allocator: Allocator) -> string {
+	out := collections.array_make(u8, 0, allocator)
 	buf: [4096]u8
 	for {
 		n, err := os.read(f, buf[:])
-		if n > 0 { collections.array_alloc_append_slice(&out, buf[:n]) }
+		if n > 0 { _ = collections.append_slice(&out, buf[:n]) }
 		if err != .None || n == 0 { break }
 	}
-	return string(collections.array_alloc_slice(&out))
+	return string(collections.to_slice(&out))
 }
 
 @(private = "file")
-wait_child :: proc(p: os.Process) -> (state: os.Process_State, err: os.Error) {
+wait_child :: proc(p: ^os.Process) -> (state: os.Process_State, err: os.Error) {
 	state, err = os.process_wait(p, temporal.Duration(-1))
 	#if target.OS == .Linux {
 		if err == .None && state.exit_code > 128 && state.exit_code < 192 { state.exit_code -= 128 }
@@ -136,7 +125,8 @@ run_terminal :: proc(command: []string) -> (r: Ran) {
 	r.started = true
 	r.stdout = read_file_to_end(out_r, context.temp_allocator)
 	_ = os.close(out_r)
-	state, werr := wait_child(p)
+	state, werr := wait_child(&p)
+	_ = os.process_close(&p)
 	if werr == .None && state.exited { r.code = state.exit_code }
 	r.ok = werr == .None && state.exited && state.exit_code == 0
 	return
@@ -157,8 +147,8 @@ run_lines :: proc(command: []string, dir: string, line: proc(user: rawptr, text:
 	r.started = true
 
 	// (the standard output is small: a path; it is read after the log, so a full pipe of it never holds the child)
-	line_buf := collections.array_alloc_make(context.allocator, u8, 4096)
-	defer collections.array_alloc_destroy(&line_buf)
+	line_buf := collections.array_make(u8, 4096, context.allocator)
+	defer collections.destroy(&line_buf)
 	chunk: [8192]u8
 	for {
 		n, rerr := os.read(err_r, chunk[:])
@@ -166,27 +156,28 @@ run_lines :: proc(command: []string, dir: string, line: proc(user: rawptr, text:
 			start := 0
 			for i in 0 ..< n {
 				if chunk[i] == '\n' {
-					collections.array_alloc_append_slice(&line_buf, chunk[start:i])
-					sl := collections.array_alloc_slice(&line_buf)
+					_ = collections.append_slice(&line_buf, chunk[start:i])
+					sl := collections.to_slice(&line_buf)
 					if len(sl) > 0 && sl[len(sl) - 1] == '\r' { sl = sl[:len(sl) - 1] }
 					line(user, string(sl))
-					collections.array_alloc_clear(&line_buf)
+					collections.clear(&line_buf)
 					start = i + 1
 				}
 			}
-			if start < n { collections.array_alloc_append_slice(&line_buf, chunk[start:n]) }
+			if start < n { _ = collections.append_slice(&line_buf, chunk[start:n]) }
 		}
 		if rerr != .None || n == 0 { break }
 	}
 	if line_buf.count > 0 {
-		sl := collections.array_alloc_slice(&line_buf)
+		sl := collections.to_slice(&line_buf)
 		if len(sl) > 0 && sl[len(sl) - 1] == '\r' { sl = sl[:len(sl) - 1] }
 		line(user, string(sl))
 	}
 	r.stdout = read_file_to_end(out_r, allocator)
 	_ = os.close(err_r)
 	_ = os.close(out_r)
-	state, werr := wait_child(p)
+	state, werr := wait_child(&p)
+	_ = os.process_close(&p)
 	if werr == .None && state.exited { r.code = state.exit_code }
 	r.ok = werr == .None && state.exited && state.exit_code == 0
 	return

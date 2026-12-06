@@ -26,8 +26,7 @@ site_meta :: proc() -> tk_site.Meta {
 
 site_command :: proc() -> toolbox.Command {
 	toolkit := tk_site.command({meta = site_meta(), images = tk_site.images_default()})
-	kept := memory.allocator_new(context.allocator, toolbox.Command)
-	kept^ = toolkit
+	kept, _ := memory.new_clone(toolkit)
 	return {name = "site", usage = toolkit.usage, run_with = site_run, user = kept}
 }
 

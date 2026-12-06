@@ -27,10 +27,10 @@ CARD_TOP    :: [3]f32{0.09, 0.14, 0.26}
 CARD_BOTTOM :: [3]f32{0.015, 0.02, 0.04}
 
 card_open :: proc() -> ^Card {
-	c := memory.allocator_new(context.allocator, Card)
+	c, _ := memory.new(Card)
 	c.start = -1
 	if !host.host_open(&c.host, &c.shared, {title = "film card", size = WINDOW_LOGICAL, headless = true, headless_gpu = true}, card_build, c) {
-		memory.allocator_free_ptr(context.allocator, c)
+		memory.free(c)
 		return nil
 	}
 	platform.set_offscreen_dpi(c.host.win, DPI_FULL)
@@ -39,7 +39,7 @@ card_open :: proc() -> ^Card {
 
 card_close :: proc(c: ^Card) {
 	host.host_close(&c.host)
-	memory.allocator_free_ptr(context.allocator, c)
+	memory.free(c)
 }
 
 card_app :: proc(c: ^Card) -> film.App {
@@ -95,7 +95,7 @@ rise_line :: proc(words, id: string, t, delay, size: f32, color: draw.Color, _: 
 	// (a box as tall as the line, the words in it lower while they rise: the lines below never move)
 	h := math.round(size * 1.35)
 	ui.next({width = ui.children_sum(), height = ui.px(h), axis = .Y})
-	if ui.column(id = fmt.printf_alloc(context.temp_allocator, "###%s_slot", fmt.value(id))) {
+	if ui.column(id = fmt.temp("###{}_slot", id)) {
 		ui.spacer(ui.px(math.round(size * 0.55 * (1 - e))))
 		ui.next({width = ui.text_size(), height = ui.text_size(), font_size = size, fg = color, transparency = 1 - film.smooth(k * 1.6), text_pad = 0})
 		ui.build_box({.Draw_Text, .No_Text_Trunc}, ui_id(words, id))
@@ -103,7 +103,7 @@ rise_line :: proc(words, id: string, t, delay, size: f32, color: draw.Color, _: 
 }
 
 @(private = "file")
-ui_id :: proc(text, id: string) -> string { return fmt.printf_alloc(context.temp_allocator, "%s###%s", fmt.value(text), fmt.value(id)) }
+ui_id :: proc(text, id: string) -> string { return fmt.temp("{}###{}", text, id) }
 
 @(private = "file")
 Ground :: struct { t: f32 }

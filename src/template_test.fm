@@ -22,26 +22,26 @@ export_of_committed :: proc() -> Template_Export {
 	committed := layer_parse(COMMITTED)
 	defer layer_destroy(&committed)
 	values, parent := export_of(committed, nil)
-	return {name = "my-desktop", title = "My desktop", description = "The family's desktop, with Krita and no printer.", target = .System, parent = strings.clone_or_empty(context.temp_allocator, parent), values = values}
+	return {name = "my-desktop", title = "My desktop", description = "The family's desktop, with Krita and no printer.", target = .System, parent = clone_str(parent, context.temp_allocator), values = values}
 }
 
 // The export writes tests/template to the byte: the folder that the Nix check `exported` starts a system from.
 // SOCLE_WRITE_FIXTURE=1 writes it again (then read its diff).
 @(test)
 export_writes_the_template_that_a_configuration_starts_from :: proc(t: ^testing.T) {
-	tmp := os.get_env(context.temp_allocator, "TMPDIR")
-	dir := fmt.printf_alloc(context.temp_allocator, "%s/socle-export-test-%d", fmt.value(tmp != "" ? tmp : "/tmp"), fmt.value(os.get_pid()))
-	defer _ = os.remove_tree(dir)
+	tmp := os.get_env("TMPDIR", context.temp_allocator)
+	dir := fmt.temp("{}/socle-export-test-{}", tmp != "" ? tmp : "/tmp", os.pid())
+	defer _ = os.remove_all(dir)
 	why := template_export(dir, export_of_committed())
-	testing.expect(t, why == "", fmt.printf_alloc(context.temp_allocator, "template_export: %s", fmt.value(why)))
+	testing.expect(t, why == "", fmt.temp("template_export: {}", why))
 	for f in ([4]string{"flake.nix", "template.json", "layer.json", "README.md"}) {
 		got := read_text(join(dir, f), context.temp_allocator)
-		if os.get_env(context.temp_allocator, "SOCLE_WRITE_FIXTURE") == "1" {
+		if os.get_env("SOCLE_WRITE_FIXTURE", context.temp_allocator) == "1" {
 			_ = os.make_directory_all(FIXTURE)
 			_ = os.write_entire_file(join(FIXTURE, f), transmute([]u8)got)
 			continue
 		}
-		testing.expect(t, got == read_text(join(FIXTURE, f), context.temp_allocator), fmt.printf_alloc(context.temp_allocator, "%s differs from %s", fmt.value(f), fmt.value(FIXTURE)))
+		testing.expect(t, got == read_text(join(FIXTURE, f), context.temp_allocator), fmt.temp("{} differs from {}", f, FIXTURE))
 	}
 	layer := read_text(join(dir, "layer.json"), context.temp_allocator)
 	testing.expect(t, !strings.contains(layer, "people") && !strings.contains(layer, "secret"), "a template carries no accounts")
@@ -53,7 +53,7 @@ export_writes_the_template_that_a_configuration_starts_from :: proc(t: ^testing.
 export_flattens_a_parent_that_is_not_socles :: proc(t: ^testing.T) {
 	committed := layer_parse(`{"socle": 1, "template": "template-mine#base", "values": {"socle": {"packages": {"krita": true}}}}`)
 	defer layer_destroy(&committed)
-	chain, _ := json.parse_value(context.temp_allocator, transmute([]u8)string(`{"socle": {"packages": {"gimp": true, "krita": false}}}`))
+	chain, _ := json.parse(string(`{"socle": {"packages": {"gimp": true, "krita": false}}}`), allocator = context.temp_allocator)
 	values, parent := export_of(committed, chain)
 	testing.expect_value(t, parent, "")
 	testing.expect(t, bool_of(at(values, {"socle", "packages", "gimp"})), "the parent's values are in the layer")
@@ -66,7 +66,7 @@ export_leaves_no_empty_object :: proc(t: ^testing.T) {
 	defer layer_destroy(&committed)
 	values, _ := export_of(committed, nil)
 	o, _ := values.(json.Object)
-	testing.expect_value(t, o.count, 0)
+	testing.expect_value(t, json.object_len(&o), 0)
 	tree := json_obj_make(context.temp_allocator)
 	json_obj_set(&tree, "socle", json.Integer(1))
 	json_obj_set(&tree, "values", values)

@@ -12,7 +12,7 @@ Nix_Log :: struct {
 	kinds:      collections.Map(u64, int),   // an activity's id -> its type
 	bytes:      collections.Map(u64, i64),   // a download's bytes done
 	progress:   Progress,
-	errors:     strings.Allocator_Builder,
+	errors:     strings.Builder,
 	// The lines a person reads (what starts, what a build prints, the messages), owned, since the reader last took
 	// them (nix_log_take); kept only with `keep_lines`: a reader that never takes them would hold the whole build.
 	keep_lines: bool,
@@ -20,28 +20,28 @@ Nix_Log :: struct {
 }
 
 nix_log_init :: proc(l: ^Nix_Log) {
-	l.kinds = collections.map_alloc_make(context.allocator, u64, int, 16)
-	l.bytes = collections.map_alloc_make(context.allocator, u64, i64, 16)
-	l.errors = strings.allocator_builder_make(context.allocator)
-	l.lines = collections.array_alloc_make(context.allocator, string)
+	l.kinds = collections.map_make(u64, int, 16)
+	l.bytes = collections.map_make(u64, i64, 16)
+	l.errors = strings.builder_make()
+	l.lines = collections.array_make(string)
 }
 
 nix_log_destroy :: proc(l: ^Nix_Log) {
-	collections.map_alloc_destroy(&l.kinds)
-	collections.map_alloc_destroy(&l.bytes)
+	collections.destroy(&l.kinds)
+	collections.destroy(&l.bytes)
 	free_str(l.progress.doing)
-	strings.allocator_builder_destroy(&l.errors)
-	for s in collections.array_alloc_slice(&l.lines) { free_str(s) }
-	collections.array_alloc_destroy(&l.lines)
+	strings.destroy(&l.errors)
+	for s in collections.to_slice(&l.lines) { free_str(s) }
+	collections.destroy(&l.lines)
 }
 
 // The lines said since the last take, the caller's now (nil: none).
 nix_log_take :: proc(l: ^Nix_Log) -> []string {
 	if l.lines.count == 0 { return nil }
-	sl := collections.array_alloc_slice(&l.lines)
-	out := memory.allocator_make_slice(context.allocator, string, len(sl))
+	sl := collections.to_slice(&l.lines)
+	out, _ := memory.make_slice(string, len(sl))
 	for s, i in sl { out[i] = s }
-	collections.array_alloc_clear(&l.lines)
+	collections.clear(&l.lines)
 	return out
 }
 
@@ -50,19 +50,19 @@ nix_log_keep :: proc(l: ^Nix_Log, text: string) {
 	if !l.keep_lines { return }
 	t := strings.trim_right_space(strip_colours(text))
 	if t == "" { return }
-	collections.array_alloc_append(&l.lines, strings.clone_or_empty(context.allocator, t))
+	_ = collections.append(&l.lines, clone_str(t))
 }
 
 // The errors that nix said, colours removed.
-nix_log_errors :: proc(l: ^Nix_Log) -> string { return strings.trim_space(strings.allocator_builder_to_string(&l.errors)) }
+nix_log_errors :: proc(l: ^Nix_Log) -> string { return strings.trim_space(strings.to_string(&l.errors)) }
 
 // One line of a log: false when it is not nix's.
 nix_log_line :: proc(l: ^Nix_Log, text: string) -> bool {
 	if !strings.has_prefix(text, "@nix ") { return false }
 	// (a build says millions of lines: parse into a local arena so nothing leaks across lines)
-	v, err := json.parse_value(context.allocator, transmute([]u8)text[5:])
+	v, err := json.parse(text[5:])
 	if err.kind != .None { return true }
-	defer json.destroy_value(context.allocator, v)
+	defer json.destroy(&v)
 	o, is_obj := v.(json.Object)
 	if !is_obj { return true }
 	id := u64(num(json.object_get(&o, "id") or_else nil))
@@ -70,15 +70,15 @@ nix_log_line :: proc(l: ^Nix_Log, text: string) -> bool {
 	switch action {
 	case "start":
 		kind := int(num(json.object_get(&o, "type") or_else nil))
-		collections.map_alloc_set(&l.kinds, id, kind)
+		_ = collections.set(&l.kinds, id, kind)
 		words := str(json.object_get(&o, "text") or_else nil)
 		nix_log_keep(l, words)
 		if (kind == ACT_BUILD || kind == ACT_COPY_PATH) && words != "" {
 			free_str(l.progress.doing)
-			l.progress.doing = strings.clone_or_empty(context.allocator, words)
+			l.progress.doing = clone_str(words)
 		}
 	case "stop":
-		_ = collections.map_alloc_delete_key(&l.kinds, id)
+		_ = collections.remove(&l.kinds, id)
 	case "result":
 		fields_arr := arr(json.object_get(&o, "fields") or_else nil)
 		fields := json.array_slice(&fields_arr)
@@ -86,11 +86,12 @@ nix_log_line :: proc(l: ^Nix_Log, text: string) -> bool {
 		case RES_PROGRESS:
 			if len(fields) < 2 { break }
 			done, expected := int(num(fields[0])), int(num(fields[1]))
-			switch collections.map_alloc_get_or_zero(&l.kinds, id) {
+			kind, _ := collections.get(&l.kinds, id)
+			switch kind {
 			case ACT_BUILDS:     l.progress.builds_done, l.progress.builds_expected = done, expected
 			case ACT_COPY_PATHS: l.progress.paths_done, l.progress.paths_expected = done, expected
 			case ACT_COPY_PATH, ACT_FILE_TRANSFER:
-				collections.map_alloc_set(&l.bytes, id, i64(done))
+				_ = collections.set(&l.bytes, id, i64(done))
 				total: i64
 				for e in l.bytes.entries {
 					if e.state == .Occupied { total += e.value }
@@ -106,8 +107,8 @@ nix_log_line :: proc(l: ^Nix_Log, text: string) -> bool {
 		msg := str(json.object_get(&o, "msg") or_else nil)
 		nix_log_keep(l, msg)
 		if int(num(json.object_get(&o, "level") or_else nil)) == 0 {
-			strings.allocator_builder_append_string(&l.errors, strip_colours(msg))
-			strings.allocator_builder_append_byte(&l.errors, '\n')
+			_, _ = strings.builder_write_string(&l.errors, strip_colours(msg))
+			_ = strings.builder_write_byte(&l.errors, '\n')
 		}
 	}
 	return true
@@ -126,7 +127,7 @@ nix_log_line :: proc(l: ^Nix_Log, text: string) -> bool {
 
 // The escapes of a terminal's colours, which nix puts in its messages.
 strip_colours :: proc(s: string) -> string {
-	b := strings.allocator_builder_make(context.temp_allocator)
+	b := strings.builder_make(0, context.temp_allocator)
 	for i := 0; i < len(s); i += 1 {
 		if s[i] == 0x1b && i + 1 < len(s) && s[i + 1] == '[' {
 			j := i + 2
@@ -134,7 +135,7 @@ strip_colours :: proc(s: string) -> string {
 			i = j
 			continue
 		}
-		strings.allocator_builder_append_byte(&b, s[i])
+		_ = strings.builder_write_byte(&b, s[i])
 	}
-	return strings.allocator_builder_to_string(&b)
+	return strings.to_string(&b)
 }

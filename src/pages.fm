@@ -31,12 +31,12 @@ page_head :: proc(title, line: string, em: f32) {
 	ui.next({width = ui.fill(), height = ui.children_sum(), axis = .X, cross = .Center})
 	if ui.row(id = "###head") {
 		ui.next({width = ui.text_size(), height = ui.text_size(), font_size = math.round(em * 1.55), text_pad = 0})
-		ui.label(fmt.printf_alloc(context.temp_allocator, "%s###head_title", fmt.value(title)))
+		ui.label(fmt.temp("{}###head_title", title))
 		if line != "" {
 			ui.spacer(ui.px(em * 0.9))
 			if ui.tags("weak") {
 				ui.next({width = ui.fill(), height = ui.text_size(), text_pad = 0})
-				ui.label(fmt.printf_alloc(context.temp_allocator, "%s###head_line", fmt.value(line)))
+				ui.label(fmt.temp("{}###head_line", line))
 			}
 		}
 	}
@@ -46,9 +46,9 @@ page_head :: proc(title, line: string, em: f32) {
 section :: proc(title: string, em: f32) {
 	ui.spacer(ui.px(em * 1.5))
 	if ui.tags("weak") {
-		upper := strings.to_upper_alloc(context.temp_allocator, title)
+		upper, _ := strings.to_upper(title, context.temp_allocator)
 		ui.next({width = ui.fill(), height = ui.text_size(), font_size = math.round(em * 0.82), text_pad = 0})
-		ui.label(fmt.printf_alloc(context.temp_allocator, "%s###section_%s", fmt.value(upper), fmt.value(title)))
+		ui.label(fmt.temp("{}###section_{}", upper, title))
 	}
 	ui.spacer(ui.px(em * 0.6))
 }
@@ -57,7 +57,7 @@ section :: proc(title: string, em: f32) {
 weak :: proc(text, id: string) {
 	if ui.tags("weak") {
 		ui.next({width = ui.fill(), height = ui.text_size(), text_pad = 0, flags = {.Text_Wrap}})
-		ui.label(fmt.printf_alloc(context.temp_allocator, "%s###%s", fmt.value(text), fmt.value(id)))
+		ui.label(fmt.temp("{}###{}", text, id))
 	}
 }
 
@@ -67,22 +67,22 @@ changed_dot :: proc(id: string, on: bool, em: f32) {
 	ui.spacer(ui.px(em * 0.5))
 	// (a height of its own: a share of a row as tall as what is in it would be a height that measures itself)
 	ui.next({width = ui.px(em * 0.5), height = ui.px(math.round(em * 1.3)), axis = .Y, cross = .Center})
-	if ui.column(.Center, id = fmt.printf_alloc(context.temp_allocator, "###%s_slot", fmt.value(id))) { ui.dot(fmt.printf_alloc(context.temp_allocator, "###%s", fmt.value(id)), em * 0.45, .Primary) }
+	if ui.column(.Center, id = fmt.temp("###{}_slot", id)) { ui.dot(fmt.temp("###{}", id), em * 0.45, .Primary) }
 }
 
 // A setting's words in its card row: its title (and the changed mark), what it does; the caller's control follows at
 // the right. (card_row's scope is the caller's: a helper that opened it would close it at its own return)
 setting_words :: proc(id, title, about: string, changed_mark: bool, em: f32) {
 	ui.next({width = ui.fill(), height = ui.children_sum(), axis = .Y})
-	if ui.column(id = fmt.printf_alloc(context.temp_allocator, "###%s_words", fmt.value(id))) {
+	if ui.column(id = fmt.temp("###{}_words", id)) {
 		ui.next({width = ui.fill(), height = ui.children_sum(), axis = .X, cross = .Center})
-		if ui.row(id = fmt.printf_alloc(context.temp_allocator, "###%s_title_row", fmt.value(id))) {
+		if ui.row(id = fmt.temp("###{}_title_row", id)) {
 			// (a long title gives way and is cut: the row's control stays in the card)
 			ui.next({width = ui.text_size(0, 0), height = ui.text_size(), text_pad = 0})
-			ui.label(fmt.printf_alloc(context.temp_allocator, "%s###%s_title", fmt.value(title), fmt.value(id)))
-			changed_dot(fmt.printf_alloc(context.temp_allocator, "%s_dot", fmt.value(id)), changed_mark, em)
+			ui.label(fmt.temp("{}###{}_title", title, id))
+			changed_dot(fmt.temp("{}_dot", id), changed_mark, em)
 		}
-		if about != "" { weak(about, fmt.printf_alloc(context.temp_allocator, "%s_about", fmt.value(id))) }
+		if about != "" { weak(about, fmt.temp("{}_about", id)) }
 	}
 	ui.spacer(ui.px(em))
 }
@@ -102,9 +102,9 @@ letter_tile :: proc(id, name: string, em: f32) {
 	hue := f32(h % 360) / 360
 	c := draw.hsv(hue, 0.45, 0.62)
 	letter := "?"
-	if len(name) > 0 { letter = strings.to_upper_alloc(context.temp_allocator, name[:1]) }
+	if len(name) > 0 { letter, _ = strings.to_upper(name[:1], context.temp_allocator) }
 	ui.next({width = ui.px(em * 2.2), height = ui.px(em * 2.2), radius = em * 0.5, bg = c, fg = {1, 1, 1, 1}, text_align = .Center, font_size = math.round(em * 1.05), text_pad = 0})
-	ui.build_box({.Draw_Background, .Draw_Text, .No_Text_Trunc}, fmt.printf_alloc(context.temp_allocator, "%s###%s", fmt.value(letter), fmt.value(id)))
+	ui.build_box({.Draw_Background, .Draw_Text, .No_Text_Trunc}, fmt.temp("{}###{}", letter, id))
 }
 
 ////////////////////////////////
@@ -113,7 +113,7 @@ letter_tile :: proc(id, name: string, em: f32) {
 loading_page :: proc(app: ^App, em: f32) {
 	page_head("Reading the configuration", "", em)
 	ui.spacer(ui.px(em * 1.2))
-	ui.button("###loading", fmt.printf_alloc(context.temp_allocator, "Evaluating %s", fmt.value(app.folder)), o = {face = ui.Button_Face.Ghost, busy = true})
+	ui.button("###loading", fmt.temp("Evaluating {}", app.folder), o = {face = ui.Button_Face.Ghost, busy = true})
 }
 
 failed_page :: proc(app: ^App, em: f32) {
@@ -132,18 +132,18 @@ failure_note :: proc(app: ^App, em: f32) {
 
 // No configuration of socle's in the folder: take the machine over from a template (helper init), or start a home.
 setup_page :: proc(app: ^App, em: f32) {
-	tpls := collections.array_alloc_slice(&app.setup_templates)
+	tpls := collections.to_slice(&app.setup_templates)
 	if len(tpls) == 0 { return }
-	titles := collections.array_alloc_make(context.temp_allocator, string, len(tpls))
-	for t in tpls { collections.array_alloc_append(&titles, t.title) }
+	titles := collections.array_make(string, len(tpls), context.temp_allocator)
+	for t in tpls { _ = collections.append(&titles, t.title) }
 	app.setup_ref = clamp(app.setup_ref, 0, titles.count - 1)
 	chosen := tpls[app.setup_ref]
 	if app.target == .Home {
 		page_head("socle does not manage your home yet", "", em)
 		ui.spacer(ui.px(em))
-		weak(fmt.printf_alloc(context.temp_allocator, "Choose what to start from. socle then writes %s: your apps and settings, for this account on this computer. Nothing changes until you apply.", fmt.value(app.folder)), "setup_intro")
+		weak(fmt.temp("Choose what to start from. socle then writes {}: your apps and settings, for this account on this computer. Nothing changes until you apply.", app.folder), "setup_intro")
 		section("Start from", em)
-		ui.segmented("###setup_template", collections.array_alloc_slice(&titles), &app.setup_ref)
+		ui.segmented("###setup_template", collections.to_slice(&titles), &app.setup_ref)
 		ui.spacer(ui.px(em * 0.5))
 		weak(chosen.description, "setup_about")
 		ui.spacer(ui.px(em))
@@ -154,9 +154,9 @@ setup_page :: proc(app: ^App, em: f32) {
 	}
 	page_head("socle does not manage this machine yet", "", em)
 	ui.spacer(ui.px(em))
-	weak(fmt.printf_alloc(context.temp_allocator, "Choose a system to start from. socle then writes %s: its settings, this machine's hardware and its people, in a folder of its own. Nothing changes until you apply.", fmt.value(app.folder)), "setup_intro")
+	weak(fmt.temp("Choose a system to start from. socle then writes {}: its settings, this machine's hardware and its people, in a folder of its own. Nothing changes until you apply.", app.folder), "setup_intro")
 	section("Start from", em)
-	ui.segmented("###setup_template", collections.array_alloc_slice(&titles), &app.setup_ref)
+	ui.segmented("###setup_template", collections.to_slice(&titles), &app.setup_ref)
 	ui.spacer(ui.px(em * 0.5))
 	weak(chosen.description, "setup_about")
 	section("This machine", em)
@@ -178,7 +178,7 @@ overview_page :: proc(app: ^App, em: f32) {
 	ui.next({width = ui.fill(), height = ui.children_sum(), axis = .X, cross = .Center})
 	if ui.row(id = "###overview_head") {
 		ui.next({width = ui.text_size(), height = ui.text_size(), font_size = math.round(em * 1.55), text_pad = 0})
-		ui.label(fmt.printf_alloc(context.temp_allocator, "%s###host", fmt.value(app.host)))
+		ui.label(fmt.temp("{}###host", app.host))
 		if app.info != nil && app.info.template_title != "" {
 			ui.spacer(ui.px(em * 0.9))
 			ui.pill("template", app.info.template_title, lucide.LAYOUT_GRID, ui.color("accent"))
@@ -187,9 +187,9 @@ overview_page :: proc(app: ^App, em: f32) {
 		if ui.tags("weak") {
 			ui.next({width = ui.fill(), height = ui.text_size(), text_pad = 0})
 			running := running_generation(app)
-			line := app.info != nil ? fmt.printf_alloc(context.temp_allocator, "%s %s", fmt.value(app.target == .Home ? "Home Manager" : "NixOS"), fmt.value(app.info.release)) : ""
-			if running != nil { line = fmt.printf_alloc(context.temp_allocator, "Version %d, applied %s  ·  %s", fmt.value(running.number), fmt.value(when_words(running.date)), fmt.value(line)) }
-			ui.label(fmt.printf_alloc(context.temp_allocator, "%s###applied", fmt.value(line)))
+			line := app.info != nil ? fmt.temp("{} {}", app.target == .Home ? "Home Manager" : "NixOS", app.info.release) : ""
+			if running != nil { line = fmt.temp("Version {}, applied {}  ·  {}", running.number, when_words(running.date), line) }
+			ui.label(fmt.temp("{}###applied", line))
 		}
 	}
 	ui.spacer(ui.px(em * 1.2))
@@ -198,48 +198,48 @@ overview_page :: proc(app: ^App, em: f32) {
 		waiting := waiting_generation(app)
 		switch {
 		case app.changes.count > 0:
-			status_card("running", fmt.printf_alloc(context.temp_allocator, "%d %s wait", fmt.value(app.changes.count), fmt.value(app.changes.count == 1 ? "change" : "changes")), "Review them in the bar under the page.", lucide.CIRCLE_DOT, .Accent, "", em)
+			status_card("running", fmt.temp("{} {} wait", app.changes.count, app.changes.count == 1 ? "change" : "changes"), "Review them in the bar under the page.", lucide.CIRCLE_DOT, .Accent, "", em)
 		case waiting != nil:
-			status_card("running", fmt.printf_alloc(context.temp_allocator, "Version %d waits for the next start", fmt.value(waiting.number)), "Restart the machine to run it.", lucide.POWER, .Yellow, "", em)
+			status_card("running", fmt.temp("Version {} waits for the next start", waiting.number), "Restart the machine to run it.", lucide.POWER, .Yellow, "", em)
 		case:
 			status_card("running", "Running your settings", "What the pages show is what runs.", lucide.CHECK_CIRCLE, .Green, "", em)
 		}
 		ui.spacer(ui.px(em * 0.75))
-		nixpkgs_ts := collections.map_alloc_get_or_zero(&app.lock_now, "nixpkgs")
-		if status_card("updates", "Sources", fmt.printf_alloc(context.temp_allocator, "Software catalogue of %s.", fmt.value(date_words(nixpkgs_ts))), lucide.REFRESH_CW, .Yellow, "Look for updates", em) {
+		nixpkgs_ts, _ := collections.get(&app.lock_now, "nixpkgs")
+		if status_card("updates", "Sources", fmt.temp("Software catalogue of {}.", date_words(nixpkgs_ts)), lucide.REFRESH_CW, .Yellow, "Look for updates", em) {
 			app.page = .Updates
 			updates_start(app)
 		}
 		ui.spacer(ui.px(em * 0.75))
-		status_card("space", fmt.printf_alloc(context.temp_allocator, "%d versions kept", fmt.value(app.generations.count)), "Each one can run again from the history.", lucide.HISTORY, .Blue, "", em)
+		status_card("space", fmt.temp("{} versions kept", app.generations.count), "Each one can run again from the history.", lucide.HISTORY, .Blue, "", em)
 	}
-	tiles := collections.array_alloc_make(context.temp_allocator, [3]string, 8)   // page, title, text
+	tiles := collections.array_make([3]string, 8, context.temp_allocator)   // page, title, text
 	if app.target == .Home {
 		section("Your home", em)
 		cnt := apps_count(app)
-		collections.array_alloc_append(&tiles, [3]string{"apps", "Apps", fmt.printf_alloc(context.temp_allocator, "%d %s", fmt.value(cnt), fmt.value(cnt == 1 ? "app" : "apps"))})
+		_ = collections.append(&tiles, [3]string{"apps", "Apps", fmt.temp("{} {}", cnt, cnt == 1 ? "app" : "apps")})
 	} else {
 		section("Your system", em)
-		collections.array_alloc_append(&tiles, [3]string{"desktop", "Desktop", fmt.printf_alloc(context.temp_allocator, "%s, %s", fmt.value(desktop_title(text_at(app, "socle.desktop.environment"))), fmt.value(bool_at(app, "socle.desktop.dark") ? "dark" : "light"))})
-		collections.array_alloc_append(&tiles, [3]string{"apps", "Apps", fmt.printf_alloc(context.temp_allocator, "%d for everyone", fmt.value(apps_count(app)))})
-		collections.array_alloc_append(&tiles, [3]string{"people", "People", people_words(app)})
+		_ = collections.append(&tiles, [3]string{"desktop", "Desktop", fmt.temp("{}, {}", desktop_title(text_at(app, "socle.desktop.environment")), bool_at(app, "socle.desktop.dark") ? "dark" : "light")})
+		_ = collections.append(&tiles, [3]string{"apps", "Apps", fmt.temp("{} for everyone", apps_count(app))})
+		_ = collections.append(&tiles, [3]string{"people", "People", people_words(app)})
 	}
 	if app.info != nil {
 		own_pages := OWN_PAGES
-		for def in collections.array_alloc_slice(&app.info.pages) {
+		for def in collections.to_slice(&app.info.pages) {
 			own := false
 			for o in own_pages { own ||= o == def.id }
 			if own || tiles.count >= 8 { continue }
 			on := 0
 			for path in def.options { if bool_of(value_at(app, path)) { on += 1 } }
-			collections.array_alloc_append(&tiles, [3]string{def.id, def.title, fmt.printf_alloc(context.temp_allocator, "%d of %d on", fmt.value(on), fmt.value(len(def.options)))})
+			_ = collections.append(&tiles, [3]string{def.id, def.title, fmt.temp("{} of {} on", on, len(def.options))})
 		}
 	}
-	tile_sl := collections.array_alloc_slice(&tiles)
+	tile_sl := collections.to_slice(&tiles)
 	for line in 0 ..< (len(tile_sl) + 3) / 4 {
 		if line > 0 { ui.spacer(ui.px(em * 0.75)) }
 		ui.next({width = ui.fill(), height = ui.children_sum(), axis = .X})
-		if ui.row(id = fmt.printf_alloc(context.temp_allocator, "###tiles%d", fmt.value(line))) {
+		if ui.row(id = fmt.temp("###tiles{}", line)) {
 			for k in 0 ..< 4 {
 				i := line * 4 + k
 				if k > 0 { ui.spacer(ui.px(em * 0.75)) }
@@ -247,26 +247,26 @@ overview_page :: proc(app: ^App, em: f32) {
 				if i >= len(tile_sl) { ui.spacer(ui.fill()); continue }
 				t := tile_sl[i]
 				icon := icon_named(t[0])
-				if ui.card(t[1], icon, fmt.printf_alloc(context.temp_allocator, "###tile_%s", fmt.value(t[0]))) {
-					weak(t[2], fmt.printf_alloc(context.temp_allocator, "tile_text_%s", fmt.value(t[0])))
+				if ui.card(t[1], icon, fmt.temp("###tile_{}", t[0])) {
+					weak(t[2], fmt.temp("tile_text_{}", t[0]))
 				}
 			}
 		}
 	}
 	section("Recent versions", em)
 	if ui.list_card("###recent") {
-		gens := collections.array_alloc_slice(&app.generations)
+		gens := collections.to_slice(&app.generations)
 		for g, i in gens[:min(3, len(gens))] {
-			if ui.card_row(fmt.printf_alloc(context.temp_allocator, "###recent%d", fmt.value(i))) {
+			if ui.card_row(fmt.temp("###recent{}", i)) {
 				if ui.tags("weak") {
 					ui.next({width = ui.px(em * 9), height = ui.text_size(), text_pad = 0})
-					ui.label(fmt.printf_alloc(context.temp_allocator, "%s###recent_date%d", fmt.value(when_words(g.date)), fmt.value(i)))
+					ui.label(fmt.temp("{}###recent_date{}", when_words(g.date), i))
 				}
 				ui.next({width = ui.fill(), height = ui.text_size(), text_pad = 0})
-				ui.label(fmt.printf_alloc(context.temp_allocator, "%s###recent_title%d", fmt.value(generation_title(g)), fmt.value(i)))
+				ui.label(fmt.temp("{}###recent_title{}", generation_title(g), i))
 				if ui.tags("weak") {
 					ui.next({width = ui.text_size(), height = ui.text_size(), text_pad = 0})
-					ui.label(fmt.printf_alloc(context.temp_allocator, "Version %d###recent_version%d", fmt.value(g.number), fmt.value(i)))
+					ui.label(fmt.temp("Version {}###recent_version{}", g.number, i))
 				}
 			}
 		}
@@ -275,20 +275,20 @@ overview_page :: proc(app: ^App, em: f32) {
 
 status_card :: proc(id, title, line, icon: string, hue: ui.Hue, act: string, em: f32) -> (clicked: bool) {
 	ui.next({width = ui.fill(), height = ui.children_sum()})
-	if ui.card("", id = fmt.printf_alloc(context.temp_allocator, "###status_%s", fmt.value(id))) {
+	if ui.card("", id = fmt.temp("###status_{}", id)) {
 		ui.next({width = ui.fill(), height = ui.children_sum(), axis = .X})
-		if ui.row(id = fmt.printf_alloc(context.temp_allocator, "###status_%s_row", fmt.value(id))) {
+		if ui.row(id = fmt.temp("###status_{}_row", id)) {
 			ui.next({width = ui.px(em * 2), height = ui.px(em * 1.5), font = ui.lucide_icons(), font_size = em * 1.2, fg = ui.hue(hue), text_pad = 0})
-			ui.build_box({.Draw_Text, .No_Text_Trunc}, fmt.printf_alloc(context.temp_allocator, "%s###status_%s_icon", fmt.value(icon), fmt.value(id)))
+			ui.build_box({.Draw_Text, .No_Text_Trunc}, fmt.temp("{}###status_{}_icon", icon, id))
 			ui.next({width = ui.fill(), height = ui.children_sum(), axis = .Y})
-			if ui.column(id = fmt.printf_alloc(context.temp_allocator, "###status_%s_words", fmt.value(id))) {
+			if ui.column(id = fmt.temp("###status_{}_words", id)) {
 				ui.next({width = ui.fill(), height = ui.text_size(), text_pad = 0})
-				ui.label(fmt.printf_alloc(context.temp_allocator, "%s###status_%s_title", fmt.value(title), fmt.value(id)))
+				ui.label(fmt.temp("{}###status_{}_title", title, id))
 				ui.spacer(ui.px(em * 0.2))
-				weak(line, fmt.printf_alloc(context.temp_allocator, "status_%s_line", fmt.value(id)))
+				weak(line, fmt.temp("status_{}_line", id))
 				if act != "" {
 					ui.spacer(ui.px(em * 0.6))
-					clicked = ui.button(fmt.printf_alloc(context.temp_allocator, "status_%s_act", fmt.value(id)), act, o = {size = .Small}).clicked
+					clicked = ui.button(fmt.temp("status_{}_act", id), act, o = {size = .Small}).clicked
 				}
 			}
 		}
@@ -297,13 +297,13 @@ status_card :: proc(id, title, line, icon: string, hue: ui.Hue, act: string, em:
 }
 
 running_generation :: proc(app: ^App) -> ^Generation {
-	for &g in collections.array_alloc_slice(&app.generations) { if g.running { return &g } }
+	for &g in collections.to_slice(&app.generations) { if g.running { return &g } }
 	return nil
 }
 
 // A version that is the default but does not run: it starts at the next start.
 waiting_generation :: proc(app: ^App) -> ^Generation {
-	for &g in collections.array_alloc_slice(&app.generations) { if g.default_ && !g.running { return &g } }
+	for &g in collections.to_slice(&app.generations) { if g.default_ && !g.running { return &g } }
 	return nil
 }
 
@@ -313,48 +313,48 @@ generation_title :: proc(g: Generation) -> string {
 	return "Made by socle"
 }
 
-when_words :: proc(t: time.Time) -> string {
-	s := time.time_unix_seconds(t)
+when_words :: proc(t: time.Instant) -> string {
+	s, _ := time.instant_to_unix_seconds(t)
 	if s == 0 { return "" }
 	return date_words(s)
 }
 
 apps_count :: proc(app: ^App) -> (n: int) {
 	if app.info == nil { return }
-	seen := collections.map_alloc_make(context.temp_allocator, string, bool, 32)
+	seen := collections.map_make(string, bool, 32, context.temp_allocator)
 	if packages, ok := at(app.info.effective, {"packages"}).(json.Object); ok {
-		for e in packages.entries { if e.state == .Occupied { collections.map_alloc_set(&seen, e.key, true) } }
+		for e in json.object_entries(&packages) { if e.state == .Occupied { _ = collections.set(&seen, e.key, true) } }
 	}
 	if mine, ok := layer_get(app.draft, {"socle", "packages"}).(json.Object); ok {
-		for e in mine.entries { if e.state == .Occupied { collections.map_alloc_set(&seen, e.key, true) } }
+		for e in json.object_entries(&mine) { if e.state == .Occupied { _ = collections.set(&seen, e.key, true) } }
 	}
 	for e in seen.entries { if e.state == .Occupied && app_on(app, e.key) { n += 1 } }
 	return
 }
 
 people_logins :: proc(app: ^App) -> []string {
-	out := collections.array_alloc_make(context.temp_allocator, string, 8)
-	seen := collections.map_alloc_make(context.temp_allocator, string, bool, 8)
+	out := collections.array_make(string, 8, context.temp_allocator)
+	seen := collections.map_make(string, bool, 8, context.temp_allocator)
 	if app.info != nil {
 		if people, ok := at(app.info.effective, {"people"}).(json.Object); ok {
-			for e in people.entries { if e.state == .Occupied { collections.map_alloc_set(&seen, e.key, true) } }
+			for e in json.object_entries(&people) { if e.state == .Occupied { _ = collections.set(&seen, e.key, true) } }
 		}
 	}
 	if mine, ok := layer_get(app.draft, {"socle", "people"}).(json.Object); ok {
-		for e in mine.entries { if e.state == .Occupied { collections.map_alloc_set(&seen, e.key, true) } }
+		for e in json.object_entries(&mine) { if e.state == .Occupied { _ = collections.set(&seen, e.key, true) } }
 	}
-	for e in seen.entries { if e.state == .Occupied { collections.array_alloc_append(&out, e.key) } }
-	sl := collections.array_alloc_slice(&out)
+	for e in seen.entries { if e.state == .Occupied { _ = collections.append(&out, e.key) } }
+	sl := collections.to_slice(&out)
 	slice.sort(sl)
 	return sl
 }
 
 people_words :: proc(app: ^App) -> string {
 	logins := people_logins(app)
-	names := collections.array_alloc_make(context.temp_allocator, string, len(logins))
-	for l in logins { collections.array_alloc_append(&names, person_title(app, l)) }
+	names := collections.array_make(string, len(logins), context.temp_allocator)
+	for l in logins { _ = collections.append(&names, person_title(app, l)) }
 	if names.count == 0 { return "Nobody yet" }
-	out, _ := strings.join(context.temp_allocator, collections.array_alloc_slice(&names), ", ")
+	out, _ := strings.join(collections.to_slice(&names), ", ", context.temp_allocator)
 	return out
 }
 
@@ -369,11 +369,11 @@ apps_page :: proc(app: ^App, em: f32) {
 		ui.label("Apps###apps_title")
 		// (a home's apps are its person's own: no one else to choose)
 		if app.target == .System {
-			audiences := collections.array_alloc_make(context.temp_allocator, string, 1 + len(logins))
-			collections.array_alloc_append(&audiences, "For everyone")
-			for l in logins { collections.array_alloc_append(&audiences, person_title(app, l)) }
+			audiences := collections.array_make(string, 1 + len(logins), context.temp_allocator)
+			_ = collections.append(&audiences, "For everyone")
+			for l in logins { _ = collections.append(&audiences, person_title(app, l)) }
 			if app.audience >= audiences.count { app.audience = 0 }
-			ui.segmented("###audience", collections.array_alloc_slice(&audiences), &app.audience)
+			ui.segmented("###audience", collections.to_slice(&audiences), &app.audience)
 		} else {
 			app.audience = 0
 		}
@@ -389,8 +389,8 @@ apps_page :: proc(app: ^App, em: f32) {
 	}
 	ui.spacer(ui.px(em * 0.9))
 	if app.info == nil { return }
-	query := strings.to_lower_alloc(context.temp_allocator, ui.line_edit_string(&app.search))
-	populars := collections.array_alloc_slice(&app.info.popular)
+	query, _ := strings.to_lower(ui.line_edit_string(&app.search), context.temp_allocator)
+	populars := collections.to_slice(&app.info.popular)
 	if ui.list_card("###apps_list") {
 		// (thirty apps: the whole catalogue is searched on its worker, apps.md)
 		for p, i in populars {
@@ -417,7 +417,7 @@ apps_page :: proc(app: ^App, em: f32) {
 		note_well("catalogue", lucide.ALERT_TRIANGLE, .Red, "The catalogue cannot be read", app.catalogue.why, em)
 	case .Ready:
 		// (while the newest query is searched, the last answer stays: an empty list at each key made the page blink)
-		hits := collections.array_alloc_slice(&app.catalogue.hits)
+		hits := collections.to_slice(&app.catalogue.hits)
 		if len(hits) == 0 {
 			if index_answered(&app.catalogue, query) { weak("No package says that.", "catalogue_none") }
 			return
@@ -436,19 +436,19 @@ apps_page :: proc(app: ^App, em: f32) {
 // A package of the whole catalogue: its attribute, its version, its description, Add or Remove.
 @(private = "file")
 package_row :: proc(app: ^App, e: Entry, i: int, who: string, em: f32) {
-	path := who == "" ? fmt.printf_alloc(context.temp_allocator, "socle.packages.%s", fmt.value(e.key)) : fmt.printf_alloc(context.temp_allocator, "socle.people.%s.packages.%s", fmt.value(who), fmt.value(e.key))
+	path := who == "" ? fmt.temp("socle.packages.{}", e.key) : fmt.temp("socle.people.{}.packages.{}", who, e.key)
 	on := who == "" ? app_on(app, e.key) : bool_at(app, path)
-	if ui.card_row(fmt.printf_alloc(context.temp_allocator, "###package%d", fmt.value(i))) {
-		letter_tile(fmt.printf_alloc(context.temp_allocator, "package_tile%d", fmt.value(i)), e.key, em)
+	if ui.card_row(fmt.temp("###package{}", i)) {
+		letter_tile(fmt.temp("package_tile{}", i), e.key, em)
 		ui.spacer(ui.px(em * 0.9))
-		setting_words(fmt.printf_alloc(context.temp_allocator, "package_%d", fmt.value(i)), e.key, e.description, changed(app, path), em)
+		setting_words(fmt.temp("package_{}", i), e.key, e.description, changed(app, path), em)
 		if ui.tags("weak") {
 			ui.next({width = ui.px(em * 6.5), height = ui.text_size(), text_pad = 0, text_align = .Right})
-			ui.label(fmt.printf_alloc(context.temp_allocator, "%s###package_version%d", fmt.value(e.version), fmt.value(i)))
+			ui.label(fmt.temp("{}###package_version{}", e.version, i))
 		}
 		ui.spacer(ui.px(em * 0.9))
 		ui.next({width = ui.px(em * 7.5)})
-		if ui.button(fmt.printf_alloc(context.temp_allocator, "package_act%d", fmt.value(i)), on ? "Added" : "Add", on ? lucide.CHECK : lucide.PLUS, {size = .Small}).clicked {
+		if ui.button(fmt.temp("package_act{}", i), on ? "Added" : "Add", on ? lucide.CHECK : lucide.PLUS, {size = .Small}).clicked {
 			if on { reset_value(app, path) } else { set_bool(app, path, true) }
 		}
 	}
@@ -456,31 +456,31 @@ package_row :: proc(app: ^App, e: Entry, i: int, who: string, em: f32) {
 
 @(private = "file")
 app_row :: proc(app: ^App, p: Popular, i: int, who: string, em: f32) {
-	path := who == "" ? fmt.printf_alloc(context.temp_allocator, "socle.packages.%s", fmt.value(p.attr)) : fmt.printf_alloc(context.temp_allocator, "socle.people.%s.packages.%s", fmt.value(who), fmt.value(p.attr))
+	path := who == "" ? fmt.temp("socle.packages.{}", p.attr) : fmt.temp("socle.people.{}.packages.{}", who, p.attr)
 	on := who == "" ? app_on(app, p.attr) : bool_at(app, path)
 	from_template := who == "" && app_from_template(app, p.attr)
-	if ui.card_row(fmt.printf_alloc(context.temp_allocator, "###app%d", fmt.value(i))) {
-		letter_tile(fmt.printf_alloc(context.temp_allocator, "app_tile%d", fmt.value(i)), p.name, em)
+	if ui.card_row(fmt.temp("###app{}", i)) {
+		letter_tile(fmt.temp("app_tile{}", i), p.name, em)
 		ui.spacer(ui.px(em * 0.9))
 		ui.next({width = ui.fill(), height = ui.children_sum(), axis = .Y})
-		if ui.column(id = fmt.printf_alloc(context.temp_allocator, "###app_words%d", fmt.value(i))) {
+		if ui.column(id = fmt.temp("###app_words{}", i)) {
 			ui.next({width = ui.fill(), height = ui.children_sum(), axis = .X, cross = .Center})
-			if ui.row(id = fmt.printf_alloc(context.temp_allocator, "###app_title_row%d", fmt.value(i))) {
+			if ui.row(id = fmt.temp("###app_title_row{}", i)) {
 				ui.next({width = ui.text_size(), height = ui.text_size(), text_pad = 0})
-				ui.label(fmt.printf_alloc(context.temp_allocator, "%s###app_name%d", fmt.value(p.name), fmt.value(i)))
-				changed_dot(fmt.printf_alloc(context.temp_allocator, "app_dot%d", fmt.value(i)), changed(app, path), em)
+				ui.label(fmt.temp("{}###app_name{}", p.name, i))
+				changed_dot(fmt.temp("app_dot{}", i), changed(app, path), em)
 				if p.unfree {
 					ui.spacer(ui.px(em * 0.6))
-					ui.pill(fmt.printf_alloc(context.temp_allocator, "app_unfree%d", fmt.value(i)), "Not free", "", ui.hue(.Yellow))
+					ui.pill(fmt.temp("app_unfree{}", i), "Not free", "", ui.hue(.Yellow))
 				}
 			}
 			about := p.about
 			if from_template && !on { about = "From the template, removed by you" }
-			weak(about, fmt.printf_alloc(context.temp_allocator, "app_about%d", fmt.value(i)))
+			weak(about, fmt.temp("app_about{}", i))
 		}
 		if ui.tags("weak") {
 			ui.next({width = ui.px(em * 6.5), height = ui.text_size(), text_pad = 0, text_align = .Right})
-			ui.label(fmt.printf_alloc(context.temp_allocator, "%s###app_version%d", fmt.value(p.version), fmt.value(i)))
+			ui.label(fmt.temp("{}###app_version{}", p.version, i))
 		}
 		ui.spacer(ui.px(em * 0.9))
 		ui.next({width = ui.px(em * 7.5)})
@@ -492,7 +492,7 @@ app_row :: proc(app: ^App, p: Popular, i: int, who: string, em: f32) {
 		}
 		btn_face: Maybe(ui.Button_Face) = nil
 		if label == "Put back" { btn_face = ui.Button_Face.Ghost }
-		if ui.button(fmt.printf_alloc(context.temp_allocator, "app_act%d", fmt.value(i)), label, icon, {size = .Small, face = btn_face}).clicked {
+		if ui.button(fmt.temp("app_act{}", i), label, icon, {size = .Small, face = btn_face}).clicked {
 			if who == "" { set_app(app, p, !on) } else if on { reset_value(app, path) } else { set_bool(app, path, true) }
 		}
 	}
@@ -547,12 +547,12 @@ desktop_page :: proc(app: ^App, em: f32) {
 			if on && len(logins) > 0 {
 				user := text_at(app, "socle.desktop.autoLogin.user")
 				who := 0
-				names := collections.array_alloc_make(context.temp_allocator, string, len(logins))
+				names := collections.array_make(string, len(logins), context.temp_allocator)
 				for l, i in logins {
-					collections.array_alloc_append(&names, person_title(app, l))
+					_ = collections.append(&names, person_title(app, l))
 					if l == user { who = i }
 				}
-				if ui.segmented("###login_as", collections.array_alloc_slice(&names), &who) { set_text(app, "socle.desktop.autoLogin.user", logins[who]) }
+				if ui.segmented("###login_as", collections.to_slice(&names), &who) { set_text(app, "socle.desktop.autoLogin.user", logins[who]) }
 				ui.spacer(ui.px(em * 0.8))
 			}
 			v := on
@@ -590,22 +590,22 @@ people_page :: proc(app: ^App, em: f32) {
 	logins := people_logins(app)
 	if ui.list_card("###people") {
 		for l, i in logins {
-			if ui.card_row(fmt.printf_alloc(context.temp_allocator, "###person%d", fmt.value(i))) {
-				letter_tile(fmt.printf_alloc(context.temp_allocator, "person_tile%d", fmt.value(i)), person_title(app, l), em)
+			if ui.card_row(fmt.temp("###person{}", i)) {
+				letter_tile(fmt.temp("person_tile{}", i), person_title(app, l), em)
 				ui.spacer(ui.px(em * 0.9))
-				admin_path := fmt.printf_alloc(context.temp_allocator, "socle.people.%s.admin", fmt.value(l))
-				setting_words(fmt.printf_alloc(context.temp_allocator, "person_%d", fmt.value(i)), person_title(app, l), fmt.printf_alloc(context.temp_allocator, "Login: %s", fmt.value(l)), changed(app, fmt.printf_alloc(context.temp_allocator, "socle.people.%s", fmt.value(l))) || changed(app, admin_path), em)
+				admin_path := fmt.temp("socle.people.{}.admin", l)
+				setting_words(fmt.temp("person_{}", i), person_title(app, l), fmt.temp("Login: {}", l), changed(app, fmt.temp("socle.people.{}", l)) || changed(app, admin_path), em)
 				if ui.tags("weak") {
 					ui.next({width = ui.text_size(0, 0), height = ui.text_size(), text_pad = 0})
-					ui.label(fmt.printf_alloc(context.temp_allocator, "Administrator###person_admin_words%d", fmt.value(i)))
+					ui.label(fmt.temp("Administrator###person_admin_words{}", i))
 				}
 				ui.spacer(ui.px(em * 0.6))
 				v := bool_at(app, admin_path)
-				if ui.toggle(fmt.printf_alloc(context.temp_allocator, "###person_admin%d", fmt.value(i)), "", &v) { set_bool(app, admin_path, v) }
-				if draft_sets(app, fmt.printf_alloc(context.temp_allocator, "socle.people.%s.description", fmt.value(l))) {
+				if ui.toggle(fmt.temp("###person_admin{}", i), "", &v) { set_bool(app, admin_path, v) }
+				if draft_sets(app, fmt.temp("socle.people.{}.description", l)) {
 					ui.spacer(ui.px(em * 0.6))
-					if ui.button(fmt.printf_alloc(context.temp_allocator, "person_remove%d", fmt.value(i)), icon = lucide.TRASH_2, o = {tip = "Remove this account"}).clicked {
-						reset_value(app, fmt.printf_alloc(context.temp_allocator, "socle.people.%s", fmt.value(l)))
+					if ui.button(fmt.temp("person_remove{}", i), icon = lucide.TRASH_2, o = {tip = "Remove this account"}).clicked {
+						reset_value(app, fmt.temp("socle.people.{}", l))
 					}
 				}
 			}
@@ -617,11 +617,11 @@ people_page :: proc(app: ^App, em: f32) {
 		ui.next({width = ui.px(em * 16), height = ui.px(ui.control_height())})
 		ui.line_edit("###new_login", &app.new_person, {placeholder = "A login: lowercase letters"})
 		ui.spacer(ui.px(em * 0.6))
-		login := strings.to_lower_alloc(context.temp_allocator, strings.trim_space(ui.line_edit_string(&app.new_person)))
+		login, _ := strings.to_lower(strings.trim_space(ui.line_edit_string(&app.new_person)), context.temp_allocator)
 		valid := len(login) > 0 && len(login) <= 32
 		for c in transmute([]u8)login { valid &&= (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_' }
 		if ui.button("person_add", "Add", lucide.PLUS, {disabled = !valid}).clicked {
-			set_text(app, fmt.printf_alloc(context.temp_allocator, "socle.people.%s.description", fmt.value(login)), login)
+			set_text(app, fmt.temp("socle.people.{}.description", login), login)
 			ui.line_edit_set(&app.new_person, "")
 		}
 	}
@@ -635,7 +635,7 @@ feature_page :: proc(app: ^App, em: f32) {
 	if app.info == nil { return }
 	def: Page_Def
 	found := false
-	for p in collections.array_alloc_slice(&app.info.pages) { if p.id == app.feature { def, found = p, true } }
+	for p in collections.to_slice(&app.info.pages) { if p.id == app.feature { def, found = p, true } }
 	if !found { app.page = .Overview; return }
 	page_head(def.title, "", em)
 	ui.spacer(ui.px(em * 1.2))
@@ -646,34 +646,34 @@ feature_page :: proc(app: ^App, em: f32) {
 
 // One option as a row: its words from its description, its control from its type, its reset when the person set it.
 option_row :: proc(app: ^App, path: string, i: int, em: f32) {
-	f, known := collections.map_alloc_get(&app.info.facts, path)
+	f, known := collections.get(&app.info.facts, path)
 	if !known { return }
-	if ui.card_row(fmt.printf_alloc(context.temp_allocator, "###option%d", fmt.value(i))) {
-		setting_words(fmt.printf_alloc(context.temp_allocator, "option_%d", fmt.value(i)), description_title(f.description), path, changed(app, path), em)
+	if ui.card_row(fmt.temp("###option{}", i)) {
+		setting_words(fmt.temp("option_{}", i), description_title(f.description), path, changed(app, path), em)
 		if draft_sets(app, path) {
-			if ui.button(fmt.printf_alloc(context.temp_allocator, "option_reset%d", fmt.value(i)), "Reset", lucide.ROTATE_CCW, {face = ui.Button_Face.Link}).clicked { reset_value(app, path) }
+			if ui.button(fmt.temp("option_reset{}", i), "Reset", lucide.ROTATE_CCW, {face = ui.Button_Face.Link}).clicked { reset_value(app, path) }
 			ui.spacer(ui.px(em * 0.6))
 		}
 		v := value_at(app, path)
 		switch f.type {
 		case "bool":
 			b := bool_of(v)
-			if ui.toggle(fmt.printf_alloc(context.temp_allocator, "###option_toggle%d", fmt.value(i)), "", &b) { set_bool(app, path, b) }
+			if ui.toggle(fmt.temp("###option_toggle{}", i), "", &b) { set_bool(app, path, b) }
 		case "enum":
 			if len(f.enums) > 0 && len(f.enums) <= 5 {
 				k := 0
 				for e, j in f.enums { if e == str(v) { k = j } }
-				if ui.segmented(fmt.printf_alloc(context.temp_allocator, "###option_enum%d", fmt.value(i)), f.enums, &k) { set_text(app, path, f.enums[k]) }
+				if ui.segmented(fmt.temp("###option_enum{}", i), f.enums, &k) { set_text(app, path, f.enums[k]) }
 			} else {
-				weak(value_words(v), fmt.printf_alloc(context.temp_allocator, "option_value%d", fmt.value(i)))
+				weak(value_words(v), fmt.temp("option_value{}", i))
 			}
 		case "int", "ints.between", "ints.positive", "ints.unsigned":
 			n := int(num(v))
-			if ui.number(fmt.printf_alloc(context.temp_allocator, "###option_number%d", fmt.value(i)), &n, lo = 0, hi = 1000) { set_value(app, path, json.Integer(n)) }
+			if ui.number(fmt.temp("###option_number{}", i), &n, lo = 0, hi = 1000) { set_value(app, path, json.Integer(n)) }
 		case:
 			if ui.tags("weak") {
 				ui.next({width = ui.text_size(), height = ui.text_size(), text_pad = 0})
-				ui.label(fmt.printf_alloc(context.temp_allocator, "%s###option_value%d", fmt.value(value_words(v)), fmt.value(i)))
+				ui.label(fmt.temp("{}###option_value{}", value_words(v), i))
 			}
 		}
 	}
@@ -692,19 +692,19 @@ updates_page :: proc(app: ^App, em: f32) {
 	ui.spacer(ui.px(em * 0.6))
 	weak("A newer source is a change like any other: it waits in the bar, and the review shows it before it applies.", "updates_intro")
 	section("Sources", em)
-	names := collections.array_alloc_make(context.temp_allocator, string, app.lock_now.count)
-	for entry in app.lock_now.entries { if entry.state == .Occupied { collections.array_alloc_append(&names, entry.key) } }
-	name_sl := collections.array_alloc_slice(&names)
+	names := collections.array_make(string, app.lock_now.count, context.temp_allocator)
+	for entry in app.lock_now.entries { if entry.state == .Occupied { _ = collections.append(&names, entry.key) } }
+	name_sl := collections.to_slice(&names)
 	slice.sort(name_sl)
 	if ui.list_card("###sources") {
 		for n, i in name_sl {
-			if ui.card_row(fmt.printf_alloc(context.temp_allocator, "###source%d", fmt.value(i))) {
-				was := collections.map_alloc_get_or_zero(&app.lock_committed, n)
-				now := collections.map_alloc_get_or_zero(&app.lock_now, n)
-				setting_words(fmt.printf_alloc(context.temp_allocator, "source_%d", fmt.value(i)), input_title(n), n, was != now, em)
+			if ui.card_row(fmt.temp("###source{}", i)) {
+				was, _ := collections.get(&app.lock_committed, n)
+				now, _ := collections.get(&app.lock_now, n)
+				setting_words(fmt.temp("source_{}", i), input_title(n), n, was != now, em)
 				if ui.tags("weak") {
 					ui.next({width = ui.text_size(0, 0), height = ui.text_size(), text_pad = 0})
-					ui.label(was != now ? fmt.printf_alloc(context.temp_allocator, "%s, in place of %s###source_date%d", fmt.value(date_words(now)), fmt.value(date_words(was)), fmt.value(i)) : fmt.printf_alloc(context.temp_allocator, "%s###source_date%d", fmt.value(date_words(now)), fmt.value(i)))
+					ui.label(was != now ? fmt.temp("{}, in place of {}###source_date{}", date_words(now), date_words(was), i) : fmt.temp("{}###source_date{}", date_words(now), i))
 				}
 			}
 		}
@@ -717,7 +717,7 @@ updates_page :: proc(app: ^App, em: f32) {
 history_page :: proc(app: ^App, em: f32) {
 	page_head("History", "Each version stays until you free its space.", em)
 	ui.spacer(ui.px(em * 1.2))
-	gens := collections.array_alloc_slice(&app.generations)
+	gens := collections.to_slice(&app.generations)
 	if len(gens) == 0 {
 		weak(app.target == .Home ? "This home has no version yet: apply it once." : "This machine has no version of its system yet.", "history_none")
 		return
@@ -725,34 +725,34 @@ history_page :: proc(app: ^App, em: f32) {
 	// (only when there is something to remove: the newest keep_versions always stay)
 	if keep := keep_versions(app); len(gens) > keep {
 		// (the changes bar says "Freeing space": the button only turns busy)
-		if ui.button("free_space", fmt.printf_alloc(context.temp_allocator, "Free space: keep the newest %d", fmt.value(keep)), lucide.TRASH_2, {busy = app.apply.stage == .Freeing, disabled = apply_busy(app)}).clicked {
+		if ui.button("free_space", fmt.temp("Free space: keep the newest {}", keep), lucide.TRASH_2, {busy = app.apply.stage == .Freeing, disabled = apply_busy(app)}).clicked {
 			apply_free_space(app)
 		}
 		ui.spacer(ui.px(em * 0.8))
 	}
 	if ui.list_card("###versions") {
 		for g, i in gens {
-			if ui.card_row(fmt.printf_alloc(context.temp_allocator, "###version%d", fmt.value(i))) {
+			if ui.card_row(fmt.temp("###version{}", i)) {
 				// (wide enough for the longest date, "30 September 2026", with a gap before the title)
 				ui.next({width = ui.px(em * 11), height = ui.children_sum(), axis = .Y})
-				if ui.column(id = fmt.printf_alloc(context.temp_allocator, "###version_number%d", fmt.value(i))) {
+				if ui.column(id = fmt.temp("###version_number{}", i)) {
 					ui.next({width = ui.fill(), height = ui.text_size(), text_pad = 0})
-					ui.label(fmt.printf_alloc(context.temp_allocator, "Version %d###version_title%d", fmt.value(g.number), fmt.value(i)))
-					weak(when_words(g.date), fmt.printf_alloc(context.temp_allocator, "version_date%d", fmt.value(i)))
+					ui.label(fmt.temp("Version {}###version_title{}", g.number, i))
+					weak(when_words(g.date), fmt.temp("version_date{}", i))
 				}
 				ui.next({width = ui.fill(), height = ui.children_sum(), axis = .Y})
-				if ui.column(id = fmt.printf_alloc(context.temp_allocator, "###version_words%d", fmt.value(i))) {
+				if ui.column(id = fmt.temp("###version_words{}", i)) {
 					ui.next({width = ui.fill(), height = ui.text_size(), text_pad = 0})
-					ui.label(fmt.printf_alloc(context.temp_allocator, "%s###version_what%d", fmt.value(generation_title(g)), fmt.value(i)))
-					if g.revision == "" { weak("Made by nixos-rebuild or another tool: no settings to compare.", fmt.printf_alloc(context.temp_allocator, "version_detail%d", fmt.value(i))) }
+					ui.label(fmt.temp("{}###version_what{}", generation_title(g), i))
+					if g.revision == "" { weak("Made by nixos-rebuild or another tool: no settings to compare.", fmt.temp("version_detail{}", i)) }
 				}
 				switch {
 				case g.running:
-					ui.pill(fmt.printf_alloc(context.temp_allocator, "running%d", fmt.value(i)), "Running", lucide.CHECK, ui.hue(.Green))
+					ui.pill(fmt.temp("running{}", i), "Running", lucide.CHECK, ui.hue(.Green))
 				case g.default_:
-					ui.pill(fmt.printf_alloc(context.temp_allocator, "waiting%d", fmt.value(i)), "At the next start", lucide.POWER, ui.hue(.Yellow))
+					ui.pill(fmt.temp("waiting{}", i), "At the next start", lucide.POWER, ui.hue(.Yellow))
 				case:
-					if ui.button(fmt.printf_alloc(context.temp_allocator, "version_back%d", fmt.value(i)), "Go back to it", lucide.ROTATE_CCW, {size = .Small, disabled = apply_busy(app)}).clicked {
+					if ui.button(fmt.temp("version_back{}", i), "Go back to it", lucide.ROTATE_CCW, {size = .Small, disabled = apply_busy(app)}).clicked {
 						apply_go_back(app, g)
 					}
 				}
@@ -769,11 +769,11 @@ templates_page :: proc(app: ^App, em: f32) {
 	ui.spacer(ui.px(em * 1.2))
 	if app.info == nil { return }
 	current := layer_template(app.draft)
-	gallery := collections.array_alloc_slice(&app.info.gallery)
+	gallery := collections.to_slice(&app.info.gallery)
 	for line in 0 ..< (len(gallery) + 2) / 3 {
 		if line > 0 { ui.spacer(ui.px(em * 0.9)) }
 		ui.next({width = ui.fill(), height = ui.children_sum(), axis = .X})
-		if ui.row(id = fmt.printf_alloc(context.temp_allocator, "###gallery%d", fmt.value(line))) {
+		if ui.row(id = fmt.temp("###gallery{}", line)) {
 			for k in 0 ..< 3 {
 				i := line * 3 + k
 				if k > 0 { ui.spacer(ui.px(em * 0.9)) }
@@ -788,32 +788,32 @@ templates_page :: proc(app: ^App, em: f32) {
 
 @(private = "file")
 template_card :: proc(app: ^App, t: Gallery_Entry, i: int, current: string, em: f32) {
-	if ui.card("", id = fmt.printf_alloc(context.temp_allocator, "###template%d", fmt.value(i))) {
+	if ui.card("", id = fmt.temp("###template{}", i)) {
 		// (the blues and violets of the mark, one per template)
 		h := fnv32a(transmute([]u8)t.ref)
 		hue := (200 + f32(h % 80)) / 360
 		ui.next({width = ui.fill(), height = ui.px(em * 5.5), radius = em * 0.45, bg = draw.hsv(hue, 0.45, 0.42), border = draw.hsv(hue, 0.45, 0.28)})
-		ui.build_box({.Draw_Background, .Draw_Border}, fmt.printf_alloc(context.temp_allocator, "###template_preview%d", fmt.value(i)))
+		ui.build_box({.Draw_Background, .Draw_Border}, fmt.temp("###template_preview{}", i))
 		ui.spacer(ui.px(em * 0.8))
 		ui.next({width = ui.fill(), height = ui.children_sum(), axis = .X, cross = .Center})
-		if ui.row(id = fmt.printf_alloc(context.temp_allocator, "###template_title_row%d", fmt.value(i))) {
+		if ui.row(id = fmt.temp("###template_title_row{}", i)) {
 			ui.next({width = ui.text_size(), height = ui.text_size(), text_pad = 0})
-			ui.label(fmt.printf_alloc(context.temp_allocator, "%s###template_title%d", fmt.value(t.title), fmt.value(i)))
+			ui.label(fmt.temp("{}###template_title{}", t.title, i))
 			if t.ref == current {
 				ui.spacer(ui.px(em * 0.6))
-				ui.pill(fmt.printf_alloc(context.temp_allocator, "in_use%d", fmt.value(i)), t.ref == layer_template(app.committed) ? "In use" : "Chosen", "", ui.hue(.Green))
+				ui.pill(fmt.temp("in_use{}", i), t.ref == layer_template(app.committed) ? "In use" : "Chosen", "", ui.hue(.Green))
 			}
 			if t.code {
 				ui.spacer(ui.px(em * 0.6))
-				ui.pill(fmt.printf_alloc(context.temp_allocator, "code%d", fmt.value(i)), "Runs its own Nix", lucide.ALERT_TRIANGLE, ui.hue(.Yellow))
+				ui.pill(fmt.temp("code{}", i), "Runs its own Nix", lucide.ALERT_TRIANGLE, ui.hue(.Yellow))
 			}
 		}
 		ui.spacer(ui.px(em * 0.35))
-		weak(t.description, fmt.printf_alloc(context.temp_allocator, "template_about%d", fmt.value(i)))
-		if t.parent != "" { weak(fmt.printf_alloc(context.temp_allocator, "Extends %s.", fmt.value(gallery_title(app, t.parent))), fmt.printf_alloc(context.temp_allocator, "template_parent%d", fmt.value(i))) }
+		weak(t.description, fmt.temp("template_about{}", i))
+		if t.parent != "" { weak(fmt.temp("Extends {}.", gallery_title(app, t.parent)), fmt.temp("template_parent{}", i)) }
 		ui.spacer(ui.px(em * 0.6))
 		if t.ref != current {
-			if ui.button(fmt.printf_alloc(context.temp_allocator, "template_use%d", fmt.value(i)), "Start from this one", o = {size = .Small}).clicked {
+			if ui.button(fmt.temp("template_use{}", i), "Start from this one", o = {size = .Small}).clicked {
 				layer_set_template(&app.draft, t.ref)
 				draft_changed(app)
 			}
@@ -828,11 +828,11 @@ settings_page :: proc(app: ^App, em: f32) {
 	page_head("All settings", "Every option the pages show, and who sets it.", em)
 	ui.spacer(ui.px(em * 1.2))
 	if app.info == nil { return }
-	paths := collections.array_alloc_make(context.temp_allocator, string, app.info.facts.count)
-	for entry in app.info.facts.entries { if entry.state == .Occupied { collections.array_alloc_append(&paths, entry.key) } }
-	path_sl := collections.array_alloc_slice(&paths)
+	paths := collections.array_make(string, app.info.facts.count, context.temp_allocator)
+	for entry in app.info.facts.entries { if entry.state == .Occupied { _ = collections.append(&paths, entry.key) } }
+	path_sl := collections.to_slice(&paths)
 	slice.sort(path_sl)
-	if app.option == "" && len(path_sl) > 0 { app.option = strings.clone_or_empty(context.allocator, path_sl[0]) }
+	if app.option == "" && len(path_sl) > 0 { app.option = clone_str(path_sl[0]) }
 	ui.next({width = ui.fill(), height = ui.children_sum(), axis = .X})
 	if ui.row(id = "###options") {
 		ui.next({width = ui.px(em * 22), height = ui.children_sum(), axis = .Y})
@@ -845,7 +845,7 @@ settings_page :: proc(app: ^App, em: f32) {
 				if ui.tags("bare") { ui.line_edit("###options_field", &app.options_search, {placeholder = "Search the options"}) }
 			}
 			ui.spacer(ui.px(em * 0.6))
-			query := strings.to_lower_alloc(context.temp_allocator, ui.line_edit_string(&app.options_search))
+			query, _ := strings.to_lower(ui.line_edit_string(&app.options_search), context.temp_allocator)
 			every := query != "" && app.source == .Folder
 			// (an empty query's answer empties the hits: a new query never shows the hits of one before it)
 			if query == "" { index_search(app, &app.options_index, "") }
@@ -859,10 +859,10 @@ settings_page :: proc(app: ^App, em: f32) {
 				}
 			}
 			if every && app.options_index.state == .Ready {
-				for e, i in collections.array_alloc_slice(&app.options_index.hits) { option_line(app, e.key, i, em) }
+				for e, i in collections.to_slice(&app.options_index.hits) { option_line(app, e.key, i, em) }
 			} else {
 				for path, i in path_sl {
-					fact := collections.map_alloc_get_or_zero(&app.info.facts, path)
+					fact, _ := collections.get(&app.info.facts, path)
 					if query != "" && !contains_fold(path, query) && !contains_fold(fact.description, query) { continue }
 					option_line(app, path, i, em)
 				}
@@ -877,9 +877,9 @@ settings_page :: proc(app: ^App, em: f32) {
 @(private = "file")
 option_line :: proc(app: ^App, path: string, i: int, em: f32) {
 	ui.next({width = ui.fill(), height = ui.px(ui.dense(em * 2.1))})
-	if ui.button(fmt.printf_alloc(context.temp_allocator, "option%d", fmt.value(i)), path, o = {face = ui.Button_Face.Row, selected = path == app.option, width = ui.fill(), left = true}).clicked {
+	if ui.button(fmt.temp("option{}", i), path, o = {face = ui.Button_Face.Row, selected = path == app.option, width = ui.fill(), left = true}).clicked {
 		free_str(app.option)
-		app.option = strings.clone_or_empty(context.allocator, path)
+		app.option = clone_str(path)
 	}
 }
 
@@ -887,14 +887,14 @@ option_line :: proc(app: ^App, path: string, i: int, em: f32) {
 @(private = "file")
 option_detail :: proc(app: ^App, em: f32) {
 	path := app.option
-	f, known := collections.map_alloc_get(&app.info.facts, path)
+	f, known := collections.get(&app.info.facts, path)
 	entry: Entry
 	if !known {
-		for e in collections.array_alloc_slice(&app.options_index.entries) { if e.key == path { entry = e; break } }
+		for e in collections.to_slice(&app.options_index.entries) { if e.key == path { entry = e; break } }
 	}
 	description := known ? f.description : entry.description
 	ui.next({width = ui.fill(), height = ui.text_size(), font_size = math.round(em * 1.15), text_pad = 0})
-	ui.label(fmt.printf_alloc(context.temp_allocator, "%s###option_path", fmt.value(path)))
+	ui.label(fmt.temp("{}###option_path", path))
 	ui.spacer(ui.px(em * 0.4))
 	weak(strings.trim_space(description), "option_about")
 	ui.spacer(ui.px(em * 0.6))
@@ -903,8 +903,8 @@ option_detail :: proc(app: ^App, em: f32) {
 	if known {
 		if ui.list_card("###option_edit") { option_row(app, path, 999, em) }
 	} else {
-		if ui.form_row("Type") { ui.label(fmt.printf_alloc(context.temp_allocator, "%s###option_type", fmt.value(entry.name))) }
-		if ui.form_row("Default") { ui.label(fmt.printf_alloc(context.temp_allocator, "%s###option_default", fmt.value(entry.version != "" ? entry.version : "none"))) }
+		if ui.form_row("Type") { ui.label(fmt.temp("{}###option_type", entry.name)) }
+		if ui.form_row("Default") { ui.label(fmt.temp("{}###option_default", entry.version != "" ? entry.version : "none")) }
 		if ui.form_row("Value") {
 			text, ready := option_value(app, path)
 			if mine != nil { text, ready = value_words(mine), true }
@@ -913,7 +913,7 @@ option_detail :: proc(app: ^App, em: f32) {
 					b := text == "true" || text == "on"
 					if ui.toggle("###option_bool", "", &b) { set_bool(app, path, b) }
 				} else {
-					ui.label(fmt.printf_alloc(context.temp_allocator, "%s###option_value", fmt.value(text)))
+					ui.label(fmt.temp("{}###option_value", text))
 				}
 			} else {
 				ui.button("###option_reading", "Evaluating", o = {face = ui.Button_Face.Ghost, busy = true, size = .Small})
@@ -936,13 +936,13 @@ option_detail :: proc(app: ^App, em: f32) {
 
 @(private = "file")
 layer_row :: proc(id, who: string, value: json.Value, wins: bool, em: f32) {
-	if ui.card_row(fmt.printf_alloc(context.temp_allocator, "###layer_%s", fmt.value(id))) {
+	if ui.card_row(fmt.temp("###layer_{}", id)) {
 		ui.next({width = ui.px(em * 11), height = ui.text_size(), text_pad = 0})
-		ui.label(fmt.printf_alloc(context.temp_allocator, "%s###layer_who_%s", fmt.value(who), fmt.value(id)))
+		ui.label(fmt.temp("{}###layer_who_{}", who, id))
 		if ui.tags("weak") {
 			ui.next({width = ui.fill(), height = ui.text_size(), text_pad = 0})
-			ui.label(fmt.printf_alloc(context.temp_allocator, "%s###layer_value_%s", fmt.value(value == nil ? "—" : value_words(value)), fmt.value(id)))
+			ui.label(fmt.temp("{}###layer_value_{}", value == nil ? "—" : value_words(value), id))
 		}
-		if wins { ui.pill(fmt.printf_alloc(context.temp_allocator, "layer_wins_%s", fmt.value(id)), "Wins", lucide.CHECK, ui.hue(.Green)) }
+		if wins { ui.pill(fmt.temp("layer_wins_{}", id), "Wins", lucide.CHECK, ui.hue(.Green)) }
 	}
 }

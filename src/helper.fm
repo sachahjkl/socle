@@ -16,7 +16,6 @@
 #import "std:collections"
 #import "std:encoding/json"
 fmt :: #import "std:format"
-#import "std:memory"
 #import "std:os"
 filepath :: #import "std:path"
 #import "std:strings"
@@ -48,20 +47,17 @@ helper_main :: proc(args: []string) -> int {
 	case "collect": return len(args) == 2 ? helper_collect(args[1]) : helper_fail("socle helper collect <count>")
 	case "install": return len(args) == 2 ? helper_install(args[1]) : helper_fail("socle helper install <folder>")
 	}
-	return helper_fail(fmt.printf_alloc(context.temp_allocator, "socle helper: no verb %s", fmt.value(args[0])))
+	return helper_fail(fmt.temp("socle helper: no verb {}", args[0]))
 }
 
 helper_fail :: proc(why: string) -> int {
-	_ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "%s\n", fmt.value(why)))
+	_ = os.write_standard_error(fmt.temp("{}\n", why))
 	return 1
 }
 
 @(private = "file")
 clean_path :: proc(p: string) -> string {
-	buf: [4096]u8
-	arena := memory.arena_make(buf[:])
-	cleaned, ok := filepath.normalize(&arena, p)
-	return ok ? strings.clone_or_empty(context.temp_allocator, cleaned) : p
+	return filepath.normalize(p, context.temp_allocator)
 }
 
 // A system that socle built: a valid path of the store, with switch-to-configuration and socle's revision. The check
@@ -69,11 +65,11 @@ clean_path :: proc(p: string) -> string {
 @(private = "file")
 system_ok :: proc(path: string) -> string {
 	clean := clean_path(path)
-	if !strings.has_prefix(clean, "/nix/store/") || strings.count(clean, "/") != 3 { return fmt.printf_alloc(context.temp_allocator, "%s is not a path of the store", fmt.value(path)) }
-	if !os.path_exists(join(clean, "bin", "switch-to-configuration")) { return fmt.printf_alloc(context.temp_allocator, "%s is not a system", fmt.value(path)) }
-	if !os.path_exists(join(clean, "socle-revision")) { return fmt.printf_alloc(context.temp_allocator, "%s was not made by socle", fmt.value(path)) }
+	if !strings.has_prefix(clean, "/nix/store/") || strings.count(clean, "/") != 3 { return fmt.temp("{} is not a path of the store", path) }
+	if !os.exists(join(clean, "bin", "switch-to-configuration")) { return fmt.temp("{} is not a system", path) }
+	if !os.exists(join(clean, "socle-revision")) { return fmt.temp("{} was not made by socle", path) }
 	r := run({SW + "nix-store", "--check-validity", clean}, allocator = context.temp_allocator)
-	if !r.ok { return fmt.printf_alloc(context.temp_allocator, "%s is not valid in the store", fmt.value(path)) }
+	if !r.ok { return fmt.temp("{} is not valid in the store", path) }
 	return ""
 }
 
@@ -82,7 +78,7 @@ system_ok :: proc(path: string) -> string {
 @(private = "file")
 activate :: proc(path, action: string) -> bool {
 	// (a name of its own each time: a switch back, run from the countdown's service, can find the last one still loaded)
-	unit := fmt.printf_alloc(context.temp_allocator, "socle-activate-%d", fmt.value(time.time_to_unix_nano(time.now())))
+	unit := fmt.temp("socle-activate-{}", time.instant_to_unix_nanoseconds(time.instant_now()))
 	r := run({SW + "systemd-run", "--unit", unit, "--collect", "--wait", "--quiet", "--service-type=oneshot",
 		"--property=KillMode=process", join(path, "bin", "switch-to-configuration"), action}, allocator = context.temp_allocator)
 	if !r.ok { _ = os.write_standard_error(r.stderr) }
@@ -95,21 +91,21 @@ State :: struct { tried, previous, timer: string }
 @(private = "file")
 state_write :: proc(s: State) {
 	_ = os.make_directory_all(STATE_DIR)
-	b := strings.allocator_builder_make(context.temp_allocator)
+	b := strings.builder_make(0, context.temp_allocator)
 	w := tk_json.writer_make(&b)
 	tk_json.begin_object(&w)
 	tk_json.key(&w, "tried"); tk_json.write_text(&w, s.tried)
 	tk_json.key(&w, "previous"); tk_json.write_text(&w, s.previous)
 	tk_json.key(&w, "timer"); tk_json.write_text(&w, s.timer)
 	tk_json.end_object(&w)
-	_ = os.write_entire_file(STATE_FILE, transmute([]u8)strings.allocator_builder_to_string(&b))
+	_ = os.write_entire_file(STATE_FILE, transmute([]u8)strings.to_string(&b))
 }
 
 @(private = "file")
 state_read :: proc() -> (s: State, ok: bool) {
 	data, read_ok := read_bytes(STATE_FILE, context.temp_allocator)
 	if !read_ok { return }
-	v, err := json.parse_value(context.temp_allocator, data)
+	v, err := json.parse(data, allocator = context.temp_allocator)
 	if err.kind != .None { return }
 	o, is_obj := v.(json.Object)
 	if !is_obj { return }
@@ -125,7 +121,7 @@ state_read :: proc() -> (s: State, ok: bool) {
 @(private = "file")
 timer_stop :: proc(name: string) {
 	if name == "" { return }
-	_ = run({SW + "systemctl", "stop", fmt.printf_alloc(context.temp_allocator, "%s.timer", fmt.value(name))}, allocator = context.temp_allocator)
+	_ = run({SW + "systemctl", "stop", fmt.temp("{}.timer", name)}, allocator = context.temp_allocator)
 }
 
 @(private = "file")
@@ -137,15 +133,16 @@ helper_try :: proc(path: string) -> int {
 	if previous == "" { previous = link_target("/run/current-system") }
 	if previous == "" { return helper_fail("neither the system profile nor the running system can be read") }
 	// (a try with no way back is no try)
-	if !os.path_exists(join(previous, "bin", "switch-to-configuration")) { return helper_fail(fmt.printf_alloc(context.temp_allocator, "%s cannot be switched back to: no try without a way back", fmt.value(previous))) }
+	if !os.exists(join(previous, "bin", "switch-to-configuration")) { return helper_fail(fmt.temp("{} cannot be switched back to: no try without a way back", previous)) }
 	// (a name of its own each time: the unit of the last countdown may still be loaded)
-	timer := fmt.printf_alloc(context.temp_allocator, "%s-%d", fmt.value(REVERT_UNIT), fmt.value(time.time_unix_seconds(time.now())))
+	now_secs, _ := time.instant_to_unix_seconds(time.instant_now())
+	timer := fmt.temp("{}-{}", REVERT_UNIT, now_secs)
 	state_write({tried = path, previous = previous, timer = timer})
 	// (the timer first: an activation that hangs or ends the session still goes back)
 	self := link_target("/proc/self/exe")
-	r := run({SW + "systemd-run", "--unit", timer, "--collect", "--quiet", fmt.printf_alloc(context.temp_allocator, "--on-active=%d", fmt.value(KEEP_SECONDS)),
+	r := run({SW + "systemd-run", "--unit", timer, "--collect", "--quiet", fmt.temp("--on-active={}", KEEP_SECONDS),
 		"--timer-property=AccuracySec=1s", self, "helper", "revert"}, allocator = context.temp_allocator)
-	if !r.ok { _ = os.remove(STATE_FILE); return helper_fail(fmt.printf_alloc(context.temp_allocator, "the countdown could not start: %s", fmt.value(r.stderr))) }
+	if !r.ok { _ = os.remove(STATE_FILE); return helper_fail(fmt.temp("the countdown could not start: {}", r.stderr)) }
 	if !activate(path, "test") {
 		_ = helper_revert()
 		return helper_fail("the new version did not start; the previous one runs again")
@@ -188,18 +185,18 @@ helper_boot :: proc(path: string) -> int {
 helper_collect :: proc(count: string) -> int {
 	// (a number of versions, at least one: nix-env reads "+<n>", and 0 would remove the running one's entry)
 	n, nok := strconv.parse_int(count, 10)
-	if !nok || n < 1 { return helper_fail(fmt.printf_alloc(context.temp_allocator, "%s is not a count of versions", fmt.value(count))) }
-	r := run({SW + "nix-env", "--profile", SYSTEM_PROFILE, "--delete-generations", fmt.printf_alloc(context.temp_allocator, "+%s", fmt.value(count))}, allocator = context.temp_allocator)
+	if !nok || n < 1 { return helper_fail(fmt.temp("{} is not a count of versions", count)) }
+	r := run({SW + "nix-env", "--profile", SYSTEM_PROFILE, "--delete-generations", fmt.temp("+{}", count)}, allocator = context.temp_allocator)
 	if !r.ok { return helper_fail(r.stderr) }
 	g := run({SW + "nix-collect-garbage"}, allocator = context.temp_allocator)
 	if !g.ok { return helper_fail(g.stderr) }
 	// (nix's summary, "<n> store paths deleted, <size> freed": the window shows it)
-	combined, _ := strings.concatenate(context.temp_allocator, []string{g.stdout, "\n", g.stderr})
+	combined, _ := strings.concatenate([]string{g.stdout, "\n", g.stderr}, context.temp_allocator)
 	rest := combined
-	for line in strings.split_lines_iterator(&rest) {
+	for line in strings.lines_iterator(&rest) {
 		// (a path named freedesktop is not the summary)
 		if t := strings.trim_space(line); strings.has_suffix(t, " freed") {
-			_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "%s\n", fmt.value(t)))
+			_ = os.write_standard_output(fmt.temp("{}\n", t))
 		}
 	}
 	return 0
@@ -213,35 +210,35 @@ NIXPKGS_URL :: "https://flakehub.com/f/NixOS/nixpkgs/0.2605"
 @(private = "file")
 helper_init :: proc(template, source: string) -> int {
 	folder := DEFAULT_FOLDER
-	if os.path_exists(join(folder, "flake.nix")) { return helper_fail("/etc/socle holds a configuration already") }
+	if os.exists(join(folder, "flake.nix")) { return helper_fail("/etc/socle holds a configuration already") }
 	host := strings.trim_space(read_text("/etc/hostname", context.temp_allocator))
 	if host == "" { host = "nixos" }
 	hw := join(folder, "hosts", host)
 	for d in ([3]string{join(folder, "socle", "hosts"), hw, join(folder, "custom")}) {
-		if !os.make_directory_all(d) { return helper_fail(fmt.printf_alloc(context.temp_allocator, "%s cannot be made", fmt.value(d))) }
+		if os.make_directory_all(d) != .None { return helper_fail(fmt.temp("{} cannot be made", d)) }
 	}
 	inputs := inputs_default("", source)
 	_ = os.write_entire_file(join(folder, "flake.nix"), transmute([]u8)flake_text(inputs, context.temp_allocator))
 	_ = os.write_entire_file(join(folder, "socle", INPUTS_FILE), transmute([]u8)inputs_text(inputs, context.temp_allocator))
-	sys_json := fmt.printf_alloc(context.temp_allocator, "{\n  \"socle\": 1,\n  \"template\": %s,\n  \"values\": {\n    \"socle\": {\"people\": {%s}}\n  }\n}\n", fmt.value(tk_json.quote(template)), fmt.value(people_json()))
+	sys_json := fmt.temp("{{\n  \"socle\": 1,\n  \"template\": {},\n  \"values\": {{\n    \"socle\": {{\"people\": {{{}}}}}\n  }}\n}}\n", tk_json.quote(template), people_json())
 	_ = os.write_entire_file(join(folder, "socle", "system.json"), transmute([]u8)sys_json)
 	machine := layer_parse("")
 	defer layer_destroy(&machine)
-	layer_set(&machine, {"system", "stateVersion"}, json.String(strings.clone_or_empty(context.allocator, release_now())))
+	layer_set(&machine, {"system", "stateVersion"}, json.String(clone_str(release_now())))
 	if why := boot_loader_found(&machine); why != "" { return helper_fail(why) }
-	_ = os.write_entire_file(join(folder, "socle", "hosts", fmt.printf_alloc(context.temp_allocator, "%s.json", fmt.value(host))), transmute([]u8)layer_text(machine, context.temp_allocator))
+	_ = os.write_entire_file(join(folder, "socle", "hosts", fmt.temp("{}.json", host)), transmute([]u8)layer_text(machine, context.temp_allocator))
 	hardware := run({SW + "nixos-generate-config", "--show-hardware-config"}, allocator = context.temp_allocator)
-	if !hardware.ok { return helper_fail(fmt.printf_alloc(context.temp_allocator, "the hardware cannot be read: %s", fmt.value(hardware.stderr))) }
+	if !hardware.ok { return helper_fail(fmt.temp("the hardware cannot be read: {}", hardware.stderr)) }
 	_ = os.write_entire_file(join(hw, "hardware.nix"), transmute([]u8)hardware.stdout)
 	git :: proc(folder: string, args: ..string) -> bool {
-		cmd := collections.array_alloc_make(context.temp_allocator, string, 3 + len(args))
-		collections.array_alloc_append_slice(&cmd, []string{SW + "git", "-C", folder})
-		collections.array_alloc_append_slice(&cmd, args)
-		return run(collections.array_alloc_slice(&cmd), allocator = context.temp_allocator).ok
+		cmd := collections.array_make(string, 3 + len(args), context.temp_allocator)
+		_ = collections.append_slice(&cmd, []string{SW + "git", "-C", folder})
+		_ = collections.append_slice(&cmd, args)
+		return run(collections.to_slice(&cmd), allocator = context.temp_allocator).ok
 	}
 	// (the group's: an administrator edits and commits without root)
 	ok := git(folder, "init", "-q", "--shared=group") && git(folder, "add", "-A") &&
-		git(folder, "-c", "user.name=socle", "-c", "user.email=socle@localhost", "-c", "commit.gpgsign=false", "commit", "-q", "-m", fmt.printf_alloc(context.temp_allocator, "Start from %s", fmt.value(template)))
+		git(folder, "-c", "user.name=socle", "-c", "user.email=socle@localhost", "-c", "commit.gpgsign=false", "commit", "-q", "-m", fmt.temp("Start from {}", template))
 	if !ok { return helper_fail("git could not record the folder") }
 	_ = run({SW + "chgrp", "-R", "wheel", folder}, allocator = context.temp_allocator)
 	_ = run({SW + "chmod", "-R", "g+rwX", folder}, allocator = context.temp_allocator)
@@ -253,7 +250,7 @@ helper_init :: proc(template, source: string) -> int {
 // person wrote. "" or why it cannot be known.
 @(private = "file")
 boot_loader_found :: proc(machine: ^Layer) -> string {
-	uefi := os.path_exists("/sys/firmware/efi")
+	uefi := os.exists("/sys/firmware/efi")
 	// (the EFI partition where it is mounted: /boot, or /boot/efi on older machines)
 	esp := ""
 	for at in ([3]string{"/boot", "/boot/efi", "/efi"}) {
@@ -261,18 +258,18 @@ boot_loader_found :: proc(machine: ^Layer) -> string {
 		if r.ok && strings.trim_space(r.stdout) == "vfat" { esp = at; break }
 	}
 	if esp != "" && esp != "/boot" {
-		layer_set(machine, {"boot", "loader", "efi", "efiSysMountPoint"}, json.String(strings.clone_or_empty(context.allocator, esp)))
+		layer_set(machine, {"boot", "loader", "efi", "efiSysMountPoint"}, json.String(clone_str(esp)))
 	}
 	switch {
-	case os.path_exists("/boot/loader/loader.conf") || (esp != "" && os.path_exists(join(esp, "loader", "loader.conf"))):
+	case os.exists("/boot/loader/loader.conf") || (esp != "" && os.exists(join(esp, "loader", "loader.conf"))):
 		return ""   // (systemd-boot: the base's)
 	// (NixOS keeps GRUB's configuration on /boot, with UEFI or without)
-	case os.path_exists("/boot/grub/grub.cfg"):
+	case os.exists("/boot/grub/grub.cfg"):
 		layer_set(machine, {"boot", "loader", "systemd-boot", "enable"}, json.Boolean(false))
 		layer_set(machine, {"boot", "loader", "grub", "enable"}, json.Boolean(true))
 		if uefi {
 			layer_set(machine, {"boot", "loader", "grub", "efiSupport"}, json.Boolean(true))
-			layer_set(machine, {"boot", "loader", "grub", "device"}, json.String(strings.clone_or_empty(context.allocator, "nodev")))
+			layer_set(machine, {"boot", "loader", "grub", "device"}, json.String(clone_str("nodev")))
 			return ""
 		}
 		// (BIOS: GRUB goes on the disk that holds /boot, else /)
@@ -281,7 +278,7 @@ boot_loader_found :: proc(machine: ^Layer) -> string {
 		disk := run({SW + "lsblk", "-no", "PKNAME", strings.trim_space(source.stdout)}, allocator = context.temp_allocator)
 		name := strings.trim_space(disk.stdout)
 		if !disk.ok || name == "" { return "the disk that GRUB starts from cannot be found" }
-		layer_set(machine, {"boot", "loader", "grub", "device"}, json.String(fmt.printf_alloc(context.allocator, "/dev/%s", fmt.value(name))))
+		layer_set(machine, {"boot", "loader", "grub", "device"}, json.String(fmt.to_string("/dev/{}", name)))
 		return ""
 	}
 	return "socle does not know this machine's boot loader: neither systemd-boot nor GRUB is on its boot partition"
@@ -294,25 +291,25 @@ people_json :: proc() -> string {
 	wheel := ""
 	group_text := read_text("/etc/group", context.temp_allocator)
 	g_rest := group_text
-	for line in strings.split_lines_iterator(&g_rest) {
+	for line in strings.lines_iterator(&g_rest) {
 		if strings.has_prefix(line, "wheel:") { wheel = line[strings.last_index_byte(line, ':') + 1:] }
 	}
-	b := strings.allocator_builder_make(context.temp_allocator)
+	b := strings.builder_make(0, context.temp_allocator)
 	first := true
 	passwd_text := read_text("/etc/passwd", context.temp_allocator)
 	p_rest := passwd_text
-	for line in strings.split_lines_iterator(&p_rest) {
-		f := strings.split_alloc(context.temp_allocator, line, ":")
+	for line in strings.lines_iterator(&p_rest) {
+		f, _ := strings.split(line, ":", context.temp_allocator)
 		if len(f) < 7 { continue }
 		uid := 0
 		for c in transmute([]u8)f[2] { uid = uid * 10 + int(c - '0') }
 		if uid < 1000 || uid >= 30000 { continue }
 		admin := false
-		members := strings.split_alloc(context.temp_allocator, wheel, ",")
+		members, _ := strings.split(wheel, ",", context.temp_allocator)
 		for w in members { admin ||= w == f[0] }
-		if !first { strings.allocator_builder_append_string(&b, ", ") }
+		if !first { _, _ = strings.builder_write_string(&b, ", ") }
 		first = false
-		fmt.printf_builder(&b, "%s: {\"description\": %s, \"admin\": %s}", fmt.value(tk_json.quote(f[0])), fmt.value(tk_json.quote(f[4])), fmt.value(admin ? "true" : "false"))
+		_, _ = fmt.write(&b, "{}: {{\"description\": {}, \"admin\": {}}}", tk_json.quote(f[0]), tk_json.quote(f[4]), admin ? "true" : "false")
 	}
-	return strings.allocator_builder_to_string(&b)
+	return strings.to_string(&b)
 }

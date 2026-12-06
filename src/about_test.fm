@@ -9,8 +9,8 @@ markdown :: #import "trame:markdown"
 // About metadata, version and diagnostics formatters, and the embedded changelog (window.md).
 @(test)
 about_info_and_whats_new_work_without_a_window :: proc(t: ^testing.T) {
-	app := memory.allocator_new(context.allocator, App)
-	defer memory.allocator_free_ptr(context.allocator, app)
+	app, _ := memory.new(App)
+	defer memory.free(app)
 	app.source = .Demo
 	app.host = "house-laptop"
 	app.page = .Overview

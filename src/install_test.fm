@@ -20,11 +20,11 @@ install_plan :: proc() -> Plan {
 
 @(test)
 plan_writes_the_folder_that_the_install_test_installs :: proc(t: ^testing.T) {
-	tmp := os.get_env(context.temp_allocator, "TMPDIR")
-	dir := fmt.printf_alloc(context.temp_allocator, "%s/socle-plan-test-%d", fmt.value(tmp != "" ? tmp : "/tmp"), fmt.value(os.get_pid()))
-	defer _ = os.remove_tree(dir)
+	tmp := os.get_env("TMPDIR", context.temp_allocator)
+	dir := fmt.temp("{}/socle-plan-test-{}", tmp != "" ? tmp : "/tmp", os.pid())
+	defer _ = os.remove_all(dir)
 	why := plan_write(dir, install_plan())
-	testing.expect(t, why == "", fmt.printf_alloc(context.temp_allocator, "plan_write: %s", fmt.value(why)))
+	testing.expect(t, why == "", fmt.temp("plan_write: {}", why))
 	machine := read_text(join(dir, "socle", "hosts", "socle-test.json"), context.temp_allocator)
 	testing.expect_value(t, machine, INSTALL_MACHINE)
 	system := layer_parse(read_text(join(dir, "socle", "system.json"), context.temp_allocator))

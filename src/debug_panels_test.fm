@@ -14,8 +14,8 @@ the_debug_panels_list_and_act_without_a_window :: proc(t: ^testing.T) {
 	s: ui.State
 	ui.init(&s, nil, nil)
 	defer ui.destroy(&s)
-	app := memory.allocator_new(context.allocator, App)
-	defer memory.allocator_free_ptr(context.allocator, app)
+	app, _ := memory.new(App)
+	defer memory.free(app)
 	app.source = .Demo
 	defer {
 		build_log_destroy(&app.apply.log)
@@ -26,11 +26,11 @@ the_debug_panels_list_and_act_without_a_window :: proc(t: ^testing.T) {
 	}
 	debug_panels_register(&s, app)
 
-	sb := strings.allocator_builder_make(context.temp_allocator)
+	sb := strings.builder_make(0, context.temp_allocator)
 	debug.list(&s, &sb)
-	all := strings.allocator_builder_to_string(&sb)
+	all := strings.to_string(&sb)
 	for path in ([6]string{"Folder/load", "Draft/evaluation error", "Apply/stage", "Apply/Log/lines kept", "Indexes/Time zones/state", "Installer"}) {
-		testing.expect(t, strings.contains(all, path), fmt.printf_alloc(context.temp_allocator, "the panels list %s", fmt.value(path)))
+		testing.expect(t, strings.contains(all, path), fmt.temp("the panels list {}", path))
 	}
 
 	// a page set from a tool

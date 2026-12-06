@@ -142,9 +142,9 @@ top_bar :: proc(app: ^App, em: f32) {
 			if ui.tags("weak") {
 				ui.next({width = ui.text_size(0, 0), height = ui.pct(1), text_pad = 0})
 				place := app.host
-				if n := current_number(app); n > 0 { place = fmt.printf_alloc(context.temp_allocator, "%s  ·  version %d", fmt.value(app.host), fmt.value(n)) }
-				if app.source == .Demo { place = fmt.printf_alloc(context.temp_allocator, "%s  ·  demo", fmt.value(place)) }
-				ui.label(fmt.printf_alloc(context.temp_allocator, "%s###where", fmt.value(place)))
+				if n := current_number(app); n > 0 { place = fmt.temp("{}  ·  version {}", app.host, n) }
+				if app.source == .Demo { place = fmt.temp("{}  ·  demo", place) }
+				ui.label(fmt.temp("{}###where", place))
 			}
 			ui.spacer(ui.px(em * 0.6))
 			if ui.button("about", "", lucide.INFO, {face = ui.Button_Face.Ghost, tip = "About socle"}).clicked { app.about_open = true }
@@ -158,9 +158,9 @@ top_bar :: proc(app: ^App, em: f32) {
 nav_line :: proc(_: ^App, id, title, icon: string, selected: bool, em: f32) -> bool {
 	clicked := false
 	ui.next({width = ui.fill(), height = ui.px(em * 2.2), axis = .X})
-	if ui.row(id = fmt.printf_alloc(context.temp_allocator, "###navrow_%s", fmt.value(id))) {
+	if ui.row(id = fmt.temp("###navrow_{}", id)) {
 		ui.spacer(ui.px(em * (0.6 - ui.ROW_FACE_INSET_EM)))
-		clicked = ui.button(fmt.printf_alloc(context.temp_allocator, "nav_%s", fmt.value(id)), title, icon, {face = ui.Button_Face.Row, selected = selected, width = ui.fill(), left = true}).clicked
+		clicked = ui.button(fmt.temp("nav_{}", id), title, icon, {face = ui.Button_Face.Row, selected = selected, width = ui.fill(), left = true}).clicked
 		ui.spacer(ui.px(em * (0.6 - ui.ROW_FACE_INSET_EM)))
 	}
 	return clicked
@@ -171,7 +171,7 @@ nav_group :: proc(title: string, em: f32) {
 	ui.spacer(ui.px(em * 0.7))
 	if ui.tags("weak") {
 		ui.next({width = ui.fill(), height = ui.px(em * 1.6), font_size = math.round(em * 0.8), text_pad = em * 1.0})
-		ui.label(fmt.printf_alloc(context.temp_allocator, "%s###group_%s", fmt.value(title), fmt.value(title)))
+		ui.label(fmt.temp("{}###group_{}", title, title))
 	}
 }
 
@@ -191,21 +191,21 @@ sidebar :: proc(app: ^App, em: f32) {
 				for o in own_entries {
 					listed := app.info == nil
 					if app.info != nil {
-						for def in collections.array_alloc_slice(&app.info.pages) { listed ||= def.id == o.id }
+						for def in collections.to_slice(&app.info.pages) { listed ||= def.id == o.id }
 					}
 					if !listed { continue }
 					if nav_line(app, PAGE_IDS[o.page], PAGE_TITLES[o.page], PAGE_ICONS[o.page], app.page == o.page, em) { app.page = o.page }
 				}
 				if app.info != nil {
 					own_pages := OWN_PAGES
-					for def in collections.array_alloc_slice(&app.info.pages) {
+					for def in collections.to_slice(&app.info.pages) {
 						own := false
 						for o in own_pages { own ||= o == def.id }
 						if own || def.group != "System" { continue }
 						if nav_line(app, def.id, def.title, icon_named(def.icon), app.page == .Feature && app.feature == def.id, em) {
 							app.page = .Feature
 							free_str(app.feature)
-							app.feature = strings.clone_or_empty(context.allocator, def.id)
+							app.feature = clone_str(def.id)
 						}
 					}
 				}
@@ -237,7 +237,7 @@ changes_bar :: proc(app: ^App, em: f32) {
 			ui.spacer(ui.px(em * 0.9))
 			if ui.tags("weak") {
 				ui.next({width = ui.fill(), height = ui.pct(1), text_pad = 0})
-				ui.label(fmt.printf_alloc(context.temp_allocator, "%s###changes_numbers", fmt.value(progress_words(app, k))))
+				ui.label(fmt.temp("{}###changes_numbers", progress_words(app, k)))
 			}
 			details_button(app, em)
 		case .Starting:
@@ -257,7 +257,7 @@ changes_bar :: proc(app: ^App, em: f32) {
 			}
 			ui.spacer(ui.px(em * 0.6))
 			ui.next({width = ui.text_size(0, 0), height = ui.pct(1), text_pad = 0})
-			ui.label(fmt.printf_alloc(context.temp_allocator, "%d %s###changes_count", fmt.value(app.changes.count), fmt.value(app.changes.count == 1 ? "change" : "changes")))
+			ui.label(fmt.temp("{} {}###changes_count", app.changes.count, app.changes.count == 1 ? "change" : "changes"))
 			if app.evaluating {
 				ui.spacer(ui.px(em * 0.9))
 				ui.button("###changes_checking", "Checking", o = {face = ui.Button_Face.Ghost, busy = true, size = .Small})
@@ -301,8 +301,8 @@ draft_discard :: proc(app: ^App) {
 		x := (^Discard)(d)
 		load_start(x.app)
 		free_str(x.folder)
-		memory.allocator_free_ptr(context.allocator, x)
-	}, alloc_clone(Discard{app = app, folder = strings.clone_or_empty(context.allocator, app.folder)}), proc(d: rawptr) { memory.allocator_free_ptr(context.allocator, (^Discard)(d)) })
+		memory.free(x)
+	}, alloc_clone(Discard{app = app, folder = clone_str(app.folder)}), proc(d: rawptr) { memory.free((^Discard)(d)) })
 }
 
 // The build's lines unfolded above the bar, or folded.
@@ -335,8 +335,8 @@ build_log_panel :: proc(app: ^App, em: f32) {
 		}
 		size := math.round(em * LOG_TEXT)
 		ui.next({width = ui.fill(), height = ui.fill()})
-		lines := collections.array_alloc_slice(&l.lines)
-		if rows, ok := ui.vlist("###build_log", &l.vl, collections.array_alloc_slice(&l.ids), ids_version = l.version); ok {
+		lines := collections.to_slice(&l.lines)
+		if rows, ok := ui.vlist("###build_log", &l.vl, collections.to_slice(&l.ids), ids_version = l.version); ok {
 			for i in rows.first ..< rows.last {
 				ui.next({width = ui.fill(), height = ui.px(math.round(size * 1.55)), font = ui.mono_font(), font_size = size, text_pad = math.round(em * 1.2)})
 				b := ui.build_box({.Draw_Text}, ui.vlist_row_name(i))
@@ -354,16 +354,16 @@ build_log_panel :: proc(app: ^App, em: f32) {
 
 progress_words :: proc(app: ^App, k: f32) -> string {
 	if app.source == .Demo {
-		return fmt.printf_alloc(context.temp_allocator, "%d of 640 MB  ·  %d of 52 parts", fmt.value(int(k * 640)), fmt.value(int(k * 52)))
+		return fmt.temp("{} of 640 MB  ·  {} of 52 parts", int(k * 640), int(k * 52))
 	}
 	p := app.apply.progress
-	parts := collections.array_alloc_make(context.temp_allocator, string, 4)
-	if p.bytes_expected > 0 { collections.array_alloc_append(&parts, fmt.printf_alloc(context.temp_allocator, "%d of %d MB", fmt.value(p.bytes_done / 1_000_000), fmt.value(p.bytes_expected / 1_000_000))) }
-	if p.paths_expected > 0 { collections.array_alloc_append(&parts, fmt.printf_alloc(context.temp_allocator, "%d of %d downloaded", fmt.value(p.paths_done), fmt.value(p.paths_expected))) }
-	if p.builds_expected > 0 { collections.array_alloc_append(&parts, fmt.printf_alloc(context.temp_allocator, "%d of %d built", fmt.value(p.builds_done), fmt.value(p.builds_expected))) }
-	if parts.count == 0 { collections.array_alloc_append(&parts, "Evaluating the system") }
-	if p.doing != "" { collections.array_alloc_append(&parts, short_doing(p.doing)) }
-	out, _ := strings.join(context.temp_allocator, collections.array_alloc_slice(&parts), "  ·  ")
+	parts := collections.array_make(string, 4, context.temp_allocator)
+	if p.bytes_expected > 0 { _ = collections.append(&parts, fmt.temp("{} of {} MB", p.bytes_done / 1_000_000, p.bytes_expected / 1_000_000)) }
+	if p.paths_expected > 0 { _ = collections.append(&parts, fmt.temp("{} of {} downloaded", p.paths_done, p.paths_expected)) }
+	if p.builds_expected > 0 { _ = collections.append(&parts, fmt.temp("{} of {} built", p.builds_done, p.builds_expected)) }
+	if parts.count == 0 { _ = collections.append(&parts, "Evaluating the system") }
+	if p.doing != "" { _ = collections.append(&parts, short_doing(p.doing)) }
+	out, _ := strings.join(collections.to_slice(&parts), "  ·  ", context.temp_allocator)
 	return out
 }
 
@@ -375,7 +375,7 @@ short_doing :: proc(s: string) -> string {
 		if dash := strings.index_byte(rest, '-'); dash >= 0 { rest = rest[dash + 1:] }
 		rest = strings.trim_right(rest, "'\"")
 		rest = strings.trim_suffix(rest, ".drv")
-		out = fmt.printf_alloc(context.temp_allocator, "%s%s", fmt.value(out[:idx]), fmt.value(rest))
+		out = fmt.temp("{}{}", out[:idx], rest)
 	}
 	return strings.trim_space(strings.trim_right(out, "'"))
 }

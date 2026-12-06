@@ -4,12 +4,12 @@ time :: #import "std:temporal"
 #import "std:testing"
 
 @(private = "file")
-utc_time :: proc(year: i32, month, day, hour, minute, second: u8) -> time.Time {
+utc_time :: proc(year: i32, month, day, hour, minute, second: u8) -> time.Instant {
 	inst, _ := time.plain_date_time_to_instant_utc({
 		date = {year = year, month = month, day = day},
 		time = {hour = hour, minute = minute, second = second},
 	})
-	return time.time_from_unix_nanoseconds(i64(inst))
+	return inst
 }
 
 // A zone's offset follows its summer time, and reads as a search finds it (region.md).

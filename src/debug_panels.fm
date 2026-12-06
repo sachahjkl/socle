@@ -6,8 +6,6 @@
 #import "std:collections"
 fmt :: #import "std:format"
 #import "std:memory"
-#import "std:reflect"
-#import "std:strings"
 #import "trame:debug"
 #import "trame:ui"
 
@@ -20,9 +18,8 @@ SIMULATED :: "simulated by the debug panel"
 @(private = "file") LOG_STRESS :: LOG_KEPT + 1500
 
 @(private = "file")
-watch_val :: proc(label: string, val: $T) {
-	v := val
-	debug.watch(label, reflect.Any{data = &v, id = typeid_of(T)})
+watch_val :: proc(label: string, val: any) {
+	debug.watch(label, val)
 }
 
 debug_panels_register :: proc(s: ^ui.State, app: ^App) {
@@ -49,7 +46,7 @@ folder_debug :: proc(app: ^App) {
 	if debug.act("Fail the read") {
 		app.load = .Failed
 		free_str(app.load_error)
-		app.load_error = strings.clone_or_empty(context.allocator, SIMULATED)
+		app.load_error = clone_str(SIMULATED)
 	}
 }
 
@@ -63,7 +60,7 @@ draft_debug :: proc(app: ^App) {
 	if debug.act("Evaluate now") && app.source == .Folder { app.eval_due_ms = 1 }
 	if debug.act("Fail the evaluation") {
 		free_str(app.eval_error)
-		app.eval_error = strings.clone_or_empty(context.allocator, SIMULATED)
+		app.eval_error = clone_str(SIMULATED)
 	}
 	if debug.act("Clear the error") {
 		free_str(app.eval_error)
@@ -72,9 +69,9 @@ draft_debug :: proc(app: ^App) {
 	if debug.act("Discard the draft") { draft_discard(app) }
 	// (sections last: an unindented item after a section looks like a misaligned child of it)
 	if debug.section("Changes", open = false) {
-		for c, i in collections.array_alloc_slice(&app.changes) {
+		for c, i in collections.to_slice(&app.changes) {
 			if i >= LIST_MAX { break }
-			watch_val(fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(i)), fmt.printf_alloc(context.temp_allocator, "%s: %s", fmt.value(c.page), fmt.value(c.text)))
+			watch_val(fmt.temp("{}", i), fmt.temp("{}: {}", c.page, c.text))
 		}
 	}
 }
@@ -100,9 +97,9 @@ apply_debug :: proc(app: ^App) {
 	}
 	if debug.section("Progress") {
 		p := a.progress
-		watch_val("built", fmt.printf_alloc(context.temp_allocator, "%d of %d", fmt.value(p.builds_done), fmt.value(p.builds_expected)))
-		watch_val("downloaded", fmt.printf_alloc(context.temp_allocator, "%d of %d", fmt.value(p.paths_done), fmt.value(p.paths_expected)))
-		watch_val("bytes", fmt.printf_alloc(context.temp_allocator, "%d of %d", fmt.value(p.bytes_done), fmt.value(p.bytes_expected)))
+		watch_val("built", fmt.temp("{} of {}", p.builds_done, p.builds_expected))
+		watch_val("downloaded", fmt.temp("{} of {}", p.paths_done, p.paths_expected))
+		watch_val("bytes", fmt.temp("{} of {}", p.bytes_done, p.bytes_expected))
 		watch_val("doing", p.doing)
 	}
 	if debug.section("Log") {
@@ -117,9 +114,9 @@ apply_debug :: proc(app: ^App) {
 // More lines than the log keeps: the drop of the oldest, and the view at its end with thousands of them.
 @(private = "file")
 log_stress :: proc(l: ^Build_Log) {
-	lines := memory.allocator_make_slice(context.temp_allocator, string, LOG_STRESS)
+	lines, _ := memory.make_slice(string, LOG_STRESS, context.temp_allocator)
 	base := l.next
-	for &s, i in lines { s = fmt.printf_alloc(context.allocator, "debug> line %d of a long build", fmt.value(base + u64(i))) }
+	for &s, i in lines { s = fmt.to_string("debug> line {} of a long build", base + u64(i)) }
 	build_log_add(l, lines)
 }
 
@@ -150,7 +147,7 @@ index_items :: proc(index: ^Index) {
 		return
 	}
 	if debug.act("Drop") { index_drop(index) }
-	if debug.act("Fail it") && index_drop(index) { index.state, index.why = .Failed, strings.clone_or_empty(context.allocator, SIMULATED) }
+	if debug.act("Fail it") && index_drop(index) { index.state, index.why = .Failed, clone_str(SIMULATED) }
 }
 
 @(private = "file")
@@ -175,6 +172,6 @@ installer_debug :: proc(app: ^App) {
 	} else if debug.act("Fail the install") && ins.running {
 		ins.running = false
 		free_str(ins.why)
-		ins.why = strings.clone_or_empty(context.allocator, SIMULATED)
+		ins.why = clone_str(SIMULATED)
 	}
 }

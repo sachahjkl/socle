@@ -28,7 +28,7 @@ template_state_destroy :: proc(s: ^Template_State) {
 
 // Where saved templates go: the person's own folder of them.
 @(private = "file")
-templates_home :: proc() -> string { return join(os.get_env(context.temp_allocator, "HOME"), "socle-templates") }
+templates_home :: proc() -> string { return join(os.get_env("HOME", context.temp_allocator), "socle-templates") }
 
 templates_own :: proc(app: ^App, em: f32) {
 	s := &app.templates
@@ -69,11 +69,11 @@ template_link_start :: proc(app: ^App) {
 	s := &app.templates
 	if app.source == .Demo { ui.announce(&app.announcer, .Info, "The demo starts from no link", "On a real system, the link's template becomes the one you start from."); return }
 	s.linking = true
-	j := alloc_clone(Link_Job{app = app, folder = strings.clone_or_empty(context.allocator, app.folder), link = strings.clone_or_empty(context.allocator, ui.line_edit_string(&s.link))})
+	j := alloc_clone(Link_Job{app = app, folder = clone_str(app.folder), link = clone_str(ui.line_edit_string(&s.link))})
 	ui.task(&app.main.state, proc(d: rawptr) {
 		j := (^Link_Job)(d)
 		ref, why := template_add(j.folder, j.link)
-		j.ref, j.why = strings.clone_or_empty(context.allocator, ref), strings.clone_or_empty(context.allocator, why)
+		j.ref, j.why = clone_str(ref), clone_str(why)
 	}, proc(d: rawptr, _: u64) {
 		j := (^Link_Job)(d)
 		app := j.app
@@ -88,8 +88,8 @@ template_link_start :: proc(app: ^App) {
 			ui.announce(&app.announcer, .Info, "Starting from the link's template", "Its values show once the folder is evaluated. Nothing changes until you apply.")
 		}
 		free_str(j.folder); free_str(j.link); free_str(j.ref); free_str(j.why)
-		memory.allocator_free_ptr(context.allocator, j)
-	}, j, proc(d: rawptr) { memory.allocator_free_ptr(context.allocator, (^Link_Job)(d)) })
+		memory.free(j)
+	}, j, proc(d: rawptr) { memory.free((^Link_Job)(d)) })
 }
 
 ////////////////////////////////
@@ -111,7 +111,7 @@ export_view :: proc(v: ^ui.View, app: ^App) {
 			ui.line_edit("###export_about", &s.about, {placeholder = "Krita for the drawings, no printer"})
 		}
 		ui.spacer(ui.px(em * 0.8))
-		weak(name != "" ? fmt.printf_alloc(context.temp_allocator, "socle writes %s/%s, a git repository to push to any git host.", fmt.value(templates_home()), fmt.value(name)) : "Give it a title.", "export_where")
+		weak(name != "" ? fmt.temp("socle writes {}/{}, a git repository to push to any git host.", templates_home(), name) : "Give it a title.", "export_where")
 	}
 	if ui.dialog_buttons("export_buttons") {
 		if ui.button("export_back", "Cancel").clicked { ui.view_end(v, ui.VIEW_CANCELLED) }
@@ -132,26 +132,26 @@ template_save_start :: proc(app: ^App, name, title, about: string) {
 	// (the applied layer and the chain's values as text: the worker parses its own copies)
 	chain := app.info != nil ? json_text(app.info.template, context.temp_allocator) : "{}"
 	j := alloc_clone(Save_Job{
-		app = app, dir = strings.clone_or_empty(context.allocator, join(templates_home(), name)), name = strings.clone_or_empty(context.allocator, name), title = strings.clone_or_empty(context.allocator, title),
-		about = strings.clone_or_empty(context.allocator, about), committed = layer_text(app.committed), template = strings.clone_or_empty(context.allocator, chain), target = app.target,
+		app = app, dir = clone_str(join(templates_home(), name)), name = clone_str(name), title = clone_str(title),
+		about = clone_str(about), committed = layer_text(app.committed), template = clone_str(chain), target = app.target,
 	})
 	ui.task(&app.main.state, proc(d: rawptr) {
 		j := (^Save_Job)(d)
 		committed := layer_parse(j.committed)
 		defer layer_destroy(&committed)
-		chain := layer_parse(fmt.printf_alloc(context.temp_allocator, `{"values": %s}`, fmt.value(j.template)))
+		chain := layer_parse(fmt.temp(`{{"values": {}}}`, j.template))
 		defer layer_destroy(&chain)
 		values, parent := export_of(committed, at(chain.tree, {"values"}))
 		if why := template_export(j.dir, {name = j.name, title = j.title, description = j.about, target = j.target, parent = parent, values = values}); why != "" {
-			j.why = strings.clone_or_empty(context.allocator, why)
+			j.why = clone_str(why)
 		}
 	}, proc(d: rawptr, _: u64) {
 		j := (^Save_Job)(d)
 		app := j.app
 		app.templates.saving = false
 		if j.why != "" { ui.announce(&app.announcer, .Bad, "The template was not saved", j.why, stays = true) }
-		else { ui.announce(&app.announcer, .Good, fmt.printf_alloc(context.temp_allocator, "Saved in %s", fmt.value(j.dir)), fmt.printf_alloc(context.temp_allocator, "Push it to a git host, then start from github:<owner>/<repository>#%s.", fmt.value(j.name)), stays = true) }
+		else { ui.announce(&app.announcer, .Good, fmt.temp("Saved in {}", j.dir), fmt.temp("Push it to a git host, then start from github:<owner>/<repository>#{}.", j.name), stays = true) }
 		free_str(j.dir); free_str(j.name); free_str(j.title); free_str(j.about); free_str(j.committed); free_str(j.template); free_str(j.why)
-		memory.allocator_free_ptr(context.allocator, j)
-	}, j, proc(d: rawptr) { memory.allocator_free_ptr(context.allocator, (^Save_Job)(d)) })
+		memory.free(j)
+	}, j, proc(d: rawptr) { memory.free((^Save_Job)(d)) })
 }

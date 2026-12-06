@@ -115,11 +115,11 @@ light.accent = #3b6fc0
 
 // The window, up to its first frame (the caller makes the frames: `frame`). nil: it cannot start, and has said why.
 open :: proc(o: Open_Options) -> ^App {
-	app := memory.allocator_new(context.allocator, App)
+	app, _ := memory.new(App)
 	headless := o.headless
 	size := WINDOW_SIZE
 	app.choice = {name = "Socle", mode = .Dark, finish = .Machined, glow = 1}
-	app.source, app.folder = .Folder, strings.clone_or_empty(context.allocator, DEFAULT_FOLDER)
+	app.source, app.folder = .Folder, clone_str(DEFAULT_FOLDER)
 	page := ""
 	for a in o.args {
 		switch {
@@ -129,8 +129,8 @@ open :: proc(o: Open_Options) -> ^App {
 		case strings.has_prefix(a, "--folder="):
 			free_str(app.folder)
 			raw := a[len("--folder="):]
-			abs, err := os.get_absolute_path(raw, context.allocator)
-			app.folder = err == .None ? abs : strings.clone_or_empty(context.allocator, raw)
+			abs, err := os.absolute_path(raw, context.allocator)
+			app.folder = err == .None ? abs : clone_str(raw)
 			app.folder_named = true
 		case a == "--home":
 			free_str(app.folder)
@@ -148,7 +148,7 @@ open :: proc(o: Open_Options) -> ^App {
 	// (socle draws its own title bar: GNOME draws none, and the bar holds the search and the window buttons)
 	if !host.host_open(&app.main, &app.shared, {title = APP_TITLE, size = size, integrated_title = !headless, headless = headless, headless_gpu = o.gpu}, build, app) {
 		free_str(app.folder)
-		memory.allocator_free_ptr(context.allocator, app)
+		memory.free(app)
 		return nil
 	}
 	the_app = app
@@ -165,16 +165,16 @@ open :: proc(o: Open_Options) -> ^App {
 	app.devtools = devtools.start_from_env(h.win, APP_NAME)
 	h.before_input = proc(h: ^host.Host) { app := (^App)(h.user); devtools.service(app.devtools, &h.state, &app.shared.r) }
 	app.users = ui.themes_read(THEME_SOCLE, ui.THEMES[:], ui.THEMES[0])
-	app.themes = collections.array_alloc_make(context.allocator, ui.Theme_Def, len(ui.THEMES) + app.users.count)
-	collections.array_alloc_append_slice(&app.themes, ui.THEMES[:])
-	collections.array_alloc_append_slice(&app.themes, collections.array_alloc_slice(&app.users))
+	app.themes = collections.array_make(ui.Theme_Def, len(ui.THEMES) + app.users.count)
+	_ = collections.append_slice(&app.themes, ui.THEMES[:])
+	_ = collections.append_slice(&app.themes, collections.to_slice(&app.users))
 	app.announcer = {mode = .Window, window = h.win}
-	app.changes = collections.array_alloc_make(context.allocator, Change)
-	app.generations = collections.array_alloc_make(context.allocator, Generation)
-	app.lock_now = collections.map_alloc_make(context.allocator, string, i64, 8)
-	app.lock_committed = collections.map_alloc_make(context.allocator, string, i64, 8)
-	app.option_values = collections.map_alloc_make(context.allocator, string, string, 16)
-	app.option_asked = collections.map_alloc_make(context.allocator, string, bool, 16)
+	app.changes = collections.array_make(Change)
+	app.generations = collections.array_make(Generation)
+	app.lock_now = collections.map_make(string, i64, 8)
+	app.lock_committed = collections.map_make(string, i64, 8)
+	app.option_values = collections.map_make(string, string, 16)
+	app.option_asked = collections.map_make(string, bool, 16)
 	views_register_all(app)
 	about_init(app)
 	debug_panels_register(&h.state, app)
@@ -202,7 +202,7 @@ page_open :: proc(app: ^App, name: string) {
 	case:
 		app.page = .Feature
 		free_str(app.feature)
-		app.feature = strings.clone_or_empty(context.allocator, name)
+		app.feature = clone_str(name)
 	}
 }
 
@@ -213,8 +213,8 @@ close :: proc(app: ^App) {
 	host.host_close(&app.main)
 	the_app = nil
 	installer_close(app)
-	for c in collections.array_alloc_slice(&app.changes) { free_str(c.text); free_str(c.page) }
-	collections.array_alloc_destroy(&app.changes)
+	for c in collections.to_slice(&app.changes) { free_str(c.text); free_str(c.page) }
+	collections.destroy(&app.changes)
 	generations_destroy(&app.generations)
 	build_log_destroy(&app.apply.log)
 	layer_destroy(&app.draft)
@@ -233,11 +233,11 @@ close :: proc(app: ^App) {
 	for entry in app.option_values.entries {
 		if entry.state == .Occupied { free_str(entry.key); free_str(entry.value) }
 	}
-	collections.map_alloc_destroy(&app.option_values)
+	collections.destroy(&app.option_values)
 	for entry in app.option_asked.entries {
 		if entry.state == .Occupied { free_str(entry.key) }
 	}
-	collections.map_alloc_destroy(&app.option_asked)
+	collections.destroy(&app.option_asked)
 	lock_dates_destroy(&app.lock_now)
 	lock_dates_destroy(&app.lock_committed)
 	free_str(app.folder)
@@ -250,9 +250,9 @@ close :: proc(app: ^App) {
 	free_str(app.apply.summary)
 	free_str(app.apply.path)
 	free_str(app.apply.progress.doing)
-	collections.array_alloc_destroy(&app.themes)
+	collections.destroy(&app.themes)
 	ui.themes_destroy(&app.users)
-	memory.allocator_free_ptr(context.allocator, app)
+	memory.free(app)
 }
 
 frame :: proc(app: ^App) { host.host_frame(&app.main) }
@@ -264,7 +264,7 @@ host_settle :: proc(app: ^App) { host.host_settle(&app.main) }
 @(private = "file")
 params :: proc(h: ^host.Host, _: ^ui.Build_Params) {
 	app := (^App)(h.user)
-	if ui.theme_show(&app.shared.theme, collections.array_alloc_slice(&app.themes), app.choice, &app.shown, render.blend_space(&app.shared.r)) {
+	if ui.theme_show(&app.shared.theme, collections.to_slice(&app.themes), app.choice, &app.shown, render.blend_space(&app.shared.r)) {
 		platform.set_dark_title(h.win, !app.shown.light)
 		h.background = ui.theme_lookup(&app.shared.theme, {}, "background")
 	}
@@ -272,19 +272,19 @@ params :: proc(h: ^host.Host, _: ^ui.Build_Params) {
 
 main :: proc() {
 	args := os.args[1:]
-	if len(args) > 0 && args[0] == "helper" { os.exit_process(helper_main(args[1:])) }
+	if len(args) > 0 && args[0] == "helper" { os.exit(helper_main(args[1:])) }
 	// (with a disk named, the terminal's install; without, the installer's window)
 	install := len(args) > 0 && args[0] == "install"
 	if install {
 		args = args[1:]
-		for a in args { if strings.has_prefix(a, "--disk=") { os.exit_process(install_cli(args)) } }
+		for a in args { if strings.has_prefix(a, "--disk=") { os.exit(install_cli(args)) } }
 	}
 	if len(args) > 0 && (args[0] == "version" || args[0] == "--version") {
-		_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "%s %s\n", fmt.value(APP_NAME), fmt.value(APP_VERSION)))
+		_ = os.write_standard_output(fmt.temp("{} {}\n", APP_NAME, APP_VERSION))
 		return
 	}
 	app := open({args = args, install = install})
-	if app == nil { _ = os.write_standard_error("socle: no window could be opened\n"); os.exit_process(1) }
+	if app == nil { _ = os.write_standard_error("socle: no window could be opened\n"); os.exit(1) }
 	defer close(app)
 	if !platform.is_offscreen(app.main.win) { platform.show_window(app.main.win) }
 	hosts := [1]^host.Host{&app.main}

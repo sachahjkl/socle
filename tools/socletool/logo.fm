@@ -91,7 +91,7 @@ lambda_outline :: proc(degrees: f32, at: [2]f32, radius: f32) -> [][2]f32 {
 	turn := to_rad(degrees + FLAKE_TURN)
 	k := radius / FLAKE_RADIUS
 	diagonal := to_rad(45)
-	points := collections.array_alloc_make(context.temp_allocator, [2]f32, 9)
+	points := collections.array_make([2]f32, 9, context.temp_allocator)
 	p := LAMBDA_START
 	project :: proc(p: [2]f32, turn, k, diagonal: f32, at: [2]f32) -> [2]f32 {
 		dx, dy := p[0] - FLAKE_CENTRE[0], p[1] - FLAKE_CENTRE[1]
@@ -101,12 +101,12 @@ lambda_outline :: proc(degrees: f32, at: [2]f32, radius: f32) -> [][2]f32 {
 		qx, qy := rx * cd - ry * sd, rx * sd + ry * cd
 		return {at[0] + qx, at[1] + qy * SLOPE}
 	}
-	collections.array_alloc_append(&points, project(p, turn, k, diagonal, at))
+	_ = collections.append(&points, project(p, turn, k, diagonal, at))
 	for step in LAMBDA_STEPS {
 		p = {p[0] + step[0], p[1] + step[1]}
-		collections.array_alloc_append(&points, project(p, turn, k, diagonal, at))
+		_ = collections.append(&points, project(p, turn, k, diagonal, at))
 	}
-	return collections.array_alloc_slice(&points)
+	return collections.to_slice(&points)
 }
 
 // A lambda raised from its foot: the walls that face the viewer, then its top, its height higher on the screen.
@@ -129,7 +129,7 @@ raised :: proc(c: ^paint.Canvas, foot: [][2]f32, look: Lambda_Look) {
 		quad := [4][2]f32{a, b, {b[0] + up[0], b[1] + up[1]}, {a[0] + up[0], a[1] + up[1]}}
 		face(c, quad[:], outward[0] < 0 ? look.lit : look.shade)
 	}
-	top := memory.allocator_make_slice(context.temp_allocator, [2]f32, len(foot))
+	top, _ := memory.make_slice([2]f32, len(foot), context.temp_allocator)
 	for p, i in foot { top[i] = {p[0] + up[0], p[1] + up[1]} }
 	face(c, top, look.top)
 }
@@ -163,12 +163,12 @@ logo_draw :: proc(pixels, _: int) -> paint.Canvas {
 		look:  Lambda_Look,
 		front: f32,   // the lowest point on the screen: the nearest to the viewer
 	}
-	lambdas := collections.array_alloc_make(context.temp_allocator, Placed, 6)
+	lambdas := collections.array_make(Placed, 6, context.temp_allocator)
 	lights := FLAKE_LIGHT
 	darks := FLAKE_DARK
-	for d in lights { collections.array_alloc_append(&lambdas, Placed{foot = lambda_outline(d, top.centre, radius), look = FLAKE_LIGHT_LOOK}) }
-	for d in darks { collections.array_alloc_append(&lambdas, Placed{foot = lambda_outline(d, top.centre, radius), look = FLAKE_DARK_LOOK}) }
-	items := collections.array_alloc_slice(&lambdas)
+	for d in lights { _ = collections.append(&lambdas, Placed{foot = lambda_outline(d, top.centre, radius), look = FLAKE_LIGHT_LOOK}) }
+	for d in darks { _ = collections.append(&lambdas, Placed{foot = lambda_outline(d, top.centre, radius), look = FLAKE_DARK_LOOK}) }
+	items := collections.to_slice(&lambdas)
 	for &l in items {
 		l.front = -1e30
 		for p in l.foot { l.front = max(l.front, p[1]) }
