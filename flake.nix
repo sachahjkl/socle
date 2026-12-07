@@ -22,7 +22,7 @@
     # the toolkit the program is built on: the same commit as the ext/gui_toolkit submodule (socletool check says so). An
     # input, not the submodule, for the package: a github: flake comes without its submodules
     gui_toolkit = {
-      url = "github:sachahjkl/trame/ed2993fb18e51f8ba95563931f9939da30524568";
+      url = "github:sachahjkl/trame/ecd19bf0d1c409ca0868aee923adf05f88191c73";
       inputs.nixpkgs.follows = "nixpkgs";
       inputs.git-hooks.follows = "git-hooks";
     };
