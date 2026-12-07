@@ -1,7 +1,7 @@
 #module socletool
 
 // The site's Docs section, <out>/docs/, made by trame:site (tk_site.build_docs) of docs/*.md and docs/_nav.txt, after the
-// toolkit's pages are in <out> (site.fm). Its pages wear the built home page's bar and script, so the nav (with its
+// toolkit's pages are in <out>. Its pages wear the built home page's bar and script, so the nav (with its
 // Docs link, Meta.docs) is the home's without a second copy.
 
 fmt :: #import "std:format"

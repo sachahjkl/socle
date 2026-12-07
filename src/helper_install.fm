@@ -1,7 +1,7 @@
 #module socle
 
 // `socle helper install <folder>`: a machine installed from a folder that the installer wrote without root
-// (install.fm, src/md/features/installer.md). The folder names its disk; the helper checks it, erases and formats it
+// (src/md/features/installer.md). The folder names its disk; the helper checks it, erases and formats it
 // with disko, copies the folder to /mnt/etc/socle, adds the hardware's report, records the folder in git, builds the
 // system into the new disk's store, and installs it.
 //

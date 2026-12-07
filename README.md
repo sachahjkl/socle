@@ -22,7 +22,7 @@ nh, nix-output-monitor.
 [![The film: socle in one minute](site/img/film.jpg)](https://socle.froment.software/#film)
 
 One small native program, written in [Formula](https://github.com/sachahjkl/formula) on
-[Trame](https://github.com/sachahjkl/gui_toolkit).
+[Trame](https://github.com/sachahjkl/trame).
 
 ## Status
 

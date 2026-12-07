@@ -1,5 +1,5 @@
 # The install test's machine (nix/tests.nix): a virtual machine of the test driver, which brings its own hardware so
-# the helper does not read it (helper_install.odin), and keeps the driver's link once installed.
+# the helper does not read it, and keeps the driver's link once installed.
 {
   lib,
   modulesPath,

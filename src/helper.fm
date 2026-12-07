@@ -11,7 +11,7 @@
 //   socle helper boot <store path>    the default for the next start; nothing runs now
 //   socle helper init <template>      /etc/socle written from a template: socle takes this machine over
 //   socle helper collect <keep>       the versions beyond the last <keep> removed, the store's garbage collected
-//   socle helper install <folder>     the folder's disk erased, its system installed on it (helper_install.fm)
+// socle helper install <folder> the folder's disk erased, its system installed on it
 
 #import "std:collections"
 #import "std:encoding/json"

@@ -5,8 +5,8 @@
 //   socle --demo              the window on the demo system (tests/demo): the pictures and the film
 //   socle --page=apps         a page first (overview, apps, desktop, people, history, templates, updates, settings, ...)
 //   socle --headless          no window of the system (a picture, a film)
-//   socle install             the installer's window (installer.fm); with --disk=..., the terminal's (install_cli.fm)
-//   socle helper <verb> ...   the root part, run by pkexec (helper.fm)
+// socle install the installer's window; with --disk=..., the terminal's
+// socle helper <verb> ... the root part, run by pkexec
 #module socle
 
 #import "std:collections"
@@ -40,7 +40,7 @@ App :: struct {
 	shown:     ui.Theme_Shown,
 	announcer: ui.Announcer,
 
-	// where the system comes from (source.fm)
+	// where the system comes from
 	source:         Source,
 	target:         Target,   // what the folder manages: a system or a home (the worker finds it)
 	folder:         string,
@@ -78,16 +78,16 @@ App :: struct {
 	setup_templates: collections.Array(Gallery_Entry),   // Setup: socle's templates of the target, read when the folder is absent
 	templates:       Template_State,                     // Templates: save as a template, start from a link
 
-	// About modal and built-in What's new page (about.fm)
+	// About modal and built-in What's new page
 	about_open:    bool,
 	about_return:  Page,
 	changelog_doc: markdown.Doc,
 	devtools:      ^devtools.Server,
 
-	// the installer's window, in place of the system's (installer.fm): nil unless `socle install`
+	// the installer's window, in place of the system's: nil unless `socle install`
 	installer: ^Installer,
 
-	// the big lists (search.fm)
+	// the big lists
 	catalogue:     Index,
 	options_index: Index,
 	zones:         Index,

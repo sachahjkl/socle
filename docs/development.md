@@ -17,7 +17,7 @@ Every step is a command of `tools/socletool`. `./build.sh` is its shortcut for `
 
 ```sh
 mkdir -p build
-formula build --emit-obj --collection trame=ext/gui_toolkit/src --collection vendor=ext/gui_toolkit/vendor tools/socletool -o build/socletool.o
+formula build --emit-obj --collection trame=ext/trame/src --collection vendor=ext/trame/vendor tools/socletool -o build/socletool.o
 cc -no-pie build/socletool.o -lm -ldl -lpthread -o build/socletool
 rm -f build/socletool.o
 ./build/socletool help
@@ -42,7 +42,7 @@ with `--headless`. `trame cdp` of Trame then clicks, types and takes pictures:
 
 ```sh
 TOOLKIT_DEVTOOLS=9333 build/socle --demo --headless &
-ext/gui_toolkit/build/trame cdp --port 9333 wait-for socle , click --name about , idle , shot about.png
+ext/trame/build/trame cdp --port 9333 wait-for socle , click --name about , idle , shot about.png
 ```
 
 On a machine with no graphics card, point `VK_DRIVER_FILES` at Mesa's software driver (`lvp_icd.x86_64.json`).

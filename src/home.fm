@@ -1,7 +1,7 @@
 #module socle
 
 // A home that socle starts (src/md/data/targets.md): the person's own folder, ~/.config/socle, written as the
-// installer writes a machine's (install.fm): the flake, the person's layer with its template, and this home's own
+// installer writes a machine's: the flake, the person's layer with its template, and this home's own
 // layer (who, where, which release), named <person>@<host> as Home Manager names a home. No root: the person owns it.
 
 #import "std:collections"

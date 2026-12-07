@@ -1,6 +1,6 @@
 #module socle_film
 
-// The film's title card, from gui_toolkit's own films (tools/film/card.fm), in socle's blues.
+// The film's title card, from trame's own films, in socle's blues.
 
 fmt :: #import "std:format"
 #import "std:math"

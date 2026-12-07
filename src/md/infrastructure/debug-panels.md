@@ -2,7 +2,7 @@
 
 socle registers one debug panel (`trame:debug`) per area of its own state: **Folder**, **Draft**, **Apply**, **Indexes**
 and **Installer**. Ctrl+Alt+Shift+D opens them beside the window; the devtools reach the same values and acts by path
-(`trame cdp debug`, `debug-set`, `debug-press`). Trame's guide is [docs/debug.md](../../../ext/gui_toolkit/docs/debug.md).
+(`trame cdp debug`, `debug-set`, `debug-press`). Trame's guide is [docs/debug.md](../../../ext/trame/docs/debug.md).
 
 ## What they are for
 

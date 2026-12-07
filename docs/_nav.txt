@@ -1,4 +1,4 @@
-# The menu of the site's Docs section (socletool docs; gui_toolkit's docs/site.md says the format).
+# The menu of the site's Docs section (socletool docs; trame's docs/site.md says the format).
 #   Section             a section of the menu (at the start of the line)
 #     page.md  Label    a page of it, in this order; without a label, its first heading
 

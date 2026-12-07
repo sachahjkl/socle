@@ -1,5 +1,5 @@
 /* The look of the suite's programs (papier, classeur): dark, warm, dense, square. */
-@font-face { font-family: "lucide"; src: url("../../ext/gui_toolkit/src/lucide/lucide.ttf"); }
+@font-face { font-family: "lucide"; src: url("../../ext/trame/src/lucide/lucide.ttf"); }
 
 :root {
   --bg: #161615; --panel: #1c1c1b; --side: #181817; --raise: #242422; --line: #2c2b29; --line2: #383633;

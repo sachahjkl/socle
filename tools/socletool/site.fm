@@ -1,7 +1,7 @@
 #module socletool
 
 // The site, made when it is deployed (.github/workflows/pages.yml). The steps are the toolkit's (trame:site, its `site`
-// command: build <site> <out>, check, card), and the Docs section after them (docs.fm): `site build` makes both, and
+// command: build <site> <out>, check, card), and the Docs section after them: `site build` makes both, and
 // `site check` checks both. This file says what this site is: its address, names and colours.
 
 #import "std:memory"

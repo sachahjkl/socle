@@ -1,7 +1,7 @@
 #module socle
 
 // The Templates page's own parts (src/md/data/templates.md): the applied system saved as a template, and a template
-// started from a link. Their files are written on workers (template.fm).
+// started from a link. Their files are written on workers.
 
 fmt :: #import "std:format"
 #import "std:memory"

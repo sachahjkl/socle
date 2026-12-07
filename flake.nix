@@ -19,10 +19,10 @@
       url = "git+https://codeberg.org/wvhulle/bootvine";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-    # the toolkit the program is built on: the same commit as the ext/gui_toolkit submodule (socletool check says so). An
+    # the toolkit the program is built on: the same commit as the ext/trame submodule (socletool check says so). An
     # input, not the submodule, for the package: a github: flake comes without its submodules
-    gui_toolkit = {
-      url = "github:sachahjkl/trame/ecd19bf0d1c409ca0868aee923adf05f88191c73";
+    trame = {
+      url = "github:sachahjkl/trame/c0e84ed9e6a1824e83c554c3151bcd28867df8e2";
       inputs.nixpkgs.follows = "nixpkgs";
       inputs.git-hooks.follows = "git-hooks";
     };
@@ -57,8 +57,8 @@
     # socle's live images (nix/images.nix)
     images = import ./nix/images.nix {inherit self inputs lib;};
 
-    formula = inputs.gui_toolkit.packages.${system}.formula;
-    trameNative = inputs.gui_toolkit.packages.${system}.native;
+    formula = inputs.trame.packages.${system}.formula;
+    trameNative = inputs.trame.packages.${system}.native;
 
     runtime = with pkgs; [
       vulkan-loader
@@ -87,13 +87,13 @@
       src = lib.fileset.toSource {
         root = ./.;
         # (tests/install and tests/template stay: unit tests of the program load them; the toolkit is the input's)
-        fileset = lib.fileset.difference ./. (lib.fileset.unions (map lib.fileset.maybeMissing [./site ./build ./docs ./tests/demo ./tests/sample ./tests/bare ./tests/switch ./tests/vm ./tests/home ./ext/gui_toolkit]));
+        fileset = lib.fileset.difference ./. (lib.fileset.unions (map lib.fileset.maybeMissing [./site ./build ./docs ./tests/demo ./tests/sample ./tests/bare ./tests/switch ./tests/vm ./tests/home ./ext/trame]));
       };
       # the toolkit where the build looks for it
       postUnpack = ''
         mkdir -p $sourceRoot/ext
-        cp -r ${inputs.gui_toolkit} $sourceRoot/ext/gui_toolkit
-        chmod -R u+w $sourceRoot/ext/gui_toolkit
+        cp -r ${inputs.trame} $sourceRoot/ext/trame
+        chmod -R u+w $sourceRoot/ext/trame
       '';
       # the toolkit's prebuilt native static library: zero Cargo during socle's build
       TRAME_NATIVE_PREBUILT = trameNative;
@@ -106,8 +106,8 @@
         runHook preBuild
         mkdir -p build
         formula build --emit-obj \
-          --collection trame=ext/gui_toolkit/src \
-          --collection vendor=ext/gui_toolkit/vendor \
+          --collection trame=ext/trame/src \
+          --collection vendor=ext/trame/vendor \
           tools/socletool -o build/socletool.o
         cc -no-pie build/socletool.o -lm -ldl -lpthread -o build/socletool
         rm -f build/socletool.o
@@ -232,7 +232,7 @@
     formatter.${system} = pkgs.alejandra;
 
     devShells.${system}.default = pkgs.mkShell {
-      # (cargo and rustc: only needed when editing ext/gui_toolkit/native locally; TRAME_NATIVE_PREBUILT reuses the built archive)
+      # (cargo and rustc: only needed when editing ext/trame/native locally; TRAME_NATIVE_PREBUILT reuses the built archive)
       packages = [formula] ++ (with pkgs; [clang lld cargo rustc libwebp]) ++ preCommitCheck.enabledPackages;
       buildInputs = [pkgs.fontconfig];
       shellHook =
