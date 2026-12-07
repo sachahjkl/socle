@@ -10,7 +10,6 @@ fmt :: #import "std:format"
 #import "std:os"
 #import "std:slice"
 #import "std:strings"
-tk_json :: #import "trame:json"
 
 // An input of a folder's flake: its name and its address.
 Input :: struct { name, url: string }
@@ -25,12 +24,12 @@ flake_text :: proc(inputs: []Input, allocator: Allocator = context.allocator) ->
 	for i in inputs {
 		switch i.name {
 		case "nixpkgs":
-			_, _ = fmt.write(&b, "    nixpkgs.url = {};\n", tk_json.quote(i.url))
+			_, _ = fmt.write(&b, "    nixpkgs.url = {};\n", (json.quote(i.url, context.temp_allocator) or_else `""`))
 		case "socle":
-			_, _ = fmt.write(&b, "    socle = {{\n      url = {};\n      inputs.nixpkgs.follows = \"nixpkgs\";\n    }};\n", tk_json.quote(i.url))
+			_, _ = fmt.write(&b, "    socle = {{\n      url = {};\n      inputs.nixpkgs.follows = \"nixpkgs\";\n    }};\n", (json.quote(i.url, context.temp_allocator) or_else `""`))
 		case:
 			// (a template's flake has no inputs of its own: nothing to follow)
-			_, _ = fmt.write(&b, "    {}.url = {};\n", i.name, tk_json.quote(i.url))
+			_, _ = fmt.write(&b, "    {}.url = {};\n", i.name, (json.quote(i.url, context.temp_allocator) or_else `""`))
 		}
 	}
 	_, _ = strings.builder_write_string(&b, "  };\n  outputs = inputs: inputs.socle.lib.configuration {\n    inherit inputs;\n    root = ./.;\n  };\n}\n")
@@ -49,7 +48,7 @@ inputs_default :: proc(nixpkgs, socle: string) -> []Input {
 inputs_text :: proc(inputs: []Input, allocator: Allocator = context.allocator) -> string {
 	o := json_obj_make(context.temp_allocator)
 	for i in inputs { json_obj_set(&o, i.name, json.String(i.url)) }
-	body := tk_json.to_text(o, "  ", context.temp_allocator)
+	body := (json.marshal_string(o, {pretty = true, indent = 2, sort_keys = true}, context.temp_allocator) or_else "")
 	out, _ := strings.concatenate([]string{body, "\n"}, allocator)
 	return out
 }
@@ -189,7 +188,7 @@ template_export :: proc(dir: string, e: Template_Export) -> string {
 	json_obj_set(&meta, "description", json.String(e.description))
 	json_obj_set(&meta, "target", json.String(e.target == .Home ? "home" : "system"))
 	json_obj_set(&meta, "parent", e.parent != "" ? json.Value(json.String(e.parent)) : json.Value(json.Null{}))
-	meta_data := tk_json.to_text(meta, "  ", context.temp_allocator)
+	meta_data := (json.marshal_string(meta, {pretty = true, indent = 2, sort_keys = true}, context.temp_allocator) or_else "")
 	meta_text, _ := strings.concatenate([]string{meta_data, "\n"}, context.temp_allocator)
 	tree := json_obj_make(context.temp_allocator)
 	json_obj_set(&tree, "socle", json.Integer(1))

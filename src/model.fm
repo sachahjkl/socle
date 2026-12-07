@@ -14,7 +14,6 @@ fmt :: #import "std:format"
 #import "std:memory"
 #import "std:slice"
 #import "std:strings"
-tk_json :: #import "trame:json"
 
 Popular :: struct {
 	attr, name, about, category, version: string,
@@ -285,11 +284,11 @@ layer_clone :: proc(l: Layer) -> Layer {
 // A JSON value's text, on one line ("null" for nil).
 json_text :: proc(v: json.Value, allocator: Allocator = context.allocator) -> string {
 	if v == nil { return clone_str("null", allocator) }
-	return tk_json.to_text(v, "", allocator)
+	return (json.marshal_string(v, {sort_keys = true}, allocator) or_else "")
 }
 
 layer_text :: proc(l: Layer, allocator: Allocator = context.allocator) -> string {
-	body := tk_json.to_text(l.tree, "  ", context.temp_allocator)
+	body := (json.marshal_string(l.tree, {pretty = true, indent = 2, sort_keys = true}, context.temp_allocator) or_else "")
 	out, _ := strings.concatenate([]string{body, "\n"}, allocator)
 	return out
 }

@@ -8,7 +8,7 @@
 //   socleInfo, the system's versions in /nix/var/nix/profiles.
 
 #import "std:collections"
-sha2 :: #import "std:crypto"
+sha2 :: #import "std:crypto/sha256"
 hex :: #import "std:encoding/base"
 #import "std:encoding/json"
 fmt :: #import "std:format"
@@ -329,7 +329,7 @@ generations_destroy :: proc(gs: ^collections.Array(Generation)) {
 // The layers' hash, as the library computes it (lib.nix: sha256 of the system layer's text then the host's).
 layers_hash :: proc(system, host: string) -> string {
 	combined, _ := strings.concatenate([]string{system, host}, context.temp_allocator)
-	digest := sha2.sha256_hash_bytes(transmute([]u8)combined)
+	digest := sha2.hash_bytes(transmute([]u8)combined)
 	out, err := hex.hex_encode(digest[:], allocator = context.temp_allocator)
 	if err != .None { return "" }
 	return out

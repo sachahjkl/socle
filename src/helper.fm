@@ -21,7 +21,6 @@ filepath :: #import "std:path"
 #import "std:strings"
 time :: #import "std:temporal"
 #import "std:text/strconv"
-tk_json :: #import "trame:json"
 
 KEEP_SECONDS :: 60
 @(private = "file") STATE_DIR      :: "/run/socle"
@@ -92,12 +91,12 @@ State :: struct { tried, previous, timer: string }
 state_write :: proc(s: State) {
 	_ = os.make_directory_all(STATE_DIR)
 	b := strings.builder_make(0, context.temp_allocator)
-	w := tk_json.writer_make(&b)
-	tk_json.begin_object(&w)
-	tk_json.key(&w, "tried"); tk_json.write_text(&w, s.tried)
-	tk_json.key(&w, "previous"); tk_json.write_text(&w, s.previous)
-	tk_json.key(&w, "timer"); tk_json.write_text(&w, s.timer)
-	tk_json.end_object(&w)
+	w := json.writer_make(&b)
+	json.write_object_begin(&w)
+	json.write_key(&w, "tried"); json.write_string(&w, s.tried)
+	json.write_key(&w, "previous"); json.write_string(&w, s.previous)
+	json.write_key(&w, "timer"); json.write_string(&w, s.timer)
+	json.write_object_end(&w)
 	_ = os.write_entire_file(STATE_FILE, transmute([]u8)strings.to_string(&b))
 }
 
@@ -220,7 +219,7 @@ helper_init :: proc(template, source: string) -> int {
 	inputs := inputs_default("", source)
 	_ = os.write_entire_file(join(folder, "flake.nix"), transmute([]u8)flake_text(inputs, context.temp_allocator))
 	_ = os.write_entire_file(join(folder, "socle", INPUTS_FILE), transmute([]u8)inputs_text(inputs, context.temp_allocator))
-	sys_json := fmt.temp("{{\n  \"socle\": 1,\n  \"template\": {},\n  \"values\": {{\n    \"socle\": {{\"people\": {{{}}}}}\n  }}\n}}\n", tk_json.quote(template), people_json())
+	sys_json := fmt.temp("{{\n  \"socle\": 1,\n  \"template\": {},\n  \"values\": {{\n    \"socle\": {{\"people\": {{{}}}}}\n  }}\n}}\n", (json.quote(template, context.temp_allocator) or_else `""`), people_json())
 	_ = os.write_entire_file(join(folder, "socle", "system.json"), transmute([]u8)sys_json)
 	machine := layer_parse("")
 	defer layer_destroy(&machine)
@@ -309,7 +308,7 @@ people_json :: proc() -> string {
 		for w in members { admin ||= w == f[0] }
 		if !first { _, _ = strings.builder_write_string(&b, ", ") }
 		first = false
-		_, _ = fmt.write(&b, "{}: {{\"description\": {}, \"admin\": {}}}", tk_json.quote(f[0]), tk_json.quote(f[4]), admin ? "true" : "false")
+		_, _ = fmt.write(&b, "{}: {{\"description\": {}, \"admin\": {}}}", (json.quote(f[0], context.temp_allocator) or_else `""`), (json.quote(f[4], context.temp_allocator) or_else `""`), admin ? "true" : "false")
 	}
 	return strings.to_string(&b)
 }
