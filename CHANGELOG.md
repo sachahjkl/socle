@@ -3,6 +3,14 @@
 All notable changes to socle are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the versions follow [semantic versioning](https://semver.org/).
 
+## [0.13.0] - 2026-12-07 06:15
+
+### Added
+- **Pure-Formula Socle NixOS Configuration Studio (`src_fm/`, `build.fm`, `tests_fm/`)**: standalone Formula desktop studio with non-blocking `gt:tasks` workspace scanning, `flake.lock` JSON parsing with `formula:temporal` UTC timestamps and follows edges, 3-tab UI (Modules with sticky tree view + syntax-highlighted editor + `gt:undo` + live Myers `gt:diff` + atomic save, sortable fuzzy-filtered Inputs table, and Overview/Generations with host cards, dry-run check preview/logs, Settings, Command Palette `Ctrl+K`, and toasts), plus strictly headless tests and `--frames=N` / `--bench` benchmark support.
+
+### Changed
+- **Formula v0.8.0 and Trame v0.383.0**: Socle now builds with Formula v0.8.0 and Trame v0.383.0.
+
 ## [0.12.6] - 2026-12-02 23:50
 
 ### Changed
@@ -139,6 +147,7 @@ and the versions follow [semantic versioning](https://semver.org/).
 - **The site and the film**: socle.froment.software presents socle with a film of its window, driven as a person uses it.
 - **The design of socle**: what it does and how, in the intent (src/md), with ten mockups of its screens and its mark.
 
+[0.13.0]: https://github.com/sachahjkl/socle/releases/tag/v0.13.0
 [0.12.6]: https://github.com/sachahjkl/socle/releases/tag/v0.12.6
 [0.12.5]: https://github.com/sachahjkl/socle/releases/tag/v0.12.5
 [0.12.4]: https://github.com/sachahjkl/socle/releases/tag/v0.12.4
