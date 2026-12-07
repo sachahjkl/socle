@@ -15,6 +15,7 @@ fmt :: #import "std:format"
 time :: #import "std:temporal"
 #import "std:text/strconv"
 lucide :: #import "trame:lucide"
+timefmt :: #import "trame:timefmt"
 #import "trame:ui"
 
 Install_Page :: enum { Language, Network, Disk, Person, Template, Review, Installing }
@@ -598,7 +599,7 @@ wizard_buttons :: proc(app: ^App, em: f32) {
 				}
 				if ins.page == .Review {
 					d := collections.to_slice(&ins.disks)[ins.disk]
-					if ui.button("install_go", fmt.temp("Erase {}, {}, and install", d.model, size_words(d.size)), lucide.HARD_DRIVE_DOWNLOAD, {intent = .Danger}).clicked {
+					if ui.button("install_go", fmt.temp("Erase {}, {}, and install", d.model, timefmt.size(d.size, {decimal = true})), lucide.HARD_DRIVE_DOWNLOAD, {intent = .Danger}).clicked {
 						installer_start(app)
 					}
 				} else if ui.button("wizard_next", "Next", lucide.ARROW_RIGHT, {intent = .Primary, disabled = blocked != ""}).clicked {
@@ -623,13 +624,6 @@ page_before :: proc(ins: ^Installer) -> Install_Page {
 	before := Install_Page(int(ins.page) - 1)
 	if before == .Network && ins.online { before = .Language }
 	return before
-}
-
-// "2 TB", "512 GB": a disk's size as its maker says it (powers of ten).
-size_words :: proc(bytes: i64) -> string {
-	gb := f64(bytes) / 1e9
-	if gb >= 1000 { return fmt.temp("{:.0f} TB", gb / 1000) }
-	return fmt.temp("{:.0f} GB", gb)
 }
 
 // A field and its label, one above the other.
@@ -767,7 +761,7 @@ disk_page :: proc(app: ^App, em: f32) {
 				} else {
 					ui.spacer(ui.px(em * 1.6))
 				}
-				setting_words(fmt.temp("disk_{}", i), fmt.temp("{}, {}", d.model, size_words(d.size)), d.in_use, false, em)
+				setting_words(fmt.temp("disk_{}", i), fmt.temp("{}, {}", d.model, timefmt.size(d.size, {decimal = true})), d.in_use, false, em)
 			}
 		}
 	}
@@ -817,7 +811,7 @@ review_page :: proc(app: ^App, em: f32) {
 	d := collections.to_slice(&ins.disks)[ins.disk]
 	page_head("Review", "Nothing has changed yet.", em)
 	ui.spacer(ui.px(em * 1.2))
-	note_well("erase", lucide.ALERT_TRIANGLE, .Red, fmt.temp("Everything on {}, {}, is erased", d.model, size_words(d.size)),
+	note_well("erase", lucide.ALERT_TRIANGLE, .Red, fmt.temp("Everything on {}, {}, is erased", d.model, timefmt.size(d.size, {decimal = true})),
 		ins.encrypt ? "Then the disk is encrypted: its passphrase is asked at each start." : "", em)
 	ui.spacer(ui.px(em))
 	if ui.list_card("###review") {
