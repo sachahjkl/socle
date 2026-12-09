@@ -8,7 +8,7 @@
 
   inputs = {
     self.submodules = true;
-    nixpkgs.url = "https://flakehub.com/f/NixOS/nixpkgs/0.2605";
+    nixpkgs.url = "https://flakehub.com/f/NixOS/nixpkgs/0.2611";
     git-hooks = {
       url = "https://flakehub.com/f/cachix/git-hooks.nix/0.1";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -22,7 +22,7 @@
     # the toolkit the program is built on: the same commit as the ext/trame submodule (socletool check says so). An
     # input, not the submodule, for the package: a github: flake comes without its submodules
     trame = {
-      url = "github:sachahjkl/trame/b06e13726c763ce8eaae77860f9c5da70b22350e";
+      url = "github:sachahjkl/trame/0f08893c2909a7f990199b8380d8d4c25491fd11";
       inputs.nixpkgs.follows = "nixpkgs";
       inputs.git-hooks.follows = "git-hooks";
     };
