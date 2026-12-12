@@ -5,7 +5,6 @@
 
 #import "std:collections"
 fmt :: #import "std:format"
-#import "std:memory"
 #import "trame:debug"
 #import "trame:ui"
 
@@ -89,7 +88,7 @@ apply_debug :: proc(app: ^App) {
 	// (a stage that the helper holds is not the window's to end: a version on trial has its timer on the machine)
 	if a.stage == .Idle || a.stage == .Preparing {
 		if debug.act("Fail the build") {
-			if a.log.lines.count == 0 { log_stress(&a.log) }
+			if len(a.log.view.data.rows) == 0 { log_stress(app) }
 			apply_failed(app, SIMULATED)
 		}
 	} else {
@@ -104,20 +103,18 @@ apply_debug :: proc(app: ^App) {
 	}
 	if debug.section("Log") {
 		debug.toggle("open", &a.log.open)
-		watch_val("lines kept", a.log.lines.count)
-		watch_val("lines said", a.log.next)
-		if debug.act("Add lines") { log_stress(&a.log) }
+		watch_val("lines kept", len(a.log.view.data.rows))
+		watch_val("lines said", a.log.view.data.revision)
+		if debug.act("Add lines") { log_stress(app) }
 		if debug.act("Clear") { build_log_clear(&a.log) }
 	}
 }
 
 // More lines than the log keeps: the drop of the oldest, and the view at its end with thousands of them.
 @(private = "file")
-log_stress :: proc(l: ^Build_Log) {
-	lines, _ := memory.make_slice(string, LOG_STRESS, context.temp_allocator)
-	base := l.next
-	for &s, i in lines { s = fmt.to_string("debug> line {} of a long build", base + u64(i)) }
-	build_log_add(l, lines)
+log_stress :: proc(app: ^App) {
+	l := &app.apply.log
+	sample_log(app, max(l.requested, l.view.data.revision) + LOG_STRESS, true)
 }
 
 @(private = "file")

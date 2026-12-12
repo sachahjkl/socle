@@ -6,6 +6,7 @@ fmt :: #import "std:format"
 #import "std:testing"
 #import "trame:debug"
 #import "trame:ui"
+#import "trame:testkit/session"
 
 // Every panel lists on a bare State, with no window; the acts that need no worker reach their states
 // (src/md/infrastructure/debug-panels.md).
@@ -17,6 +18,8 @@ the_debug_panels_list_and_act_without_a_window :: proc(t: ^testing.T) {
 	app, _ := memory.new(App)
 	defer memory.free(app)
 	app.source = .Demo
+	ui.init(&app.main.state, nil, nil)
+	defer ui.destroy(&app.main.state)
 	defer {
 		build_log_destroy(&app.apply.log)
 		free_str(app.apply.failure)
@@ -47,14 +50,21 @@ the_debug_panels_list_and_act_without_a_window :: proc(t: ^testing.T) {
 
 	// a long log: the oldest lines go, the count goes on
 	testing.expect_value(t, debug.press(&s, "Apply/Log/Add lines"), "")
-	testing.expect(t, app.apply.log.lines.count <= LOG_KEPT + 1000, "the log keeps its bound")
-	testing.expect(t, app.apply.log.next > u64(LOG_KEPT), "every line is counted")
+	view := &app.apply.log.view
+	headless := session.start(t, {user = app, build = proc(s: ^session.Session) {
+		_ = ui.drain_posts(&(^App)(s.user).main.state)
+	}})
+	session.wait_until(headless, proc(s: ^session.Session) -> bool {
+		return (^App)(s.user).apply.log.view.data.revision > 0
+	}, "the build log snapshot")
+	testing.expect_value(t, len(view.data.rows), LOG_KEPT)
+	testing.expect(t, view.data.revision > u64(LOG_KEPT), "every line is counted")
 
 	// a build that fails: the window's own failure, its lines kept to read
 	testing.expect_value(t, debug.press(&s, "Apply/Fail the build"), "")
 	testing.expect_value(t, app.apply.stage, Stage.Idle)
 	testing.expect_value(t, app.apply.failure, SIMULATED)
-	testing.expect(t, app.apply.log.lines.count > 0, "the failed build's lines stay")
+	testing.expect(t, len(view.data.rows) > 0, "the failed build's lines stay")
 
 	// an index that fails, then is dropped: a new session's
 	testing.expect_value(t, debug.press(&s, "Indexes/Time zones/Fail it"), "")

@@ -36,10 +36,12 @@ draft ─▶ evaluate ─▶ review ─▶ build ─▶ try ─▶ keep ─▶ r
   build), what a build prints, and nix's messages, as a terminal would show them. A person who waits on a long build
   sees that it moves; a person whose build failed reads where.
 - The lines are the same log that makes the progress: no second `nix` process, no `nix log` afterwards.
-- The worker keeps the lines and posts them with the progress, ten times a second at most, then the rest at the end.
-  The window keeps the last `LOG_KEPT` lines: a build of the whole system prints millions, and nobody reads them all.
-- The view is a virtual list: a frame builds the lines in view, not the thousands kept. It follows the end until the
-  person scrolls up, and again once they scroll back to the end.
+- The build worker numbers the lines in arrival order. It sends a snapshot of the last `LOG_KEPT` lines
+  with progress at most ten times per second and sends any final change when the build ends.
+  The worker prepares the copy text and row index so the window only swaps snapshots.
+- Trame's `ui.log_view` follows the last line until the reader scrolls up or selects lines.
+  Sequence numbers keep the selection stable as older lines expire. A new build resets the selection
+  and rejects late snapshots from the previous build.
 - After a failure the lines stay until the next build: "Details" is still in the bar, beside the changes.
 - Refused: a log file (a path the person must open, and the disk at each line), and a panel always shown (the bar is
   one line on purpose: window.md).

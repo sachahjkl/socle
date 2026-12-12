@@ -1,0 +1,67 @@
+#module socle
+
+#import "std:memory"
+#import "std:testing"
+#import "trame:testkit/session"
+#import "trame:ui"
+
+@(test)
+build_details_copy_across_progress_and_failure :: proc(t: ^testing.T) {
+	app, _ := memory.new(App)
+	defer memory.free(app)
+	app.apply.stage = .Preparing
+	l := &app.apply.log
+	l.open = true
+	defer build_log_destroy(l)
+	log := Nix_Log{keep_lines = true}
+	nix_log_init(&log)
+	defer nix_log_destroy(&log)
+	_ = nix_log_line(&log, `@nix {"action":"start","id":1,"type":105,"text":"building"}`)
+	_ = nix_log_line(&log, `@nix {"action":"result","id":1,"type":101,"fields":["output ###1"]}`)
+	first := nix_log_snapshot(&log, 0)
+	testing.expect(t, ui.log_publish(&l.view, &first))
+	s := session.start(t, {user = app, size = {600, 320}, build = proc(s: ^session.Session) {
+		build_log_panel((^App)(s.user), 16)
+	}})
+	session.wait_text(s, "output ###1")
+	session.key(s, .Tab)
+	session.key(s, .Home)
+	session.key(s, .Down, {.Shift})
+	_ = nix_log_line(&log, `@nix {"action":"msg","level":0,"msg":"failed"}`)
+	last := nix_log_snapshot(&log, 0)
+	testing.expect(t, ui.log_publish(&l.view, &last))
+	app.apply.stage = .Idle
+	app.apply.failure = "failed"
+	failure := session.wait_text(s, "failed")
+	output := session.wait_text(s, "output ###1")
+	if output != nil && failure != nil {
+		img := session.capture(s)
+		y := int(session.center(output).y)
+		bg := session.pixel(img, 400, y)
+		testing.expect(t, !session.near(bg, session.pixel(img, 400, int(session.center(failure).y))), "selection is visible")
+		testing.expect(t, session.count_other(img, {10, y-5}, {150, y+5}, bg) > 20, "selected text is visible")
+	}
+	session.key(s, .C, {.Ctrl})
+	testing.expect_value(t, session.clipboard(s), "building\noutput ###1")
+	session.key(s, .A, {.Ctrl})
+	session.key(s, .C, {.Ctrl})
+	testing.expect_value(t, session.clipboard(s), "building\noutput ###1\nfailed")
+	build_log_clear(l)
+	testing.expect(t, l.open && l.view.cursor == 0 && len(l.view.data.rows) == 0)
+}
+
+@(test)
+build_log_keeps_the_tail_of_a_burst :: proc(t: ^testing.T) {
+	log := Nix_Log{keep_lines = true}
+	nix_log_init(&log)
+	for i in 0 ..< LOG_KEPT + 1500 {
+		_ = nix_log_line(&log, `@nix {"action":"msg","level":3,"msg":"building"}`)
+	}
+	_ = nix_log_line(&log, `@nix {"action":"msg","level":3,"msg":"done"}`)
+	data := nix_log_snapshot(&log, 0)
+	nix_log_destroy(&log)
+	defer ui.log_snapshot_destroy(&data)
+	testing.expect_value(t, len(data.rows), LOG_KEPT)
+	testing.expect_value(t, data.rows[0].sequence, u64(1502))
+	testing.expect_value(t, data.rows[LOG_KEPT-1].text, "done")
+}

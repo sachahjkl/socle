@@ -133,57 +133,54 @@ Apply :: struct {
 // The lines of the last build that the window keeps (apply.md, "The build's details"), and the lines dropped at once
 // when there are more: a drop is a copy of the rest, so it happens once in a while, not at each line.
 LOG_KEPT :: 4000
-@(private = "file") LOG_DROP :: 1000
 
-// The last build's lines, the person's to unfold (apply.md, "The build's details").
 Build_Log :: struct {
-	lines:   collections.Array(string),   // owned
-	ids:     collections.Array(u64),      // each line's identity in the list (its number since the build began)
-	next:    u64,
-	version: u64,               // moves with each change of the lines: the list's ids_version
-	shown:   u64,               // the version the view followed to its end
-	vl:      ui.Virtual_List,
-	open:    bool,
+	view: ui.Log_View,
+	requested: u64,
+	open: bool,
 }
 
 build_log_clear :: proc(l: ^Build_Log) {
-	for s in collections.to_slice(&l.lines) { free_str(s) }
-	collections.clear(&l.lines)
-	collections.clear(&l.ids)
-	l.next = 0
-	l.version += 1
+	generation := l.view.filter.generation + 1
+	build_log_destroy(l)
+	l.view.filter.generation = generation
+	l.requested = 0
 }
 
 build_log_destroy :: proc(l: ^Build_Log) {
-	build_log_clear(l)
-	collections.destroy(&l.lines)
-	collections.destroy(&l.ids)
-	ui.vlist_destroy(&l.vl)
+	ui.log_view_destroy(&l.view)
 }
 
-// Lines added at the end, the log's now; the oldest dropped past LOG_KEPT.
-build_log_add :: proc(l: ^Build_Log, lines: []string) {
-	if len(lines) == 0 { return }
-	if l.lines.allocator.procedure == nil { l.lines.allocator = context.allocator }
-	if l.ids.allocator.procedure == nil { l.ids.allocator = context.allocator }
-	for s in lines {
-		_ = collections.append(&l.lines, s)
-		_ = collections.append(&l.ids, l.next)
-		l.next += 1
-	}
-	if over := l.lines.count - LOG_KEPT; over >= LOG_DROP {
-		sl := collections.to_slice(&l.lines)
-		id_sl := collections.to_slice(&l.ids)
-		for s in sl[:over] { free_str(s) }
-		remain := l.lines.count - over
-		for i in 0 ..< remain {
-			sl[i] = sl[i + over]
-			id_sl[i] = id_sl[i + over]
+@(private = "file")
+Sample_Log :: struct {
+	log: ^Build_Log,
+	generation, count: u64,
+	stress: bool,
+	snapshot: ui.Log_Snapshot,
+}
+
+sample_log :: proc(app: ^App, count: u64, stress: bool) {
+	l := &app.apply.log
+	if count <= l.requested { return }
+	l.requested = count
+	job := alloc_clone(Sample_Log{log = l, generation = l.view.filter.generation, count = count, stress = stress})
+	ui.task(&app.main.state, proc(data: rawptr) {
+		j := (^Sample_Log)(data)
+		rows, _ := memory.make_slice(ui.Log_Record, min(int(j.count), LOG_KEPT), context.temp_allocator)
+		for &row, i in rows {
+			row.sequence = j.count - u64(len(rows)) + u64(i+1)
+			row.text = j.stress ? fmt.temp("debug> line {} of a long build", row.sequence-1) : DEMO_LOG[i]
 		}
-		l.lines.count = remain
-		l.ids.count = remain
-	}
-	l.version += 1
+		j.snapshot = ui.log_snapshot(rows, LOG_KEPT, j.count, {generation = j.generation})
+	}, proc(data: rawptr, _: u64) {
+		j := (^Sample_Log)(data)
+		_ = ui.log_publish(&j.log.view, &j.snapshot)
+		memory.free(j)
+	}, job, proc(data: rawptr) {
+		j := (^Sample_Log)(data)
+		ui.log_snapshot_destroy(&j.snapshot)
+		memory.free(j)
+	})
 }
 
 // A new apply: its state from zero, the log's lines emptied but its place on screen kept.
@@ -224,7 +221,7 @@ apply_start :: proc(app: ^App) {
 	apply_reset(app, {stage = .Preparing, now = app.apply.now, started_ms = ui.now_ms(), summary = summary_of(app)})
 	build_log_clear(&app.apply.log)
 	if app.source == .Demo { return }
-	ui.task(&app.main.state, build_work, build_done, alloc_clone(Build{app = app, folder = app.folder, host = app.host, target = app.target}), build_lost)
+	ui.task(&app.main.state, build_work, build_done, alloc_clone(Build{app = app, folder = app.folder, host = app.host, target = app.target, generation = app.apply.log.view.filter.generation}), build_lost)
 }
 
 // A home's version made the running one: its own activation, as the person (targets.md: no root, no countdown; a
@@ -280,10 +277,7 @@ apply_step :: proc(app: ^App) {
 		if app.source == .Demo {
 			// (the demo's lines come with its clock, as a build's would)
 			want := min(int(apply_fraction(app) * f32(len(DEMO_LOG))), len(DEMO_LOG))
-			for int(app.apply.log.next) < want {
-				line := [1]string{clone_str(DEMO_LOG[app.apply.log.next])}
-				build_log_add(&app.apply.log, line[:])
-			}
+			sample_log(app, u64(want), false)
 			if apply_fraction(app) >= 1 { apply_built(app, "/nix/store/demo-system") }
 		}
 	case .Trying:
@@ -406,14 +400,15 @@ Build :: struct {
 	target:       Target,
 	log:          Nix_Log,   // the worker's own
 	posted_ms:    f64,
-	rest:         []string,  // the lines said after the last post: the end's (build_done)
+	generation: u64,
+	rest: ui.Log_Snapshot,
 }
 
-// What the worker posts: the progress and the lines since the last post, the window's to keep.
+// Progress can change without a new line.
 @(private = "file")
 Build_Post :: struct {
 	progress: Progress,
-	lines:    []string,
+	snapshot: ui.Log_Snapshot,
 }
 
 @(private = "file")
@@ -422,8 +417,8 @@ build_work :: proc(data: rawptr) {
 	// (a flake in git sees only the files git knows: socle adds its own, and the person's code: README.md, "Subtleties")
 	add := run({"git", "-C", b.folder, "add", "-A", "--", "socle", "custom", "flake.lock", "flake.nix"})
 	free_str(add.stdout); free_str(add.stderr)
-	nix_log_init(&b.log)
 	b.log.keep_lines = true
+	nix_log_init(&b.log)
 	target := b.target == .Home ? fmt.temp("{}#homeConfigurations.\"{}\".activationPackage", b.folder, b.host) : fmt.temp("{}#nixosConfigurations.{}.config.system.build.toplevel", b.folder, b.host)
 	r := run_lines({"nix", "build", "--no-link", "--print-out-paths", "--no-warn-dirty", "--log-format", "internal-json", "-v", target}, "", build_line, b)
 	if r.ok {
@@ -433,7 +428,7 @@ build_work :: proc(data: rawptr) {
 		b.why = clone_str(msg != "" ? msg : "nix build failed")
 	}
 	free_str(r.stdout); free_str(r.stderr)
-	b.rest = nix_log_take(&b.log)
+	b.rest = nix_log_snapshot(&b.log, b.generation)
 	nix_log_destroy(&b.log)
 }
 
@@ -448,7 +443,7 @@ build_line :: proc(user: rawptr, text: string) {
 		p, _ := memory.new(Build_Post)
 		p.progress = b.log.progress
 		p.progress.doing = clone_str(b.log.progress.doing)
-		p.lines = nix_log_take(&b.log)
+		p.snapshot = nix_log_snapshot(&b.log, b.generation)
 		if !ui.post(&b.app.main.state, progress_post, p) { build_post_free(p) }
 	}
 }
@@ -456,8 +451,7 @@ build_line :: proc(user: rawptr, text: string) {
 @(private = "file")
 build_post_free :: proc(p: ^Build_Post) {
 	free_str(p.progress.doing)
-	for s in p.lines { free_str(s) }
-	if len(p.lines) > 0 { memory.free(p.lines) }
+	ui.log_snapshot_destroy(&p.snapshot)
 	memory.free(p)
 }
 
@@ -468,8 +462,7 @@ progress_post :: proc(data: rawptr, _: u64) {
 	if app != nil && app.apply.stage == .Preparing {
 		free_str(app.apply.progress.doing)
 		app.apply.progress = p.progress
-		build_log_add(&app.apply.log, p.lines)
-		if len(p.lines) > 0 { memory.free(p.lines) }
+		if p.snapshot.revision != 0 { _ = ui.log_publish(&app.apply.log.view, &p.snapshot) }
 		memory.free(p)
 		return
 	}
@@ -481,21 +474,17 @@ build_done :: proc(data: rawptr, _: u64) {
 	b := (^Build)(data)
 	app := b.app
 	if app.apply.stage == .Preparing {
-		build_log_add(&app.apply.log, b.rest)
+		if b.rest.revision != 0 { _ = ui.log_publish(&app.apply.log.view, &b.rest) }
 		if b.why != "" { apply_failed(app, b.why) } else { apply_built(app, b.path) }
-	} else {
-		for s in b.rest { free_str(s) }
 	}
-	if len(b.rest) > 0 { memory.free(b.rest) }
-	free_str(b.path); free_str(b.why)
-	memory.free(b)
+	build_lost(b)
 }
 
 @(private = "file")
 build_lost :: proc(data: rawptr) {
 	b := (^Build)(data)
-	for s in b.rest { free_str(s) }
-	if len(b.rest) > 0 { memory.free(b.rest) }
+	ui.log_snapshot_destroy(&b.rest)
+	free_str(b.path); free_str(b.why)
 	memory.free(b)
 }
 

@@ -40,6 +40,11 @@ sets one at the first login, or an administrator sets it with `passwd`.
 3. **Prepare and apply** downloads and builds. The bottom bar shows the progress. An administrator's password is
    asked once, then not again for five minutes.
 
+During a build or after a failure, open **Details** to read the last 4,000 lines in order.
+Click a line to pause scrolling. Hold **Shift** and click another line to select a range.
+Press **Ctrl+A** to select all retained lines. Press **Ctrl+C** to copy the selection.
+Press **End** to follow new lines again.
+
 When a version is kept, Socle records it in its folder's git history, with the review's words as its message.
 
 ## History

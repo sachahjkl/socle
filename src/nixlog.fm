@@ -5,7 +5,7 @@
 
 #import "std:collections"
 #import "std:encoding/json"
-#import "std:memory"
+#import "trame:ui"
 #import "std:strings"
 
 Nix_Log :: struct {
@@ -13,17 +13,16 @@ Nix_Log :: struct {
 	bytes:      collections.Map(u64, i64),   // a download's bytes done
 	progress:   Progress,
 	errors:     strings.Builder,
-	// The lines a person reads (what starts, what a build prints, the messages), owned, since the reader last took
-	// them (nix_log_take); kept only with `keep_lines`: a reader that never takes them would hold the whole build.
 	keep_lines: bool,
-	lines:      collections.Array(string),
+	lines: collections.Array(ui.Log_Record),
+	sequence, sent: u64,
 }
 
 nix_log_init :: proc(l: ^Nix_Log) {
 	l.kinds = collections.map_make(u64, int, 16)
 	l.bytes = collections.map_make(u64, i64, 16)
 	l.errors = strings.builder_make()
-	l.lines = collections.array_make(string)
+	if l.keep_lines { l.lines = collections.array_make(ui.Log_Record) }
 }
 
 nix_log_destroy :: proc(l: ^Nix_Log) {
@@ -31,18 +30,14 @@ nix_log_destroy :: proc(l: ^Nix_Log) {
 	collections.destroy(&l.bytes)
 	free_str(l.progress.doing)
 	strings.destroy(&l.errors)
-	for s in collections.to_slice(&l.lines) { free_str(s) }
+	for row in collections.to_slice(&l.lines) { free_str(row.text) }
 	collections.destroy(&l.lines)
 }
 
-// The lines said since the last take, the caller's now (nil: none).
-nix_log_take :: proc(l: ^Nix_Log) -> []string {
-	if l.lines.count == 0 { return nil }
-	sl := collections.to_slice(&l.lines)
-	out, _ := memory.make_slice(string, len(sl))
-	for s, i in sl { out[i] = s }
-	collections.clear(&l.lines)
-	return out
+nix_log_snapshot :: proc(l: ^Nix_Log, generation: u64) -> ui.Log_Snapshot {
+	if l.sent == l.sequence { return {} }
+	l.sent = l.sequence
+	return ui.log_snapshot(collections.to_slice(&l.lines), LOG_KEPT, l.sequence, {generation = generation})
 }
 
 @(private = "file")
@@ -50,7 +45,15 @@ nix_log_keep :: proc(l: ^Nix_Log, text: string) {
 	if !l.keep_lines { return }
 	t := strings.trim_right_space(strip_colours(text))
 	if t == "" { return }
-	_ = collections.append(&l.lines, clone_str(t))
+	// Amortize compaction across a burst, even when Nix outruns progress posts.
+	if l.lines.count >= LOG_KEPT + 1000 {
+		rows := collections.to_slice(&l.lines)
+		for row in rows[:1000] { free_str(row.text) }
+		for i in 0 ..< LOG_KEPT { rows[i] = rows[i+1000] }
+		l.lines.count = LOG_KEPT
+	}
+	l.sequence += 1
+	_ = collections.append(&l.lines, ui.Log_Record{sequence = l.sequence, text = clone_str(t)})
 }
 
 // The errors that nix said, colours removed.

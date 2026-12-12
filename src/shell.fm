@@ -270,7 +270,7 @@ changes_bar :: proc(app: ^App, em: f32) {
 			}
 			ui.spacer(ui.fill())
 			// (the lines of a build that failed stay to be read: apply.md, "The build's details")
-			if app.apply.failure != "" && app.apply.log.lines.count > 0 {
+			if app.apply.failure != "" && len(app.apply.log.view.data.rows) > 0 {
 				details_button(app, em)
 				ui.spacer(ui.px(em * 0.5))
 			}
@@ -316,38 +316,26 @@ details_button :: proc(app: ^App, _: f32) {
 @(private = "file") LOG_HEIGHT_EM :: f32(14)
 @(private = "file") LOG_TEXT      :: f32(0.86)
 
-// The build's lines (apply.md, "The build's details"): a virtual list of the lines kept, which follows the end until the
-// person scrolls up.
 @(private = "file")
+build_log_row :: proc(record: ui.Log_Record, user: rawptr) {
+	em := (^f32)(user)^
+	ui.next({width = ui.fill(), height = ui.fill(), font = ui.mono_font(), font_size = math.round(em * LOG_TEXT), text_pad = math.round(em * 1.2)})
+	b := ui.build_box({.Draw_Text}, "###message")
+	b.text = record.text
+}
+
 build_log_panel :: proc(app: ^App, em: f32) {
 	l := &app.apply.log
 	if !l.open { return }
-	if app.apply.stage != .Preparing && !(app.apply.stage == .Idle && app.apply.failure != "" && l.lines.count > 0) { return }
+	if app.apply.stage != .Preparing && !(app.apply.stage == .Idle && app.apply.failure != "" && len(l.view.data.rows) > 0) { return }
 	// (sunk in a well: the page above and the bar below are not one surface with it)
 	ui.next({width = ui.fill(), height = ui.px(math.round(em * LOG_HEIGHT_EM)), axis = .Y, radius = 0, bg = ui.color("well")})
 	if ui.column(flags = {.Draw_Background, .Draw_Side_Top}, id = "###build_log_panel") {
-		// (at the end at the last layout, or never laid out: the new lines are followed)
-		at_end := true
-		view := em * LOG_HEIGHT_EM
-		if prev := ui.prev_box("###build_log"); prev != nil {
-			at_end = prev.view_target.y + prev.size.y >= prev.view_bounds.y - em
-			view = prev.size.y
-		}
-		size := math.round(em * LOG_TEXT)
+		scale := em
 		ui.next({width = ui.fill(), height = ui.fill()})
-		lines := collections.to_slice(&l.lines)
-		if rows, ok := ui.vlist("###build_log", &l.vl, collections.to_slice(&l.ids), ids_version = l.version); ok {
-			for i in rows.first ..< rows.last {
-				ui.next({width = ui.fill(), height = ui.px(math.round(size * 1.55)), font = ui.mono_font(), font_size = size, text_pad = math.round(em * 1.2)})
-				b := ui.build_box({.Draw_Text}, ui.vlist_row_name(i))
-				b.text = lines[i]
-			}
-		}
-		// (after the build: the list's height counts the new lines then. A place past the end is not clamped, and a view
-		// there builds no row)
-		if at_end && l.shown != l.version {
-			ui.vlist_scroll_to(&l.vl, max(f32(0), ui.vlist_total(&l.vl) - view))
-			l.shown = l.version
+		action := ui.log_view("###build_log", &l.view, {draw_row = build_log_row, user = &scale, row_height = math.round(math.round(em * LOG_TEXT) * 1.55)})
+		if action.kind == .Copy {
+			if send := ui.current_state().clipboard_set; send != nil { send(action.text) }
 		}
 	}
 }
