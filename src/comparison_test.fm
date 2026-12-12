@@ -1,0 +1,80 @@
+#module socle
+
+#import "std:memory"
+#import "std:strings"
+#import "std:testing"
+#import "trame:testkit/session"
+
+@(test)
+comparison_rejects_late_answers :: proc(t: ^testing.T) {
+	app, _ := memory.new(App)
+	defer memory.free(app)
+	app.committed = layer_parse(`{"values":{"name":"saved"}}`)
+	app.draft = layer_parse(`{"values":{"name":"draft"}}`)
+	defer layer_destroy(&app.draft)
+	defer layer_destroy(&app.committed)
+	c := &app.comparison
+	defer comparison_cancel(c)
+	old := comparison_job(app)
+	layer_unset(&app.draft, {"name"})
+	layer_set_template(&app.draft, "latest")
+	layer_destroy(&app.committed)
+	app.committed = layer_clone(app.draft)
+	comparison_cancel(c)
+
+	current := comparison_job(app)
+	comparison_work(current)
+	comparison_done(current, 0)
+	comparison_work(old)
+	testing.expect(t, strings.contains(old.doc.patch, "saved") && strings.contains(old.doc.patch, "draft"))
+	testing.expect(t, old.doc.added == 1 && old.doc.removed == 1 && old.doc.numbered)
+	comparison_done(old, 0)
+	testing.expect(t, c.ready && c.message != "" && len(c.doc.lines) == 0, "the newer layers are identical")
+}
+
+@(test)
+review_compares_without_applying :: proc(t: ^testing.T) {
+	app := open({args = {"--demo"}, headless = true})
+	if app == nil { testing.expect(t, false, "headless demo"); return }
+	testing.cleanup(t, proc(p: rawptr) { close((^App)(p)) }, app)
+	s := session.attach(t, {win = app.main.win, state = &app.main.state, user = app,
+		frame = proc(p: rawptr) { frame((^App)(p)) }})
+	layer_set_template(&app.draft, "test-template")
+	draft_changed(app)
+	before := layer_text(app.draft)
+	defer free_str(before)
+	saved := layer_text(app.committed)
+	defer free_str(saved)
+	session.wait_box(s, "changes_review")
+	session.click(s, "changes_review")
+	session.wait_box(s, "review_compare")
+	session.click(s, "review_compare")
+	session.wait_box(s, "settings_diff")
+	testing.expect(t, session.find(s, "settings_diff").size.y > 100, "the comparison has room for several lines")
+	session.click_text(s, "Side by side")
+	for i in 0 ..< 10 {
+		if session.focused(s) == session.find(s, "settings_diff") { break }
+		session.key(s, .Tab)
+	}
+	testing.expect_value(t, session.focused_name(s), "settings_diff")
+	session.key(s, .Down)
+	session.key(s, .Right)
+	c := &app.comparison
+	testing.expect(t, c.review.side == .New, "Right selects the draft")
+	testing.expect_value(t, c.layout, 1)
+	testing.expect_value(t, c.review.selected, 1)
+	testing.expect(t, c.review.layout == .Split, "split mode")
+	session.click_text(s, "Unified")
+	testing.expect(t, c.review.layout == .Stacked && c.review.selected > 0, "selection survives a layout change")
+	session.key(s, .Escape)
+	session.wait_gone(s, "settings_diff")
+	session.frame(s)
+	testing.expect(t, !c.started && session.find(s, "review_compare") != nil, "Escape returns to the review")
+	session.click(s, "review_compare")
+	session.wait_box(s, "settings_diff")
+	testing.expect(t, c.review.selected == 0 && c.review.layout == .Stacked, "a new review starts at the top")
+	session.click(s, "comparison_back")
+	session.wait_gone(s, "settings_diff")
+	testing.expect_value(t, layer_text(app.draft, context.temp_allocator), before)
+	testing.expect_value(t, layer_text(app.committed, context.temp_allocator), saved)
+}

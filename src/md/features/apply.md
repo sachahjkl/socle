@@ -30,6 +30,17 @@ draft ─▶ evaluate ─▶ review ─▶ build ─▶ try ─▶ keep ─▶ r
 
 "At the next start" skips steps 4 and 5: the helper sets the profile and the boot entry, and nothing is activated now.
 
+## Compare settings
+
+The words come first. They include input updates that do not change `socle/system.json`.
+On request, compare the committed layer with the draft in memory. Reading the folder again can race a save.
+The window shares immutable trees with the worker. An edit detaches a tree only while a reader still owns it.
+The worker formats both layers with sorted keys and prepares one document for both layouts.
+The comparison uses no files, external service or staging action.
+
+Returning to the words, closing the review or replacing either layer invalidates the request.
+Only the current request can publish its document. A layout change keeps the selection.
+
 ## The build's details
 
 - The bar's one line says how far the build is. "Details" unfolds the lines behind it: what nix starts (a download, a

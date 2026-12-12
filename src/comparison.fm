@@ -1,0 +1,114 @@
+#module socle
+
+fmt :: #import "std:format"
+#import "std:memory"
+#import "std:strings"
+#import "trame:diff"
+#import "trame:ui"
+
+COMPARISON_VIEW :: "compare_settings"
+
+Comparison :: struct {
+	request: u64,
+	started, ready: bool,
+	layout: int,
+	message: string,
+	doc: diff.Doc,
+	review: diff.Review,
+}
+
+Comparison_Job :: struct {
+	destination: ^Comparison,   // only the delivery callback reads this
+	request: u64,
+	saved, draft: Layer,
+	doc: diff.Doc,
+	message: string,
+}
+
+comparison_cancel :: proc(c: ^Comparison) {
+	diff.doc_destroy(&c.doc)
+	c^ = {request = c.request + 1}
+}
+
+comparison_job :: proc(app: ^App) -> ^Comparison_Job {
+	c := &app.comparison
+	c.started = true
+	return alloc_clone(Comparison_Job{
+		destination = c, request = c.request,
+		saved = layer_snapshot(&app.committed), draft = layer_snapshot(&app.draft),
+	})
+}
+
+comparison_work :: proc(data: rawptr) {
+	j := (^Comparison_Job)(data)
+	old := layer_text(j.saved, context.temp_allocator)
+	new := layer_text(j.draft, context.temp_allocator)
+	layer_destroy(&j.saved)
+	layer_destroy(&j.draft)
+	if len(old) <= 1 || len(new) <= 1 {
+		j.message = "Cannot read the settings."
+		return
+	}
+	if old == new {
+		j.message = "No settings changed in socle/system.json."
+		return
+	}
+	// Bound the quadratic table in diff.between to 64 MiB.
+	a, b := strings.count(old, "\n"), strings.count(new, "\n")
+	if a + 2 > (16 * 1024 * 1024) / (b + 2) {
+		j.message = "Too many lines to compare. Use the list of changes."
+		return
+	}
+	body := diff.between(old, new, context.temp_allocator)
+	if body == "" {
+		j.message = "Cannot compare the settings."
+		return
+	}
+	_ = diff.doc_set(&j.doc, fmt.temp("@@ -1,{} +1,{} @@\n{}", a, b, body))
+}
+
+comparison_done :: proc(data: rawptr, _: u64) {
+	j := (^Comparison_Job)(data)
+	c := j.destination
+	if c.request == j.request {
+		c.doc, c.message, c.ready = j.doc, j.message, true
+		j.doc = {}
+	}
+	comparison_free(data)
+}
+
+comparison_free :: proc(data: rawptr) {
+	j := (^Comparison_Job)(data)
+	layer_destroy(&j.saved)
+	layer_destroy(&j.draft)
+	diff.doc_destroy(&j.doc)
+	memory.free(j)
+}
+
+comparison_view :: proc(v: ^ui.View, app: ^App) {
+	c := &app.comparison
+	if !c.started {
+		ui.view_task_latest(v, "settings", comparison_work, comparison_done, comparison_job(app), comparison_free)
+	}
+	if ui.dialog_body("comparison_body") {
+		if !c.ready {
+			ui.view_not_ready(v)
+			ui.label("Comparing settings…###comparison_wait")
+		} else if c.message != "" {
+			ui.label(fmt.temp("{}###comparison_message", c.message))
+		} else {
+			layouts := [2]string{"Unified", "Side by side"}
+			ui.segmented("###comparison_layout", layouts[:], &c.layout)
+			ui.next({width = ui.fill(), height = ui.px(ui.font_size() * 22)})
+			if ui.column(id = "###comparison_lines") {
+				_ = diff.review_view("###settings_diff", &c.review, {old = c.request, new = c.request}, &c.doc,
+					c.layout == 0 ? .Stacked : .Split)
+			}
+		}
+	}
+	if ui.dialog_buttons("comparison_buttons") {
+		if ui.button("comparison_back", c.ready ? "Back" : "Cancel").clicked {
+			ui.view_end(v, ui.VIEW_CANCELLED)
+		}
+	}
+}

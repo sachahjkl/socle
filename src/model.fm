@@ -8,6 +8,7 @@
 // - The draft is the person's layer (socle/system.json) as a JSON tree; `committed` is the same file at the folder's
 //   last commit. A value shown is the draft's when the draft sets it, else the evaluation's.
 
+#import "base:intrinsics"
 #import "std:collections"
 #import "std:encoding/json"
 fmt :: #import "std:format"
@@ -255,6 +256,7 @@ json_obj_delete :: proc(o: ^json.Object, key: string) {
 
 Layer :: struct {
 	tree: json.Value,   // the whole file: {"socle": 1, "template": ..., "values": {...}}; owned, the heap's
+	refs: ^int,         // nil until the first snapshot
 }
 
 layer_parse :: proc(text: string) -> Layer {
@@ -272,8 +274,26 @@ layer_parse :: proc(text: string) -> Layer {
 }
 
 layer_destroy :: proc(l: ^Layer) {
+	if l.refs != nil {
+		if intrinsics.atomic_sub(l.refs, 1) != 1 { l^ = {}; return }
+		memory.free(l.refs)
+	}
 	json.destroy(&l.tree)
-	l.tree = nil
+	l^ = {}
+}
+
+// A worker can finish after the window closes. Only the window can take new snapshots.
+layer_snapshot :: proc(l: ^Layer) -> Layer {
+	if l.refs == nil { l.refs = alloc_clone(int(1)) }
+	intrinsics.atomic_add(l.refs, 1)
+	return l^
+}
+
+layer_make_writable :: proc(l: ^Layer) {
+	if l.refs == nil || intrinsics.atomic_load(l.refs) == 1 { return }
+	copy := layer_clone(l^)
+	layer_destroy(l)
+	l^ = copy
 }
 
 layer_clone :: proc(l: Layer) -> Layer {
@@ -300,6 +320,7 @@ layer_get :: proc(l: Layer, path: []string) -> json.Value {
 
 // Sets a value under "values", making the objects on the way. `v` becomes the layer's.
 layer_set :: proc(l: ^Layer, path: []string, v: json.Value) {
+	layer_make_writable(l)
 	val := v
 	if len(path) == 0 { json.destroy(&val); return }
 	root, ok := l.tree.(json.Object)
@@ -347,6 +368,7 @@ put_in :: proc(o: ^json.Object, path: []string, v: json.Value) {
 
 // Removes a value under "values", and the objects it leaves empty: the template's or the system's value shows again.
 layer_unset :: proc(l: ^Layer, path: []string) {
+	layer_make_writable(l)
 	root, ok := l.tree.(json.Object)
 	if !ok || len(path) == 0 { return }
 	slot := json_obj_get_ptr(&root, "values")
@@ -376,6 +398,7 @@ remove_in :: proc(o: ^json.Object, path: []string) {
 layer_template :: proc(l: Layer) -> string { return str(at(l.tree, {"template"})) }
 
 layer_set_template :: proc(l: ^Layer, ref: string) {
+	layer_make_writable(l)
 	root, _ := l.tree.(json.Object)
 	json_obj_set(&root, "template", json.String(clone_str(ref)))
 	l.tree = root

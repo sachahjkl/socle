@@ -360,6 +360,7 @@ apply_finished :: proc(app: ^App, at_boot: bool, why: string) {
 			running = !at_boot, default_ = true, path = clone_str(app.apply.path),
 		}
 		layer_destroy(&app.committed)
+		comparison_cancel(&app.comparison)
 		app.committed = layer_clone(app.draft)
 		for entry in app.lock_now.entries {
 			if entry.state != .Occupied { continue }
@@ -615,6 +616,8 @@ views_register_all :: proc(app: ^App) {
 	ui.view_register(vs, REVIEW_VIEW, review_view, ui.View_Options{title = "Review the changes", icon = lucide.LIST_CHECKS,
 		panel = {size_em = {34, 0}},
 		dialog = {width_em = 34}})
+	ui.view_register(vs, COMPARISON_VIEW, comparison_view, ui.View_Options{title = "Saved settings and draft",
+		panel = {size_em = {62, 0}}, dialog = {width_em = 62}})
 	ui.view_register(vs, KEEP_VIEW, keep_view, ui.View_Options{title = "Keep this version?", icon = lucide.SHIELD_CHECK,
 		panel = {size_em = {28, 0}},
 		dialog = {width_em = 28}})
@@ -633,6 +636,10 @@ review_view :: proc(v: ^ui.View, app: ^App) {
 	em := ui.font_size()
 	changes := collections.to_slice(&app.changes)
 	if ui.dialog_body("review_body") {
+		if ui.button("review_compare", "Compare settings").clicked {
+			ui.view_open(ui.state_views(&app.main.state), COMPARISON_VIEW, app)
+		}
+		ui.spacer(ui.px(em * 0.6))
 		for c, i in changes {
 			ui.next({width = ui.fill(), height = ui.children_sum(), axis = .X, cross = .Center})
 			if ui.row(id = fmt.temp("###change{}", i)) {

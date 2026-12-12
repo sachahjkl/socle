@@ -144,6 +144,7 @@ load_done :: proc(data: rawptr, _: u64) {
 	if l.state == .Ready || l.state == .Failed {
 		layer_destroy(&app.draft)
 		layer_destroy(&app.committed)
+		comparison_cancel(&app.comparison)
 		app.draft = layer_parse(l.draft)
 		app.committed = layer_parse(l.committed)
 		layer_destroy(&app.machine)
@@ -352,6 +353,7 @@ link_target :: proc(path: string) -> string {
 // The draft changed: its file is written at once (no Save button), the changes made again, and an evaluation asked
 // for a moment after the last change.
 draft_changed :: proc(app: ^App) {
+	comparison_cancel(&app.comparison)
 	changes_update(app)
 	if app.source != .Folder { return }
 	text := layer_text(app.draft)
@@ -484,6 +486,7 @@ demo_load :: proc(app: ^App) {
 	app.info = info
 	layer_destroy(&app.draft)
 	layer_destroy(&app.committed)
+	comparison_cancel(&app.comparison)
 	app.draft = layer_parse(DEMO_LAYER)
 	app.committed = layer_parse(DEMO_LAYER)
 	layer_destroy(&app.machine)

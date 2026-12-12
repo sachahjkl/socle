@@ -64,6 +64,9 @@ build :: proc(h: ^host.Host, size: host.Vec2) {
 	// (in the build: what moves with the clock asks for its frames and its wakes here)
 	apply_step(app)
 	evaluator_step(app)
+	if _, ended := ui.view_ended(ui.state_views(&app.main.state), COMPARISON_VIEW); ended {
+		comparison_cancel(&app.comparison)
+	}
 	ui.next({width = ui.fill(), height = ui.fill(), axis = .Y})
 	if ui.column(id = "###app") {
 		top_bar(app, em)

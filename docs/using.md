@@ -32,6 +32,13 @@ sets one at the first login, or an administrator sets it with `passwd`.
 ## Review and apply
 
 1. **Review and apply** lists every change in words.
+   Select **Compare settings** to compare the last applied version of `socle/system.json` with the draft.
+   **Unified** marks removed lines with `-` and added lines with `+`.
+   **Side by side** shows the saved settings on the left and the draft on the right.
+   Press **Tab** to focus the comparison. Use **↑** and **↓** to move between lines.
+   Use **←** and **→** to choose a side. Press **Esc** to return to the list.
+   The comparison stays on this computer. It does not change any settings.
+   Source updates appear in the list even when the settings are identical.
 2. Choose when:
    - **Now, on trial**: the new version runs at once. A dialog counts down from 60 seconds. **Keep** keeps it; **Go
      back now**, or no answer, runs the version before again.
