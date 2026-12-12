@@ -623,9 +623,15 @@ commit_lost :: proc(data: rawptr) { memory.free((^Commit)(data)) }
 
 views_register_all :: proc(app: ^App) {
 	vs := ui.state_views(&app.main.state)
-	ui.view_register(vs, REVIEW_VIEW, review_view, ui.View_Options{title = "Review the changes", icon = lucide.LIST_CHECKS, width_em = 34})
-	ui.view_register(vs, KEEP_VIEW, keep_view, ui.View_Options{title = "Keep this version?", icon = lucide.SHIELD_CHECK, width_em = 28})
-	ui.view_register(vs, EXPORT_VIEW, export_view, ui.View_Options{title = "Save as a template", icon = lucide.SAVE, width_em = 32})
+	ui.view_register(vs, REVIEW_VIEW, review_view, ui.View_Options{title = "Review the changes", icon = lucide.LIST_CHECKS,
+		panel = {size_em = {34, 0}},
+		dialog = {width_em = 34}})
+	ui.view_register(vs, KEEP_VIEW, keep_view, ui.View_Options{title = "Keep this version?", icon = lucide.SHIELD_CHECK,
+		panel = {size_em = {28, 0}},
+		dialog = {width_em = 28}})
+	ui.view_register(vs, EXPORT_VIEW, export_view, ui.View_Options{title = "Save as a template", icon = lucide.SAVE,
+		panel = {size_em = {32, 0}},
+		dialog = {width_em = 32}})
 }
 
 review_open :: proc(app: ^App) {
