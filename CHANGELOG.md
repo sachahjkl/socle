@@ -3,6 +3,18 @@
 All notable changes to socle are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the versions follow [semantic versioning](https://semver.org/).
 
+## [0.14.0] - 2026-12-12 23:11
+
+### Added
+- **Compare settings before applying**: review the saved settings and the draft in one list or side by side.
+- **Copy build output.** In Details, select and copy lines while a build runs or after it fails.
+
+### Changed
+- **Installer navigation**: Back keeps your choices. A late validation cannot advance a page or repeat an installation.
+
+### Fixed
+- **Nix configuration.** Systems and homes with no non-free packages now evaluate with Nixpkgs 26.11.
+
 ## [0.13.0] - 2026-12-07 06:15
 
 ### Added
@@ -147,6 +159,7 @@ and the versions follow [semantic versioning](https://semver.org/).
 - **The site and the film**: socle.froment.software presents socle with a film of its window, driven as a person uses it.
 - **The design of socle**: what it does and how, in the intent (src/md), with ten mockups of its screens and its mark.
 
+[0.14.0]: https://github.com/sachahjkl/socle/releases/tag/v0.14.0
 [0.13.0]: https://github.com/sachahjkl/socle/releases/tag/v0.13.0
 [0.12.6]: https://github.com/sachahjkl/socle/releases/tag/v0.12.6
 [0.12.5]: https://github.com/sachahjkl/socle/releases/tag/v0.12.5
