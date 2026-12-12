@@ -24,7 +24,8 @@ window shows the old index until a new one is ready.
 
 A package whose licence is not free shows "Not free". Its addition also sets `socle.unfree.<name> = true`, which the
 library gives to `nixpkgs.config.allowUnfreePredicate`. There is no global "allow every non-free package": the person
-sees each one.
+sees each one. With no accepted licences, omit the predicate entirely. A conditional value inside the
+Nixpkgs configuration can leave a declared option without a value.
 
 ## What the page shows first
 

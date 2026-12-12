@@ -52,6 +52,10 @@ socle.
 
 ## Subtleties
 
+- Nix reads Trame directly from the store. The application owns the build directory so two builds can share
+  the same read-only toolkit without sharing generated files. The flake needs no Git submodules, so a managed
+  folder can lock a local path without editing its lock file or overriding the user's Nix settings.
+
 - A switch can stop the session: a new display manager, a new graphics driver. The helper runs the switch in a
   systemd unit of its own, and writes its result. If the window dies, the next start reads the result.
 - A layer's priority goes on each option, never on a whole tree: a person's `users.users.ada` must not discard the

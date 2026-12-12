@@ -312,9 +312,7 @@ in {
       installer.succeed(
           "mkdir -p /tmp/folder && cp -r --no-preserve=mode ${installRoot}/. /tmp/folder/",
           "cp --no-preserve=mode ${flake} /tmp/folder/flake.nix",
-          # (Nix 2.34 writes socle's "submodules" into the lock of a path: input, then refuses to read it: the folder's
-          # lock without it. A real folder names socle by git+https, which takes it)
-          "nix flake lock path:/tmp/folder && sed -i '/\"submodules\": true,/d' /tmp/folder/flake.lock",
+          "nix flake lock path:/tmp/folder",
       )
 
       # an install that stops after the format (a module that breaks the system, not the disk's script) leaves /mnt

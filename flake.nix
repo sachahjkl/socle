@@ -7,7 +7,6 @@
   };
 
   inputs = {
-    self.submodules = true;
     nixpkgs.url = "https://flakehub.com/f/NixOS/nixpkgs/0.2611";
     git-hooks = {
       url = "https://flakehub.com/f/cachix/git-hooks.nix/0.1";
@@ -22,7 +21,7 @@
     # the toolkit the program is built on: the same commit as the ext/trame submodule (socletool check says so). An
     # input, not the submodule, for the package: a github: flake comes without its submodules
     trame = {
-      url = "github:sachahjkl/trame/0f08893c2909a7f990199b8380d8d4c25491fd11";
+      url = "github:sachahjkl/trame/eabf98cdcf2fe934207477c1fc266f657babe780";
       inputs.nixpkgs.follows = "nixpkgs";
       inputs.git-hooks.follows = "git-hooks";
     };
@@ -42,6 +41,7 @@
     self,
     nixpkgs,
     git-hooks,
+    trame,
     ...
   }: let
     system = "x86_64-linux";
@@ -57,8 +57,8 @@
     # socle's live images (nix/images.nix)
     images = import ./nix/images.nix {inherit self inputs lib;};
 
-    formula = inputs.trame.packages.${system}.formula;
-    trameNative = inputs.trame.packages.${system}.native;
+    inherit (trame.packages.${system}) formula;
+    trameNative = trame.packages.${system}.native;
 
     runtime = with pkgs; [
       vulkan-loader
@@ -89,13 +89,7 @@
         # (tests/install and tests/template stay: unit tests of the program load them; the toolkit is the input's)
         fileset = lib.fileset.difference ./. (lib.fileset.unions (map lib.fileset.maybeMissing [./site ./build ./docs ./tests/demo ./tests/sample ./tests/bare ./tests/switch ./tests/vm ./tests/home ./ext/trame]));
       };
-      # the toolkit where the build looks for it
-      postUnpack = ''
-        mkdir -p $sourceRoot/ext
-        cp -r ${inputs.trame} $sourceRoot/ext/trame
-        chmod -R u+w $sourceRoot/ext/trame
-      '';
-      # the toolkit's prebuilt native static library: zero Cargo during socle's build
+      TRAME = trame;
       TRAME_NATIVE_PREBUILT = trameNative;
       nativeBuildInputs = [formula pkgs.clang pkgs.lld pkgs.autoPatchelfHook pkgs.copyDesktopItems pkgs.removeReferencesTo];
       buildInputs = [pkgs.fontconfig pkgs.freetype pkgs.stdenv.cc.cc.lib];
@@ -105,9 +99,9 @@
       buildPhase = ''
         runHook preBuild
         mkdir -p build
-        formula build --emit-obj \
-          --collection trame=ext/trame/src \
-          --collection vendor=ext/trame/vendor \
+        formula build --emit obj \
+          --collection trame=$TRAME/src \
+          --collection vendor=$TRAME/vendor \
           tools/socletool -o build/socletool.o
         cc -no-pie build/socletool.o -lm -ldl -lpthread -o build/socletool
         rm -f build/socletool.o

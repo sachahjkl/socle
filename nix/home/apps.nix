@@ -14,6 +14,8 @@ in {
   imports = [../shared/apps.nix];
   config = {
     home.packages = chosen.packages [];
-    nixpkgs.config.allowUnfreePredicate = lib.mkIf (unfree != []) (p: builtins.elem (lib.getName p) unfree);
+    nixpkgs.config = lib.mkIf (unfree != []) {
+      allowUnfreePredicate = p: builtins.elem (lib.getName p) unfree;
+    };
   };
 }

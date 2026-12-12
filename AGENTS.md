@@ -12,7 +12,7 @@ Read first: [README.md](README.md), [src/md/README.md](src/md/README.md) (the in
 
 Every step is a command of `tools/socletool` (`help` lists them). Build `tools/socletool` once:
 
-    mkdir -p build && formula build --emit-obj --collection trame=ext/trame/src --collection vendor=ext/trame/vendor tools/socletool -o build/socletool.o && cc -no-pie build/socletool.o -lm -ldl -lpthread -o build/socletool && rm -f build/socletool.o
+    mkdir -p build && formula build --emit obj --collection trame=ext/trame/src --collection vendor=ext/trame/vendor tools/socletool -o build/socletool.o && cc -no-pie build/socletool.o -lm -ldl -lpthread -o build/socletool && rm -f build/socletool.o
     ./build/socletool <command>
 
 - `build [release]`, `test`, `check`, `changelog new|check|preview`, `ship`, `notes`, `logo`, `site`.

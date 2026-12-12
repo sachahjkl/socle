@@ -16,6 +16,8 @@ in {
   config = {
     environment.systemPackages = chosen.packages programs;
     programs.steam.enable = lib.mkIf (cfg.packages.steam or false) true;
-    nixpkgs.config.allowUnfreePredicate = lib.mkIf (unfree != []) (p: builtins.elem (lib.getName p) unfree);
+    nixpkgs.config = lib.mkIf (unfree != []) {
+      allowUnfreePredicate = p: builtins.elem (lib.getName p) unfree;
+    };
   };
 }

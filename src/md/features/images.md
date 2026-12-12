@@ -5,6 +5,9 @@ system installed by socle starts from.
 
 ## The images
 
+The NixOS installer sets the live image's state version. The installed system keeps its own default because
+its persistent data can outlive several NixOS releases.
+
 socle's flake builds live images (`nix/images.nix`, `nix build .#iso-desktop` and `.#iso-minimal`), on NixOS's own
 live image:
 

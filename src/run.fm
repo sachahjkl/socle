@@ -64,32 +64,15 @@ join :: proc(parts: ..string) -> string {
 // What a program said and how it ended.
 Ran :: process.Ran
 
-// This process's environment for a child. Determinate Nix's lazy trees lock a git source with submodules (socle's own)
-// with a hash that a later evaluation refuses: socle's nix calls do without them (a Nix that has no such setting says
-// so on its standard error, and goes on).
-child_env :: proc() -> []string {
-	env, _ := os.environ_list(context.temp_allocator)
-	out := collections.array_make(string, len(env) + 1, context.temp_allocator)
-	given := ""
-	for e in env {
-		if e == "" { continue }
-		if strings.has_prefix(e, "NIX_CONFIG=") { given = e[len("NIX_CONFIG="):]; continue }
-		_ = collections.append(&out, e)
-	}
-	nix_cfg, _ := strings.concatenate([]string{"NIX_CONFIG=", given, given != "" ? "\n" : "", "lazy-trees = false"}, context.temp_allocator)
-	_ = collections.append(&out, nix_cfg)
-	return collections.to_slice(&out)
-}
-
 // Runs `command` in `dir` ("": this process's) and waits; its output in `allocator`.
 run :: proc(command: []string, dir: string = "", allocator: Allocator = context.allocator) -> Ran {
-	return process.run(command, {dir = dir, env = child_env()}, allocator)
+	return process.run(command, {dir = dir}, allocator)
 }
 
 // Runs `command` with `input` on its standard input (a password: never on its command line, which any process can
 // read), and waits; its output in the temporary memory.
 run_input :: proc(command: []string, input: string) -> Ran {
-	return process.run(command, {env = child_env(), input = input}, context.temp_allocator)
+	return process.run(command, {input = input}, context.temp_allocator)
 }
 
 @(private = "file")
@@ -119,7 +102,7 @@ run_terminal :: proc(command: []string) -> (r: Ran) {
 	r.code = -1
 	out_r, out_w, oerr := process.pipe()
 	if oerr != .None { return }
-	p, e := process.start({command = command, env = child_env(), stdin = os.stdin, stdout = out_w, stderr = os.stderr})
+	p, e := process.start({command = command, stdin = os.stdin, stdout = out_w, stderr = os.stderr})
 	_ = os.close(out_w)
 	if e != .None { _ = os.close(out_r); return }
 	r.started = true
@@ -140,7 +123,7 @@ run_lines :: proc(command: []string, dir: string, line: proc(user: rawptr, text:
 	if perr != .None { return }
 	out_r, out_w, oerr := process.pipe()
 	if oerr != .None { _ = os.close(err_r); _ = os.close(err_w); return }
-	p, e := process.start({command = command, working_dir = dir, env = child_env(), stdout = out_w, stderr = err_w})
+	p, e := process.start({command = command, working_dir = dir, stdout = out_w, stderr = err_w})
 	_ = os.close(err_w)
 	_ = os.close(out_w)
 	if e != .None { _ = os.close(err_r); _ = os.close(out_r); return }
