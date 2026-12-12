@@ -47,6 +47,15 @@ build/trame cdp --port 9333 wait-for socle , click --name about , idle , shot ab
 
 On a machine with no graphics card, point `VK_DRIVER_FILES` at Mesa's software driver (`lvp_icd.x86_64.json`).
 
+## Installer navigation
+
+Use Tab and Shift+Tab to select a button. Press Enter to activate it.
+Back keeps the draft. When the machine is online, Next and Back skip Network.
+On Review, check the disk name and size before you confirm. After a failure, return to Review to try again.
+
+`src/installer_test.fm` runs the navigation controls off screen with the demo machine.
+Socle uses the `ui.Wizard` commands directly to keep the disabled Next button and the separate disk confirmation.
+
 ## The tests in virtual machines
 
 Opt-in: each boots a NixOS and takes minutes. They need KVM. None touches the machine that runs them.

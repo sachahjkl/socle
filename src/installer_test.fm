@@ -1,0 +1,93 @@
+#module socle
+
+#import "std:memory"
+#import "std:testing"
+#import "trame:testkit/session"
+#import "trame:ui"
+
+@(test)
+installer_navigation :: proc(t: ^testing.T) {
+	app, _ := memory.new(App)
+	defer memory.free(app)
+	app.source = .Demo
+	installer_open(app)
+	defer installer_close(app)
+	ins := app.installer
+	s := session.start(t, {user = app, size = {1000, 800}, build = proc(s: ^session.Session) {
+		app := (^App)(s.user)
+		if installer_page(app.installer) != .Language {
+			installer_build(app, 16)
+		} else {
+			wizard_buttons(app, 16)
+		}
+	}})
+	session.frames(s, 2)
+	session.key(s, .Tab)
+	session.key(s, .Return)
+	testing.expect_value(t, installer_page(ins), Install_Page.Disk)
+	session.frames(s, 2)
+	session.click(s, "wizard_back")
+	testing.expect_value(t, installer_page(ins), Install_Page.Language)
+
+	ins.online = false
+	installer_reply(app, ui.wizard_next(&ins.wizard))
+	installer_reply(app, ui.wizard_next(&ins.wizard))
+	testing.expect_value(t, installer_page(ins), Install_Page.Network)
+	ins.online = true
+	installer_reply(app, ui.wizard_next(&ins.wizard))
+	installer_reply(app, ui.wizard_next(&ins.wizard))
+	testing.expect_value(t, installer_page(ins), Install_Page.Disk)
+	session.frames(s, 2)
+	edit := ui.wizard_next(&ins.wizard)
+	session.click(s, "disk_pick0")
+	installer_reply(app, edit)
+	testing.expect(t, ins.disk == 0 && installer_page(ins) == .Disk, "a disk change cancels the pending check")
+	session.click(s, "encrypt")
+	testing.expect(t, ins.encrypt, "encryption selected")
+	ui.line_edit_set(&ins.passphrase, "short")
+	ui.line_edit_set(&ins.passphrase2, "short")
+	installer_reply(app, ui.wizard_next(&ins.wizard))
+	testing.expect_value(t, installer_page(ins), Install_Page.Disk)
+	ui.line_edit_set(&ins.passphrase, "correct horse")
+	installer_reply(app, ui.wizard_next(&ins.wizard))
+	testing.expect_value(t, installer_page(ins), Install_Page.Disk)
+	ui.line_edit_set(&ins.passphrase2, "correct horse")
+	installer_reply(app, ui.wizard_next(&ins.wizard))
+	installer_reply(app, ui.wizard_next(&ins.wizard))
+	testing.expect_value(t, installer_page(ins), Install_Page.Person)
+	ui.line_edit_set(&ins.login, "ada")
+	ui.line_edit_set(&ins.password, "analytical")
+	installer_reply(app, ui.wizard_next(&ins.wizard))
+	testing.expect_value(t, installer_page(ins), Install_Page.Person)
+	ui.line_edit_set(&ins.password2, "analytical")
+	installer_reply(app, ui.wizard_next(&ins.wizard))
+	testing.expect_value(t, installer_page(ins), Install_Page.Template)
+	installer_reply(app, ui.wizard_next(&ins.wizard))
+	testing.expect_value(t, installer_page(ins), Install_Page.Review)
+
+	old := ui.wizard_next(&ins.wizard)
+	installer_back(ins)
+	installer_reply(app, ui.wizard_next(&ins.wizard))
+	current := ui.wizard_next(&ins.wizard)
+	installer_reply(app, old)
+	testing.expect(t, ins.wizard.pending && ins.attempt == 0, "Back cancels the previous confirmation")
+	ui.wizard_changed(&ins.wizard)
+	installer_reply(app, current)
+	testing.expect(t, ins.attempt == 0 && ins.encrypt && ins.disk == 0, "the draft survives without a submission")
+	session.frames(s, 2)
+	session.click(s, "install_go")
+	testing.expect(t, ins.running && ins.attempt == 1, "one simulated install")
+	installer_back(ins)
+	testing.expect_value(t, installer_page(ins), Install_Page.Installing)
+	ins.running = false
+	ins.why = clone_str(SIMULATED)
+	session.frames(s, 2)
+	session.click(s, "install_back")
+	testing.expect_value(t, installer_page(ins), Install_Page.Review)
+	retry := ui.wizard_next(&ins.wizard)
+	installer_reply(app, old)
+	testing.expect(t, ins.attempt == 1 && ins.wizard.pending, "old confirmation cannot retry")
+	installer_reply(app, retry)
+	installer_reply(app, retry)
+	testing.expect(t, ins.attempt == 2 && ins.running, "one retry after failure")
+}

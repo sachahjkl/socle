@@ -154,9 +154,14 @@ installer_debug :: proc(app: ^App) {
 		debug.note("socle runs on a folder: the installer opens with `socle install`.")
 		return
 	}
-	debug.choice("page", &ins.page)
+	page := installer_page(ins)
+	if debug.choice("page", &page) && !ins.running {
+		ui.wizard_changed(&ins.wizard)
+		ins.wizard.finished = page == .Installing
+		ins.wizard.page = ins.wizard.finished ? int(Install_Page.Review) : int(page)
+	}
 	watch_val("time zone", ins.zone)
-	debug.toggle("online", &ins.online)
+	if debug.toggle("online", &ins.online) { ui.wizard_changed(&ins.wizard) }
 	watch_val("disks", ins.disks.count)
 	watch_val("disk", ins.disk)
 	watch_val("step", ins.step)

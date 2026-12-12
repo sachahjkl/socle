@@ -201,7 +201,7 @@ install_script :: proc(t: ^Take) -> string {
 	film.pointer_show(r, true, film.center(film.box(r, "install_scroll"), {0.5, 0.6}))
 	film.hold(r, 1.2)
 	tap(t, "wizard_next", after = 0.8)
-	if t.app.installer.page != .Disk { return fmt.temp("Next led to {}, not to the disk", int(t.app.installer.page)) }
+	if page := socle.installer_page(t.app.installer); page != .Disk { return fmt.temp("Next led to {}, not to the disk", int(page)) }
 	tap(t, "disk_pick0", after = 0.4)
 	tap(t, "encrypt", after = 0.4)
 	tap(t, "passphrase", after = 0.2)
@@ -220,10 +220,10 @@ install_script :: proc(t: ^Take) -> string {
 	film.type_text(r, "analytical", 14)
 	film.hold(r, 0.8)
 	tap(t, "wizard_next", after = 0.8)
-	if t.app.installer.page != .Template { return fmt.temp("the person's page led to {}", int(t.app.installer.page)) }
+	if page := socle.installer_page(t.app.installer); page != .Template { return fmt.temp("the person's page led to {}", int(page)) }
 	tap(t, "template_pick0", after = 0.6)
 	tap(t, "wizard_next", after = 1.6)
-	if t.app.installer.page != .Review { return "the review did not show" }
+	if socle.installer_page(t.app.installer) != .Review { return "the review did not show" }
 	tap(t, "install_go", after = 0.5)
 	for i := 0; i < 400 && !t.app.installer.done; i += 1 { film.hold(r, 0.1) }
 	if !t.app.installer.done { return "the demo's install did not end" }

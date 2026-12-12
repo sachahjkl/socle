@@ -58,7 +58,7 @@ Disk_Info :: struct {
 Wifi :: struct { ssid: string, signal: int, secured: bool }
 
 Installer :: struct {
-	page:        Install_Page,
+	wizard:      ui.Wizard,
 	language:    int,
 	keyboard:    int,
 	zone:        string,   // an IANA name (owned): the language's until the person picks another
@@ -96,6 +96,11 @@ Installer :: struct {
 	why:         string,
 	attempt:     int,
 	started_ms:  f64,
+}
+
+installer_page :: proc(ins: ^Installer) -> Install_Page {
+	if ins.wizard.finished { return .Installing }
+	return Install_Page(ins.wizard.page)
 }
 
 installer_open :: proc(app: ^App) {
@@ -171,6 +176,7 @@ machine_done :: proc(data: rawptr, _: u64) {
 		memory.free(m)
 		return
 	}
+	ui.wizard_changed(&ins.wizard)
 	disks_clear(&ins.disks)
 	collections.destroy(&ins.disks)
 	ins.disks = m.disks
@@ -299,7 +305,7 @@ installer_plan :: proc(ins: ^Installer) -> Plan {
 // What stops the page from going on ("": nothing), in a person's words.
 @(private = "file")
 page_blocked :: proc(ins: ^Installer) -> string {
-	switch ins.page {
+	switch installer_page(ins) {
 	case .Language:
 		// (the language always gives a time zone: nothing to choose before going on)
 	case .Network:
@@ -347,7 +353,7 @@ Install_Post :: struct { step: Install_Step, has_step: bool, progress: Progress 
 installer_start :: proc(app: ^App) {
 	ins := app.installer
 	if ins.running { return }
-	ins.page, ins.running, ins.done = .Installing, true, false
+	ins.running, ins.done = true, false
 	ins.step = .Check
 	free_str(ins.why); ins.why = ""
 	free_str(ins.progress.doing); ins.progress = {}
@@ -506,6 +512,7 @@ installer_step :: proc(app: ^App) {
 installer_build :: proc(app: ^App, em: f32) {
 	ins := app.installer
 	installer_step(app)
+	page := installer_page(ins)
 	ui.next({width = ui.fill(), height = ui.fill(), axis = .Y})
 	if ui.column(id = "###installer") {
 		installer_bar(app, em)
@@ -519,7 +526,7 @@ installer_build :: proc(app: ^App, em: f32) {
 					ui.spacer(ui.px(em * 1.6))
 					wizard_steps(ins, em)
 					ui.spacer(ui.px(em * 2))
-					switch ins.page {
+					switch page {
 					case .Language:   language_page(app, em)
 					case .Network:    network_page(app, em)
 					case .Disk:       disk_page(app, em)
@@ -533,7 +540,7 @@ installer_build :: proc(app: ^App, em: f32) {
 				ui.spacer(ui.fill())
 			}
 		}
-		if ins.page != .Installing { wizard_buttons(app, em) }
+		if page != .Installing { wizard_buttons(app, em) }
 	}
 }
 
@@ -563,15 +570,16 @@ installer_bar :: proc(app: ^App, em: f32) {
 // Where the person is: the steps before the install, done, under way, to come.
 @(private = "file")
 wizard_steps :: proc(ins: ^Installer, _: f32) {
+	page := installer_page(ins)
 	steps := collections.array_make(ui.Stepper_Step, 7, context.temp_allocator)
 	for p in Install_Page {
 		state: ui.Stepper_State = .Pending
 		switch {
 		case p == .Installing && ins.done:       state = .Done
 		case p == .Installing && ins.why != "":  state = .Failed
-		case p == .Network && ins.online && p != ins.page: state = .Skipped
-		case p == ins.page:                       state = .Active
-		case p < ins.page:                        state = .Done
+		case p == .Network && ins.online && p != page: state = .Skipped
+		case p == page:                           state = .Active
+		case p < page:                            state = .Done
 		}
 		_ = collections.append(&steps, ui.Stepper_Step{label = INSTALL_PAGE_TITLES[p], state = state})
 	}
@@ -579,9 +587,9 @@ wizard_steps :: proc(ins: ^Installer, _: f32) {
 	ui.stepper("###wizard_steps", collections.to_slice(&steps))
 }
 
-@(private = "file")
 wizard_buttons :: proc(app: ^App, em: f32) {
 	ins := app.installer
+	page := installer_page(ins)
 	if ui.tags("bar") {
 		ui.next({width = ui.fill(), height = ui.px(ui.dense(em * 3.6)), axis = .X, cross = .Center, radius = 0})
 		if ui.row(flags = {.Draw_Background, .Draw_Side_Top}, id = "###wizard_bar") {
@@ -593,17 +601,22 @@ wizard_buttons :: proc(app: ^App, em: f32) {
 					ui.next({width = ui.fill(), height = ui.text_size(), text_pad = 0})
 					ui.label(fmt.temp("{}###wizard_blocked", blocked))
 				}
-				if ins.page > .Language {
-					if ui.button("wizard_back", "Back", lucide.ARROW_LEFT).clicked { ins.page = page_before(ins) }
+				back := false
+				if page > .Language {
+					back = ui.button("wizard_back", "Back", lucide.ARROW_LEFT).clicked
 					ui.spacer(ui.px(em * 0.6))
 				}
-				if ins.page == .Review {
+				next := false
+				if page == .Review {
 					d := collections.to_slice(&ins.disks)[ins.disk]
-					if ui.button("install_go", fmt.temp("Erase {}, {}, and install", d.model, timefmt.size(d.size, {decimal = true})), lucide.HARD_DRIVE_DOWNLOAD, {intent = .Danger}).clicked {
-						installer_start(app)
-					}
-				} else if ui.button("wizard_next", "Next", lucide.ARROW_RIGHT, {intent = .Primary, disabled = blocked != ""}).clicked {
-					ins.page = page_after(ins)
+					next = ui.button("install_go", fmt.temp("Erase {}, {}, and install", d.model, timefmt.size(d.size, {decimal = true})), lucide.HARD_DRIVE_DOWNLOAD, {intent = .Danger, disabled = ins.wizard.pending}).clicked
+				} else {
+					next = ui.button("wizard_next", "Next", lucide.ARROW_RIGHT, {intent = .Primary, disabled = blocked != "" || ins.wizard.pending}).clicked
+				}
+				if back {
+					installer_back(ins)
+				} else if next {
+					installer_reply(app, ui.wizard_next(&ins.wizard))
 				}
 			}
 			ui.spacer(ui.fill())
@@ -611,29 +624,33 @@ wizard_buttons :: proc(app: ^App, em: f32) {
 	}
 }
 
-// The pages in order; the network's is left out while the machine is online.
-@(private = "file")
-page_after :: proc(ins: ^Installer) -> Install_Page {
-	next := Install_Page(int(ins.page) + 1)
-	if next == .Network && ins.online { next = .Disk }
-	return next
+installer_back :: proc(ins: ^Installer) {
+	event := ui.wizard_back(&ins.wizard)
+	if event.kind == .Back && event.page == int(Install_Page.Network) && ins.online {
+		ui.wizard_back(&ins.wizard)
+	}
 }
 
-@(private = "file")
-page_before :: proc(ins: ^Installer) -> Install_Page {
-	before := Install_Page(int(ins.page) - 1)
-	if before == .Network && ins.online { before = .Language }
-	return before
+installer_reply :: proc(app: ^App, request: ui.Wizard_Event) {
+	ins := app.installer
+	w := &ins.wizard
+	pages := int(Install_Page.Review) + 1
+	event := ui.wizard_reply(w, request, page_blocked(ins) == "", pages)
+	if event.kind == .Finish {
+		installer_start(app)
+	} else if event.kind == .Advanced && event.page == int(Install_Page.Network) && ins.online {
+		ui.wizard_reply(w, ui.wizard_next(w), true, pages)
+	}
 }
 
 // A field and its label, one above the other.
 @(private = "file")
-field :: proc(id, label: string, f: ^ui.Line_Edit, o: ui.Line_Edit_Options, em: f32) {
+field :: proc(ins: ^Installer, id, label: string, f: ^ui.Line_Edit, o: ui.Line_Edit_Options, em: f32) {
 	ui.next({width = ui.fill(), height = ui.text_size(), text_pad = 0})
 	ui.label(fmt.temp("{}###{}_label", label, id))
 	ui.spacer(ui.px(em * 0.35))
 	ui.next({width = ui.fill(), height = ui.px(ui.control_height())})
-	ui.line_edit(fmt.temp("###{}", id), f, o)
+	if ui.line_edit(fmt.temp("###{}", id), f, o).changed { ui.wizard_changed(&ins.wizard) }
 	ui.spacer(ui.px(em * 0.9))
 }
 
@@ -646,6 +663,7 @@ language_page :: proc(app: ^App, em: f32) {
 	for l in LANGUAGES { _ = collections.append(&titles, l.title) }
 	ui.next({width = ui.fill()})
 	if ui.dropdown("###language", collections.to_slice(&titles), &ins.language) {
+		ui.wizard_changed(&ins.wizard)
 		// (the language suggests its keyboard and its time zone)
 		for k, i in KEYBOARDS { if k[1] == LANGUAGES[ins.language].keyboard { ins.keyboard = i; keyboard_apply(app) } }
 		zone_suggest(ins)
@@ -654,11 +672,15 @@ language_page :: proc(app: ^App, em: f32) {
 	boards := collections.array_make(string, len(KEYBOARDS), context.temp_allocator)
 	for k in KEYBOARDS { _ = collections.append(&boards, k[0]) }
 	ui.next({width = ui.fill()})
-	if ui.dropdown("###keyboard", collections.to_slice(&boards), &ins.keyboard) { keyboard_apply(app) }
+	if ui.dropdown("###keyboard", collections.to_slice(&boards), &ins.keyboard) {
+		ui.wizard_changed(&ins.wizard)
+		keyboard_apply(app)
+	}
 	ui.spacer(ui.px(em * 0.5))
 	weak("The same keyboard at each start, where the disk's passphrase is typed.", "keyboard_note")
 	section("Time zone", em)
 	if picked, ok := zone_picker(app, ins.zone, false, em); ok {
+		ui.wizard_changed(&ins.wizard)
 		free_str(ins.zone)
 		ins.zone = clone_str(picked)
 	}
@@ -691,7 +713,7 @@ network_page :: proc(app: ^App, em: f32) {
 	} else if ui.list_card("###wifis") {
 		for w, i in wifis {
 			if ui.card_row(fmt.temp("###wifi{}", i)) {
-				ui.radio(fmt.temp("###wifi_pick{}", i), w.ssid, &ins.wifi, i)
+				if ui.radio(fmt.temp("###wifi_pick{}", i), w.ssid, &ins.wifi, i) { ui.wizard_changed(&ins.wizard) }
 				ui.spacer(ui.fill())
 				if ui.tags("weak") {
 					ui.next({width = ui.text_size(0, 0), height = ui.text_size(), text_pad = 0})
@@ -702,7 +724,7 @@ network_page :: proc(app: ^App, em: f32) {
 	}
 	ui.spacer(ui.px(em))
 	if ins.wifi < len(wifis) && wifis[ins.wifi].secured {
-		field("wifi_key", "Password", &ins.wifi_key, {kind = .Secret, reveal = &ins.show_secret}, em)
+		field(ins, "wifi_key", "Password", &ins.wifi_key, {kind = .Secret, reveal = &ins.show_secret}, em)
 	}
 	if ins.net_error != "" { note_well("net_error", lucide.ALERT_TRIANGLE, .Red, "No connection", ins.net_error, em); ui.spacer(ui.px(em * 0.8)) }
 	if ui.button("wifi_connect", "Connect", lucide.WIFI, {busy = ins.connecting, disabled = len(wifis) == 0}).clicked { wifi_connect(app) }
@@ -736,7 +758,10 @@ wifi_connect :: proc(app: ^App) {
 			ins.connecting = false
 			free_str(ins.net_error)
 			ins.net_error = clone_str(j.why)
-			if j.why == "" { ins.online = true }
+			if j.why == "" {
+				ui.wizard_changed(&ins.wizard)
+				ins.online = true
+			}
 		}
 		free_str(j.ssid); free_str(j.key); free_str(j.why)
 		memory.free(j)
@@ -756,7 +781,7 @@ disk_page :: proc(app: ^App, em: f32) {
 		for d, i in collections.to_slice(&ins.disks) {
 			if ui.card_row(fmt.temp("###disk{}", i)) {
 				if d.in_use == "" {
-					ui.radio(fmt.temp("###disk_pick{}", i), "", &ins.disk, i)
+					if ui.radio(fmt.temp("###disk_pick{}", i), "", &ins.disk, i) { ui.wizard_changed(&ins.wizard) }
 					ui.spacer(ui.px(em * 0.4))
 				} else {
 					ui.spacer(ui.px(em * 1.6))
@@ -767,11 +792,13 @@ disk_page :: proc(app: ^App, em: f32) {
 	}
 	section("Encryption", em)
 	ui.next({width = ui.fill(), height = ui.px(em * 2.1)})
-	ui.toggle("###encrypt", "Encrypt the disk: a passphrase at each start", &ins.encrypt)
+	if ui.toggle("###encrypt", "Encrypt the disk: a passphrase at each start", &ins.encrypt) {
+		ui.wizard_changed(&ins.wizard)
+	}
 	if ins.encrypt {
 		ui.spacer(ui.px(em * 0.8))
-		field("passphrase", "Passphrase", &ins.passphrase, {kind = .Secret, reveal = &ins.show_secret}, em)
-		field("passphrase2", "The same passphrase again", &ins.passphrase2, {kind = .Secret}, em)
+		field(ins, "passphrase", "Passphrase", &ins.passphrase, {kind = .Secret, reveal = &ins.show_secret}, em)
+		field(ins, "passphrase2", "The same passphrase again", &ins.passphrase2, {kind = .Secret}, em)
 		weak("Nobody can read the disk without it, socle neither: keep it somewhere safe.", "passphrase_note")
 	}
 }
@@ -781,11 +808,11 @@ person_page :: proc(app: ^App, em: f32) {
 	ins := app.installer
 	page_head("You", "The first account; it administers the computer.", em)
 	ui.spacer(ui.px(em * 1.2))
-	field("full_name", "Your name", &ins.name, {placeholder = "Ada Lovelace"}, em)
-	field("login", "Login", &ins.login, {placeholder = "ada"}, em)
-	field("password", "Password", &ins.password, {kind = .Secret, reveal = &ins.show_pass}, em)
-	field("password2", "The same password again", &ins.password2, {kind = .Secret}, em)
-	field("machine_name", "This computer's name", &ins.machine, {placeholder = machine_name(ins)}, em)
+	field(ins, "full_name", "Your name", &ins.name, {placeholder = "Ada Lovelace"}, em)
+	field(ins, "login", "Login", &ins.login, {placeholder = "ada"}, em)
+	field(ins, "password", "Password", &ins.password, {kind = .Secret, reveal = &ins.show_pass}, em)
+	field(ins, "password2", "The same password again", &ins.password2, {kind = .Secret}, em)
+	field(ins, "machine_name", "This computer's name", &ins.machine, {placeholder = machine_name(ins)}, em)
 }
 
 @(private = "file")
@@ -796,7 +823,7 @@ template_page :: proc(app: ^App, em: f32) {
 	if ui.list_card("###templates") {
 		for t, i in collections.to_slice(&ins.gallery) {
 			if ui.card_row(fmt.temp("###template_row{}", i)) {
-				ui.radio(fmt.temp("###template_pick{}", i), "", &ins.template, i)
+				if ui.radio(fmt.temp("###template_pick{}", i), "", &ins.template, i) { ui.wizard_changed(&ins.wizard) }
 				ui.spacer(ui.px(em * 0.4))
 				setting_words(fmt.temp("template_{}", i), t.title, t.description, false, em)
 			}
@@ -867,7 +894,9 @@ installing_page :: proc(app: ^App, em: f32) {
 	case ins.why != "":
 		note_well("install_failed", lucide.ALERT_TRIANGLE, .Red, "What the install said", ins.why, em)
 		ui.spacer(ui.px(em))
-		if ui.button("install_back", "Back to the review", lucide.ARROW_LEFT).clicked { ins.page = .Review }
+		if ui.button("install_back", "Back to the review", lucide.ARROW_LEFT).clicked {
+			ins.wizard.finished = false
+		}
 	}
 }
 

@@ -24,6 +24,14 @@ folder and nothing else.
 
 ## The steps
 
+`ui.Wizard` owns the current page and the validation serial. Socle checks the fields synchronously.
+Network follows Language. Skip it in both directions while online, without renumbering later pages.
+Keep the draft on Back. A reply from a previous visit cannot advance the current page.
+
+Review ends the wizard. Only its explicit disk confirmation can produce Finish and start the worker.
+Install shows progress outside navigation. After failure, reopen Review with the same serial so a previous
+confirmation cannot start a second attempt.
+
 1. **Language, keyboard, time zone.** One keyboard for the desktop and the console (`console.useXkbConfig`): the
    passphrase typed at each start is typed on the keyboard chosen here. The language gives its time zone; the person
    searches another, as on the Region page (region.md).
