@@ -48,5 +48,6 @@ jobs:
             formula build --emit obj --collection trame=ext/trame/src --collection vendor=ext/trame/vendor tools/socletool -o build/socletool.o
             cc -no-pie build/socletool.o -lm -ldl -lpthread -o build/socletool
             rm -f build/socletool.o
+            export VK_DRIVER_FILES="$TRAME_TEST_LAVAPIPE"
             ./build/socletool check
           '
