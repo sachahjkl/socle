@@ -105,6 +105,7 @@
     (expect "the template's printing is on" c.services.printing.enable)
     (expect "ada logs in by itself" (c.services.displayManager.autoLogin.user == "ada"))
     (expect "the revision is the layers' hash" (builtins.stringLength c.socle.revision == 64))
+    (expect "pkexec can run the helper as root" (c.security.wrappers.pkexec.enable && c.security.wrappers.pkexec.setuid))
     (expect "a previously installed system keeps its 26.05 state version" (c.system.stateVersion == "26.05"))
   ];
   # a home (tests/home): its template's tools, the person's own app, one the person removed, the layers' hash

@@ -3,6 +3,7 @@
 {
   config,
   lib,
+  options,
   pkgs,
   socleSelf,
   ...
@@ -28,7 +29,11 @@ in {
         enable = true;
         config.safe.directory = ["/etc/socle"];
       };
-      security.polkit.enable = true;
+      # NixOS 26.11 gives pkexec its root rights only on request; without them, nothing can be installed or applied.
+      # A folder that still follows 26.05 has no such option: pkexec has its rights there.
+      security.polkit =
+        {enable = true;}
+        // lib.optionalAttrs (options.security.polkit ? enablePkexecWrapper) {enablePkexecWrapper = true;};
     }
     (lib.mkIf (package != null) {
       environment.systemPackages = [package];
