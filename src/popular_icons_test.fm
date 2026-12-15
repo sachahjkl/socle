@@ -1,0 +1,46 @@
+#module socle
+
+#import "std:collections"
+#import "std:encoding/json"
+#import "std:testing"
+#import "trame:png"
+
+@(test)
+popular_icon_coverage :: proc(t: ^testing.T) {
+	info, why := info_parse(DEMO_INFO)
+	testing.expect(t, info != nil, why)
+	if info == nil { return }
+	defer info_destroy(info)
+
+	data, _ := json.parse(POPULAR_ICON_NOTICES, allocator = context.temp_allocator)
+	records := arr(at(data, {"apps"}))
+	apps    := collections.map_make(string, bool, info.popular.count, context.temp_allocator)
+
+	for app in collections.to_slice(&info.popular) { _ = collections.set(&apps, app.attr, false) }
+
+	cells := 0
+
+	for row in json.array_slice(&records) {
+		attr        := str(at(row, {"attr"}))
+		seen, known := collections.get(&apps, attr)
+		testing.expect(t, known && !seen, "an icon notice belongs to exactly one popular app")
+		_ = collections.set(&apps, attr, true)
+		testing.expect(t, str(at(row, {"source"})) != "" && str(at(row, {"project"})) != "", "the notice gives its source and project")
+		cell := int(num(at(row, {"cell"})))
+		if cell < 0 {
+			testing.expect(t, str(at(row, {"reason"})) != "", "a missing icon has a reason")
+		} else {
+			testing.expect_value(t, cell, cells)
+			cells += 1
+		}
+	}
+
+	for e in apps.entries {
+		if e.state == .Occupied { testing.expect(t, e.value, "each popular app has a notice") }
+	}
+
+	_, width, height, ok := png.decode(PICTURE_FILES[.Popular_Programs], context.temp_allocator)
+	testing.expect(t, ok, "the sheet decodes")
+	testing.expect_value(t, width, POPULAR_ICON_SIDE * cells)
+	testing.expect_value(t, height, POPULAR_ICON_SIDE)
+}

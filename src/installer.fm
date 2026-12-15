@@ -979,6 +979,11 @@ install_template_summary :: proc(app: ^App, em, side: f32, apps_width: f32 = 0) 
 install_program_pictures :: proc(app: ^App, em: f32) {
 	ui.next({width = ui.children_sum(), height = ui.children_sum(), axis = .X, cross = .Center})
 	if ui.row(id = "###installed_atelier") {
+		if firefox := collections.get_ptr(&app.program_icons, "firefox"); firefox != nil {
+			picture(app, "firefox", &firefox.cell, em * 1.45)
+			ui.spacer(ui.px(em * 0.4))
+		}
+
 		for &p, i in app.atelier {
 			if i > 0 { ui.spacer(ui.px(em * 0.4)) }
 			picture(app, p.id, &p.logo, em * 1.45)

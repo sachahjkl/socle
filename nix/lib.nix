@@ -261,15 +261,15 @@
       # (the locked Nixpkgs, which the Apps page searches: nix search on this path)
       nixpkgs = inputs.nixpkgs.outPath;
       inputs = lib.mapAttrs (_: i: {lastModified = i.lastModified or 0;}) (removeAttrs inputs ["self"]);
-      popular = map (a: let
-        p = lib.attrByPath (lib.splitString "." a.attr) null pkgs;
-      in
-        a
-        // {
+      popular =
+        map (a: let
+          p = lib.attrByPath (lib.splitString "." a.attr) null pkgs;
+        in {
+          inherit (a) attr name about category;
           version = p.version or "";
           unfree = !(p.meta.license.free or true);
         })
-      (import ./popular.nix);
+        (import ./popular.nix);
       # (the templates of this configuration's target, from socle and from every input that has some: templates.md)
       gallery = let
         want =

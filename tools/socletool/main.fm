@@ -45,6 +45,7 @@ commands :: proc() -> []toolbox.Command {
 	_  = collections.append(&list, toolbox.logo_command(logo()))
 	_  = collections.append(&list, site_command())
 	_  = collections.append(&list, toolbox.Command {name = "demo", usage = "src/demo/info.json: the evaluation of tests/demo that socle --demo shows", run = demo_run})
+	_  = collections.append(&list, toolbox.Command {name = "icons", usage = "Refresh the embedded app icons and their notices from nix/popular.nix", run = icons_run, checked = true})
 	_  = collections.append(&list, toolbox.Command {name = "film", usage = "[out.mp4]  the presentation film: socle's window driven headless on the graphics card (site/socle.mp4)", run = film_run})
 	_  = collections.append(&list, toolbox.Command {name = "mockups", usage = "[names]  docs/mockups/*.html drawn to PNG by a headless Chromium", run = mockups_run})
 	return collections.to_slice(&list)

@@ -85,6 +85,7 @@ App :: struct {
 	changelog_doc: markdown.Doc,
 	pictures:      Pictures,
 	atelier:       []Atelier_Program,
+	program_icons: Program_Icons,
 	devtools:      ^devtools.Server,
 
 	// the installer's window, in place of the system's: nil unless `socle install`
@@ -218,6 +219,7 @@ close :: proc(app: ^App) {
 	about_destroy(app)
 	pictures_destroy(&app.pictures)
 	atelier_catalogue_destroy(app.atelier)
+	program_icons_destroy(&app.program_icons)
 	devtools.stop(app.devtools)
 	host.host_close(&app.main)
 	the_app = nil

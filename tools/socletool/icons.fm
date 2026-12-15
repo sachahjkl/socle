@@ -1,0 +1,181 @@
+#module socletool
+
+#import "std:collections"
+#import "std:encoding/json"
+fmt :: #import "std:format"
+#import "std:memory"
+#import "std:os"
+#import "std:slice"
+#import "std:strings"
+time :: #import "std:temporal"
+cli :: #import "trame:cli"
+fsx :: #import "trame:fsx"
+#import "trame:http"
+#import "trame:png"
+#import "trame:process"
+toolbox :: #import "trame:toolbox"
+
+ICON_SIDE :: 128
+ICON_SHEET :: "assets/pictures/popular-apps.png"
+ICON_NOTICES :: "assets/pictures/popular-apps.json"
+
+@(private = "file")
+Icon_Source :: struct {
+	attr, name, flathub, icon_source, icon_license, icon_terms, icon_skip: string,
+}
+
+@(private = "file")
+Icon_Notice :: struct {
+	attr, name, source, project, project_license, icon_license, terms, reason: string,
+	cell:  int,
+	light: bool,
+}
+
+icons_run :: proc(_: []string) -> cli.Exit {
+	// The Nix executable on the host needs its own libraries when run from the dev shell.
+	catalogue := process.run({"env", "-u", "LD_LIBRARY_PATH", "nix", "eval", "--json", "--file", "nix/popular.nix"}, allocator = context.temp_allocator)
+	if !catalogue.ok { return toolbox.done(catalogue.stderr) }
+	value, parse_error := json.parse(catalogue.stdout, {}, context.temp_allocator)
+	apps, _ := value.(json.Array)
+	if parse_error.kind != .None || json.array_len(&apps) == 0 {
+		return toolbox.done("icons: nix/popular.nix did not return an app list")
+	}
+	sources, _ := memory.make_slice(Icon_Source, json.array_len(&apps), context.temp_allocator)
+
+	for app, i in json.array_slice(&apps) {
+		sources[i] = {
+			attr = icon_text(app, "attr"), name = icon_text(app, "name"), flathub = icon_text(app, "flathub"),
+			icon_source = icon_text(app, "icon_source"), icon_license = icon_text(app, "icon_license"),
+			icon_terms = icon_text(app, "icon_terms"), icon_skip = icon_text(app, "icon_skip"),
+		}
+	}
+
+	slice.sort_by(sources, proc(a, b: Icon_Source) -> bool { return a.attr < b.attr })
+	notices := collections.array_make(Icon_Notice, len(sources), context.temp_allocator)
+	cells   := collections.array_make([]u8, len(sources), context.temp_allocator)
+
+	for app, i in sources {
+		if app.attr == "" || (i > 0 && app.attr == sources[i - 1].attr) {
+			return toolbox.done(fmt.temp("icons: duplicate or missing app attribute: {}", app.attr))
+		}
+		entry := Icon_Notice {attr = app.attr, name = app.name, project = app.name, source = app.icon_source, icon_license = app.icon_license, terms = app.icon_terms, reason = app.icon_skip, cell = -1}
+		if app.flathub != "" {
+			metadata_url := fmt.temp("https://flathub.org/api/v2/appstream/{}", app.flathub)
+			body, why    := icon_fetch(metadata_url)
+			if why != "" { return toolbox.done(why) }
+			data, err := json.parse(string(body), {}, context.temp_allocator)
+			if err.kind != .None { return toolbox.done(fmt.temp("icons: invalid AppStream data for {}", app.attr)) }
+			entry.source = icon_text(data, "icon")
+			if !strings.has_prefix(entry.source, "https://dl.flathub.org/") {
+				return toolbox.done(fmt.temp("icons: {} has no Flathub icon", app.attr))
+			}
+			if author := icon_text(data, "developer_name"); author != "" { entry.project = author }
+			entry.project_license = icon_text(data, "project_license")
+		}
+		if entry.reason == "" {
+			pixels, why := icon_pixels(entry.source, app.attr)
+			if why != "" { return toolbox.done(why) }
+			entry.light = icon_is_light(pixels)
+			entry.cell  = cells.count
+			_ = collections.append(&cells, pixels)
+			if entry.icon_license == "" { entry.icon_license = "Not stated by AppStream" }
+		}
+		_ = collections.append(&notices, entry)
+	}
+
+	width    := cells.count * ICON_SIDE
+	sheet, _ := memory.make_slice(u8, width * ICON_SIDE * 4, context.temp_allocator)
+	stride   := ICON_SIDE * 4
+
+	for pixels, cell in collections.to_slice(&cells) {
+		for row in 0..<ICON_SIDE {
+			from := row * stride
+			to   := (row * cells.count + cell) * stride
+			copy(sheet[to:to + stride], pixels[from:from + stride])
+		}
+	}
+
+	data := png.encode(sheet, width, ICON_SIDE, .Small, context.temp_allocator)
+	text := icon_notices(collections.to_slice(&notices))
+	if len(data) == 0 { return toolbox.done("icons: cannot encode the sheet") }
+	if !fsx.write_atomic(ICON_SHEET, data) || !fsx.write_atomic(ICON_NOTICES, transmute([]u8) text) {
+		return toolbox.done("icons: cannot write the sheet and its notices")
+	}
+	_ = os.write_standard_output(fmt.temp("icons: {} pictures, {} recorded exceptions\n", cells.count, notices.count - cells.count))
+	return .Done
+}
+
+@(private = "file")
+icon_notices :: proc(notices: []Icon_Notice) -> string {
+	buf := strings.builder_make(0, context.temp_allocator)
+	w   := json.writer_make(&buf, 2)
+	json.write_object_begin(&w)
+	json.write_key(&w, "notice")
+	json.write_string(&w, "App logos are their owners' marks, used to identify the programs. A project licence does not establish a licence for its icon. Firefox is a trademark of Mozilla in the U.S. and other countries.")
+	json.write_key(&w, "apps")
+	json.write_array_begin(&w)
+
+	for notice in notices {
+		json.write_object_begin(&w)
+		json.write_key(&w, "attr"); json.write_string(&w, notice.attr)
+		json.write_key(&w, "name"); json.write_string(&w, notice.name)
+		json.write_key(&w, "source"); json.write_string(&w, notice.source)
+		json.write_key(&w, "project"); json.write_string(&w, notice.project)
+		json.write_key(&w, "project_license"); json.write_string(&w, notice.project_license)
+		json.write_key(&w, "icon_license"); json.write_string(&w, notice.icon_license)
+		if notice.terms != "" { json.write_key(&w, "terms"); json.write_string(&w, notice.terms) }
+		if notice.reason != "" { json.write_key(&w, "reason"); json.write_string(&w, notice.reason) }
+		json.write_key(&w, "cell"); json.write_int(&w, i64(notice.cell))
+		json.write_key(&w, "light"); json.write_bool(&w, notice.light)
+		json.write_object_end(&w)
+	}
+
+	json.write_array_end(&w)
+	json.write_object_end(&w)
+	_, _ = strings.builder_write_string(&buf, "\n")
+	return strings.to_string(&buf)
+}
+
+@(private = "file")
+icon_text :: proc(value: json.Value, key: string) -> string {
+	object, _ := value.(json.Object)
+	text, _   := (json.object_get(&object, key) or_else nil).(json.String)
+	return string(text)
+}
+
+@(private = "file")
+icon_fetch :: proc(url: string) -> ([]u8, string) {
+	if !strings.has_prefix(url, "https://") { return nil, fmt.temp("icons: missing HTTPS source: {}", url) }
+	status, body, err := http.get(url, {timeout = 20 * time.Second, max_bytes = 2 << 20}, context.temp_allocator)
+	if status != 200 || err != .None { return nil, fmt.temp("icons: {} returned {} ({})", url, status, err) }
+	return body, ""
+}
+
+@(private = "file")
+icon_pixels :: proc(url, name: string) -> ([]u8, string) {
+	body, why := icon_fetch(url)
+	if why != "" { return nil, why }
+	if strings.has_suffix(url, ".svg") {
+		drawn := process.run({"rsvg-convert", "--width=128", "--height=128"}, {input = string(body)}, allocator = context.temp_allocator)
+		if !drawn.ok { return nil, fmt.temp("icons: cannot render {}: {}", name, drawn.stderr) }
+		body = transmute([]u8) drawn.stdout
+	}
+	pixels, width, height, ok := png.decode(body, context.temp_allocator)
+	if !ok || width != ICON_SIDE || height != ICON_SIDE {
+		return nil, fmt.temp("icons: {} needs a valid 128 × 128 PNG (got {} × {})", name, width, height)
+	}
+	return pixels, ""
+}
+
+@(private = "file")
+icon_is_light :: proc(pixels: []u8) -> bool {
+	luminance, weight := 0, 0
+
+	for i := 0; i < len(pixels); i += 4 {
+		alpha     := int(pixels[i + 3])
+		luminance += alpha * (2 * int(pixels[i]) + 7 * int(pixels[i + 1]) + int(pixels[i + 2]))
+		weight    += alpha
+	}
+
+	return luminance > 1500 * weight
+}

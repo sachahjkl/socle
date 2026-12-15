@@ -28,6 +28,7 @@ rm -f build/socletool.o
 | `changelog new <type> <text>`, `check`, `preview` | a fragment of `changelog.d/`, their check, what the next version brings |
 | `ship <patch\|minor\|major\|x.y.z>`, `notes <version>` | a version: the changelog's section, `src/version.fm`, the commit, the tag, the push; a version's notes |
 | `logo` | `assets/logo*.png`, `assets/socle.ico` and `.project/image.png`, drawn by Trame's paint package |
+| `icons` | Fetch the popular app icons from `nix/popular.nix` and refresh the embedded image and notices |
 | `mockups [names]` | `docs/mockups/*.html` drawn to PNG at 1280 × 800 by a headless Chromium |
 | `build [release]`, `test`, `check` | the program `build/socle` (Trame's native library first), its tests, every check |
 | `film [out.mp4]` | the presentation film: `tools/socle_film` drives socle's window headless on the graphics card (`trame:film`), ffmpeg encodes it (NVENC when there is one): `site/socle.mp4`. `--install`: the installer on the demo; `--folder=<path>`: a check of a real folder |

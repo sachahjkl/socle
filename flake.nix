@@ -151,6 +151,7 @@
           install -Dm644 assets/logo_$size.png "$out/share/icons/hicolor/''${size}x''${size}/apps/socle.png"
         done
         install -Dm644 -t $out/share/doc/socle LICENSE README.md CHANGELOG.md
+        install -Dm644 assets/pictures/popular-apps.json $out/share/doc/socle/app-icon-notices.json
         # (the compiler's and the native library's store paths in debug info: kept, they would pull Formula into every system)
         remove-references-to -t ${formula} -t ${trameNative} $out/bin/socle
         runHook postInstall
@@ -249,7 +250,7 @@
 
     devShells.${system}.default = pkgs.mkShell {
       # (cargo and rustc: only needed when editing ext/trame/native locally; TRAME_NATIVE_PREBUILT reuses the built archive)
-      packages = [formula] ++ (with pkgs; [clang lld cargo rustc libwebp]) ++ preCommitCheck.enabledPackages;
+      packages = [formula] ++ (with pkgs; [clang lld cargo rustc libwebp librsvg]) ++ preCommitCheck.enabledPackages;
       buildInputs = [pkgs.fontconfig];
       shellHook =
         preCommitCheck.shellHook

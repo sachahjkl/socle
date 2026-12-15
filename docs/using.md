@@ -26,6 +26,7 @@ default. Click **Remove** to exclude one from your system. You can add Atelier a
 - The search also covers every package of Nixpkgs (more than 100,000).
 - **For everyone** installs an app for every account. A person's name installs it for that person only.
 - An app whose licence is not free says **Not free**. You accept its licence when you add it.
+- The app logos identify their owners' products. Open **About → App icon notices** for the sources and known licences.
 
 ## Paravent
 

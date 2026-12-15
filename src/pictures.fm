@@ -11,7 +11,7 @@ lucide :: #import "trame:lucide"
 #import "trame:ui"
 
 Picture_Asset :: enum {
-	Socle, Paravent, Paravent_Kernel, Froment, Atelier, Atelier_Programs,
+	Socle, Paravent, Paravent_Kernel, Froment, Atelier, Atelier_Programs, Popular_Programs,
 }
 
 PICTURE_FILES := [Picture_Asset][]u8 {
@@ -20,6 +20,7 @@ PICTURE_FILES := [Picture_Asset][]u8 {
 	.Paravent_Kernel = #load("../assets/pictures/paravent-kernel.jpg"),
 	.Atelier = #load("../assets/pictures/atelier.png"),
 	.Atelier_Programs = #load("../assets/pictures/atelier-programs.png"),
+	.Popular_Programs = #load("../assets/pictures/popular-apps.png"),
 }
 
 Picture :: union { Picture_Asset, ^Picture_Cell, string }
@@ -47,22 +48,25 @@ pictures_init :: proc(app: ^App) {
 				if ok { job.pictures[i] = { pixels = pic.pixels, width = pic.width, height = pic.height } }
 			}
 
-			job.atelier = atelier_catalogue(&job.app.pictures[.Atelier_Programs])
+			job.atelier       = atelier_catalogue(&job.app.pictures[.Atelier_Programs])
+			job.program_icons = program_icon_catalogue(&job.app.pictures[.Popular_Programs])
 		}, proc(data: rawptr, _: u64) {
 			job := (^Picture_Job)(data)
-			job.app.pictures = job.pictures
-			job.app.atelier  = job.atelier
+			job.app.pictures      = job.pictures
+			job.app.atelier       = job.atelier
+			job.app.program_icons = job.program_icons
 			memory.free(job)
 		}, alloc_clone(Picture_Job { app = app }), proc(data: rawptr) {
 			job := (^Picture_Job)(data)
 			pictures_destroy(&job.pictures)
 			atelier_catalogue_destroy(job.atelier)
+			program_icons_destroy(&job.program_icons)
 			memory.free(job)
 		})
 }
 
 @(private = "file")
-Picture_Job :: struct { app: ^App, pictures: Pictures, atelier: []Atelier_Program }
+Picture_Job :: struct { app: ^App, pictures: Pictures, atelier: []Atelier_Program, program_icons: Program_Icons }
 
 pictures_destroy :: proc(pictures: ^Pictures) {
 	for &pic in pictures^ {

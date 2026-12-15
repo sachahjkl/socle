@@ -1,0 +1,316 @@
+{
+  "notice": "App logos are their owners' marks, used to identify the programs. A project licence does not establish a licence for its icon. Firefox is a trademark of Mozilla in the U.S. and other countries.",
+  "apps": [
+    {
+      "attr": "audacity",
+      "name": "Audacity",
+      "source": "https://dl.flathub.org/media/org/audacityteam/Audacity/4f611ff783630fd884cc53fd9d962407/icons/128x128/org.audacityteam.Audacity.png",
+      "project": "Muse Group",
+      "project_license": "GPL-3.0-only",
+      "icon_license": "Not stated by AppStream",
+      "cell": 0,
+      "light": false
+    },
+    {
+      "attr": "blender",
+      "name": "Blender",
+      "source": "https://dl.flathub.org/media/org/blender/Blender/01beb69fc29f78483cfd73d724fc8fc8/icons/128x128/org.blender.Blender.png",
+      "project": "Blender Foundation",
+      "project_license": "GPL-3.0",
+      "icon_license": "Not stated by AppStream",
+      "cell": 1,
+      "light": false
+    },
+    {
+      "attr": "chromium",
+      "name": "Chromium",
+      "source": "https://dl.flathub.org/media/org/chromium/Chromium/44386758abc68bf96756543a295ef3ec/icons/128x128/org.chromium.Chromium.png",
+      "project": "The Chromium Authors",
+      "project_license": "BSD-3-Clause and LGPL-2.1+ and Apache-2.0 and IJG and MIT and GPL-2.0+ and ISC and OpenSSL and (MPL-1.1 or GPL-2.0 or LGPL-2.0)",
+      "icon_license": "Not stated by AppStream",
+      "cell": 2,
+      "light": true
+    },
+    {
+      "attr": "darktable",
+      "name": "darktable",
+      "source": "https://dl.flathub.org/media/org/darktable/Darktable/5bf9a1babef6a761396e74d0d980f83e/icons/128x128/org.darktable.Darktable.png",
+      "project": "darktable developers",
+      "project_license": "GPL-3.0+",
+      "icon_license": "Not stated by AppStream",
+      "cell": 3,
+      "light": false
+    },
+    {
+      "attr": "discord",
+      "name": "Discord",
+      "source": "https://dl.flathub.org/media/com/discordapp/Discord/2629912169a8287b5fa9209f6468451c/icons/128x128/com.discordapp.Discord.png",
+      "project": "Discord Inc.",
+      "project_license": "LicenseRef-proprietary=https://discord.com/terms",
+      "icon_license": "",
+      "terms": "https://discord.com/branding",
+      "reason": "Discord limits use without permission to its published brand guidelines, which do not cover this app list.",
+      "cell": -1,
+      "light": false
+    },
+    {
+      "attr": "firefox",
+      "name": "Firefox",
+      "source": "https://dl.flathub.org/media/icons/128x128/org.mozilla.firefox.png",
+      "project": "Mozilla",
+      "project_license": "MPL-2.0",
+      "icon_license": "Not stated by AppStream",
+      "cell": 4,
+      "light": false
+    },
+    {
+      "attr": "gimp3",
+      "name": "GIMP",
+      "source": "https://dl.flathub.org/media/org/gimp/GIMP/800933a572869e1c8daee367dc2287cb/icons/128x128/org.gimp.GIMP.png",
+      "project": "The GIMP team",
+      "project_license": "GPL-3.0+ AND LGPL-3.0+",
+      "icon_license": "Not stated by AppStream",
+      "cell": 5,
+      "light": false
+    },
+    {
+      "attr": "git",
+      "name": "Git",
+      "source": "https://git-scm.com/images/logos/downloads/Git-Icon-1788C.svg",
+      "project": "Git",
+      "project_license": "",
+      "icon_license": "CC BY 3.0 Unported — Git Logo by Jason Long",
+      "terms": "https://git-scm.com/community/logos",
+      "cell": 6,
+      "light": false
+    },
+    {
+      "attr": "gparted",
+      "name": "GParted",
+      "source": "https://raw.githubusercontent.com/GNOME/gparted/master/data/icons/hicolor_apps_scalable_gparted.svg",
+      "project": "GParted",
+      "project_license": "",
+      "icon_license": "GPL-2.0 (labelled in the upstream SVG metadata)",
+      "cell": 7,
+      "light": false
+    },
+    {
+      "attr": "inkscape",
+      "name": "Inkscape",
+      "source": "https://dl.flathub.org/media/org/inkscape/Inkscape/d06b79da7ad6df73032683fbcf8c4d56/icons/128x128/org.inkscape.Inkscape.png",
+      "project": "The Inkscape Community",
+      "project_license": "GPL-2.0-or-later",
+      "icon_license": "Not stated by AppStream",
+      "cell": 8,
+      "light": false
+    },
+    {
+      "attr": "kdePackages.kdenlive",
+      "name": "Kdenlive",
+      "source": "https://dl.flathub.org/media/org/kde/kdenlive.desktop/43ea1daa3a961b305292f8cd7ccae60f/icons/128x128/org.kde.kdenlive.desktop.png",
+      "project": "KDE",
+      "project_license": "GPL-3.0-only",
+      "icon_license": "Not stated by AppStream",
+      "cell": 9,
+      "light": false
+    },
+    {
+      "attr": "keepassxc",
+      "name": "KeePassXC",
+      "source": "https://dl.flathub.org/media/org/keepassxc/KeePassXC.desktop/8703bd4e659abcb1dac1d6646881bb00/icons/128x128/org.keepassxc.KeePassXC.desktop.png",
+      "project": "KeePassXC Team",
+      "project_license": "GPL-3.0-or-later",
+      "icon_license": "Not stated by AppStream",
+      "cell": 10,
+      "light": true
+    },
+    {
+      "attr": "krita",
+      "name": "Krita",
+      "source": "https://dl.flathub.org/media/org/kde/krita/fd8997858cedcfabc3b4278d54d5cb47/icons/128x128/org.kde.krita.png",
+      "project": "Krita Foundation",
+      "project_license": "GPL-3.0-only",
+      "icon_license": "Not stated by AppStream",
+      "cell": 11,
+      "light": false
+    },
+    {
+      "attr": "libreoffice",
+      "name": "LibreOffice",
+      "source": "https://dl.flathub.org/media/org/libreoffice/LibreOffice/9bc0d4cdf95bcb5be93498017ff893a3/icons/128x128/org.libreoffice.LibreOffice.png",
+      "project": "The Document Foundation",
+      "project_license": "MPL-2.0",
+      "icon_license": "Not stated by AppStream",
+      "cell": 12,
+      "light": true
+    },
+    {
+      "attr": "lutris",
+      "name": "Lutris",
+      "source": "https://dl.flathub.org/media/net/lutris/Lutris/741b323ee7610675b78dd1ebd58d9503/icons/128x128/net.lutris.Lutris.png",
+      "project": "Lutris Team",
+      "project_license": "GPL-3.0-or-later",
+      "icon_license": "Not stated by AppStream",
+      "cell": 13,
+      "light": false
+    },
+    {
+      "attr": "mpv",
+      "name": "mpv",
+      "source": "https://dl.flathub.org/media/io/mpv/Mpv/86274097cc75b626eca9fe6de46c1258/icons/128x128/io.mpv.Mpv.png",
+      "project": "The mpv player contributors",
+      "project_license": "GPL-2.0+ AND LGPL-2.0-or-later",
+      "icon_license": "Not stated by AppStream",
+      "cell": 14,
+      "light": false
+    },
+    {
+      "attr": "obs-studio",
+      "name": "OBS Studio",
+      "source": "https://dl.flathub.org/media/com/obsproject/Studio/96d6415bfdde18eb1806407f2d4bb361/icons/128x128/com.obsproject.Studio.png",
+      "project": "OBS Project",
+      "project_license": "GPL-2.0-or-later",
+      "icon_license": "Not stated by AppStream",
+      "cell": 15,
+      "light": false
+    },
+    {
+      "attr": "obsidian",
+      "name": "Obsidian",
+      "source": "https://dl.flathub.org/media/md/obsidian/Obsidian/cf7bc04e771397dee717a90628eeba9d/icons/128x128/md.obsidian.Obsidian.png",
+      "project": "Obsidian",
+      "project_license": "LicenseRef-proprietary=https://obsidian.md/eula",
+      "icon_license": "Not stated by AppStream",
+      "cell": 16,
+      "light": false
+    },
+    {
+      "attr": "onlyoffice-desktopeditors",
+      "name": "ONLYOFFICE",
+      "source": "https://dl.flathub.org/media/org/onlyoffice/desktopeditors/3760ea2b23912d02a32ae35898f66582/icons/128x128/org.onlyoffice.desktopeditors.png",
+      "project": "ONLYOFFICE",
+      "project_license": "AGPL-3.0-only",
+      "icon_license": "Not stated by AppStream",
+      "cell": 17,
+      "light": true
+    },
+    {
+      "attr": "prismlauncher",
+      "name": "Prism Launcher",
+      "source": "https://dl.flathub.org/media/org/prismlauncher/PrismLauncher/c07e5e9a6ba9aaba20f019f3d0c20efb/icons/128x128/org.prismlauncher.PrismLauncher.png",
+      "project": "Prism Launcher Contributors",
+      "project_license": "GPL-3.0-only",
+      "icon_license": "Not stated by AppStream",
+      "cell": 18,
+      "light": true
+    },
+    {
+      "attr": "shotcut",
+      "name": "Shotcut",
+      "source": "https://dl.flathub.org/media/org/shotcut/Shotcut/c6c9911162213f0f4e4f246342019836/icons/128x128/org.shotcut.Shotcut.png",
+      "project": "Meltytech, LLC",
+      "project_license": "GPL-3.0-only",
+      "icon_license": "Not stated by AppStream",
+      "cell": 19,
+      "light": false
+    },
+    {
+      "attr": "signal-desktop",
+      "name": "Signal",
+      "source": "https://dl.flathub.org/media/org/signal/Signal/64cd0fdb923eafeceec9d34346c7e8e2/icons/128x128/org.signal.Signal.png",
+      "project": "Signal Foundation",
+      "project_license": "AGPL-3.0-only",
+      "icon_license": "",
+      "terms": "https://signal.org/brand/",
+      "reason": "Signal requires permission to use its logo outside the published permitted uses.",
+      "cell": -1,
+      "light": false
+    },
+    {
+      "attr": "spotify",
+      "name": "Spotify",
+      "source": "https://dl.flathub.org/media/com/spotify/Client/2be38d678bbcc0e04cec0c19c60a80fe/icons/128x128/com.spotify.Client.png",
+      "project": "Spotify",
+      "project_license": "LicenseRef-proprietary=https://www.spotify.com/us/legal/end-user-agreement/",
+      "icon_license": "",
+      "terms": "https://www.spotify.com/us/legal/end-user-agreement/",
+      "reason": "Spotify's app terms do not grant rights to the logo. The developer design licence covers Spotify integrations.",
+      "cell": -1,
+      "light": false
+    },
+    {
+      "attr": "steam",
+      "name": "Steam",
+      "source": "https://dl.flathub.org/media/com/valvesoftware/Steam/71bd4338705ac5f74c133bfbaacaa3d8/icons/128x128/com.valvesoftware.Steam.png",
+      "project": "Valve Corporation",
+      "project_license": "LicenseRef-proprietary",
+      "icon_license": "",
+      "terms": "https://partner.steamgames.com/doc/marketing/branding",
+      "reason": "Valve requires approved artwork and attribution with the registered mark. The AppStream icon has no registered mark.",
+      "cell": -1,
+      "light": false
+    },
+    {
+      "attr": "supertuxkart",
+      "name": "SuperTuxKart",
+      "source": "https://dl.flathub.org/media/net/supertuxkart/SuperTuxKart/028ae02b599fe94c187b4956f39b6245/icons/128x128/net.supertuxkart.SuperTuxKart.png",
+      "project": "SuperTuxKart Team",
+      "project_license": "GPL-3.0+",
+      "icon_license": "Not stated by AppStream",
+      "cell": 20,
+      "light": false
+    },
+    {
+      "attr": "telegram-desktop",
+      "name": "Telegram",
+      "source": "https://dl.flathub.org/media/org/telegram/desktop/b664a60b167b8faad664ec5fe22480fd/icons/128x128/org.telegram.desktop.png",
+      "project": "Telegram FZ-LLC",
+      "project_license": "GPL-3.0",
+      "icon_license": "Not stated by AppStream",
+      "cell": 21,
+      "light": false
+    },
+    {
+      "attr": "thunderbird",
+      "name": "Thunderbird",
+      "source": "https://dl.flathub.org/media/icons/128x128/org.mozilla.Thunderbird.png",
+      "project": "MZLA Technologies, part of the Mozilla Foundation",
+      "project_license": "MPL-2.0",
+      "icon_license": "Not stated by AppStream",
+      "cell": 22,
+      "light": false
+    },
+    {
+      "attr": "vlc",
+      "name": "VLC",
+      "source": "https://dl.flathub.org/media/org/videolan/VLC/c1c97dde88a22efc4a61b9737d318570/icons/128x128/org.videolan.VLC.png",
+      "project": "VideoLAN et al.",
+      "project_license": "GPL-2.0+",
+      "icon_license": "Not stated by AppStream",
+      "cell": 23,
+      "light": false
+    },
+    {
+      "attr": "vscode",
+      "name": "VS Code",
+      "source": "https://dl.flathub.org/media/com/visualstudio/code/0fa3f9365cbdcf09ed07be4a3e64e62c/icons/128x128/com.visualstudio.code.png",
+      "project": "Microsoft Corporation",
+      "project_license": "LicenseRef-proprietary=https://code.visualstudio.com/license",
+      "icon_license": "",
+      "terms": "https://code.visualstudio.com/brand",
+      "reason": "Microsoft's brand guidelines say not to use the app icon.",
+      "cell": -1,
+      "light": false
+    },
+    {
+      "attr": "zed-editor",
+      "name": "Zed",
+      "source": "https://dl.flathub.org/media/dev/zed/Zed/fb087a6cbab414d63e5602f6bffd3089/icons/128x128/dev.zed.Zed.png",
+      "project": "Zed Industries, Inc.",
+      "project_license": "AGPL-3.0-or-later and Apache-2.0 and GPL-3.0-or-later",
+      "icon_license": "Not stated by AppStream",
+      "cell": 24,
+      "light": false
+    }
+  ]
+}

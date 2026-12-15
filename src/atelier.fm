@@ -97,7 +97,7 @@ atelier_page_section :: proc(app: ^App, query: string, em, width: f32) {
 atelier_program_row :: proc(app: ^App, p: ^Atelier_Program, description: string, em: f32) {
 	path := atelier_path(p.id)
 	if ui.card_row(fmt.temp("###atelier_{}", p.id)) {
-		picture(app, fmt.temp("atelier_logo_{}", p.id), &p.logo, math.round(em * 1.9))
+		picture(app, fmt.temp("atelier_logo_{}", p.id), &p.logo, math.round(em * 2.2))
 		ui.spacer(ui.px(em * 0.75))
 		setting_words(fmt.temp("atelier_words_{}", p.id), p.title, description, changed(app, path), em)
 		ui.spacer(ui.px(em * 0.6))

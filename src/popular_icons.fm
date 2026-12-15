@@ -1,0 +1,59 @@
+#module socle
+
+#import "std:collections"
+#import "std:encoding/json"
+#import "std:math"
+#import "trame:ui"
+
+POPULAR_ICON_SIDE :: 128
+POPULAR_ICON_NOTICES :: #load("../assets/pictures/popular-apps.json", string)
+
+Program_Art :: struct { cell: Picture_Cell, light: bool }
+Program_Icons :: collections.Map(string, Program_Art)
+
+program_icon_catalogue :: proc(texture: ^Picture_Texture) -> Program_Icons {
+	root, _ := json.parse(POPULAR_ICON_NOTICES, allocator = context.temp_allocator)
+	apps    := arr(at(root, {"apps"}))
+	icons   := collections.map_make(string, Program_Art, json.array_len(&apps))
+
+	for row in json.array_slice(&apps) {
+		index := int(num(at(row, {"cell"})))
+		if index < 0 { continue }
+		x := f32(index * POPULAR_ICON_SIDE)
+		art := Program_Art {
+			cell  = {texture = texture, region = {{x, 0}, {x + POPULAR_ICON_SIDE, POPULAR_ICON_SIDE}}},
+			light = bool_of(at(row, {"light"})),
+		}
+		_ = collections.set(&icons, clone_str(str(at(row, {"attr"}))), art)
+	}
+
+	return icons
+}
+
+program_icons_destroy :: proc(icons: ^Program_Icons) {
+	for entry in icons.entries { if entry.state == .Occupied { free_str(entry.key) } }
+
+	collections.destroy(icons)
+}
+
+program_tile :: proc(app: ^App, id, attr, title: string, em: f32) {
+	logo := collections.get_ptr(&app.program_icons, attr)
+	if logo == nil {
+		for &program in app.atelier {
+			if program.id != attr { continue }
+			picture(app, id, &program.logo, math.round(em * 2.2))
+			return
+		}
+
+		letter_tile(id, title, em)
+		return
+	}
+	side        := math.round(em * 2.2)
+	bg: ui.Color = logo.light ? {0.037, 0.045, 0.065, 1}: {0.90, 0.92, 0.95, 1}
+	ui.next({width = ui.px(side), height = ui.px(side), radius = em * 0.5, bg = bg, axis = .X, cross = .Center})
+	if ui.row(flags = { .Draw_Background }, id = id) {
+		ui.spacer(ui.fill())
+		picture(app, "app_picture", &logo.cell, math.round(em * 1.65))
+		ui.spacer(ui.fill())
+	}
+}

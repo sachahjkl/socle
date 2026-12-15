@@ -32,6 +32,12 @@ Nixpkgs configuration can leave a declared option without a value.
 The index does not say which package has a window. The first view is a list of popular apps that socle's library
 keeps, with icons and categories ("Internet", "Office", "Graphics", "Games"). The search covers every package.
 
+The popular list also names each app's icon source. The build tool takes the public AppStream icon or the
+project's own artwork and writes one embedded sheet with a source and licence record. It records restrictions
+instead of embedding a prohibited logo. The window uses the same picture for an app in search and in the
+installer. Other results get a letter so drawing and installing can work without a connection. Decode the sheet
+once on a worker; never fetch or decode it during search or scrolling.
+
 ## Atelier
 
 Atelier is a group of nine system apps, each with its own flake package and boolean option. Paravent enables the

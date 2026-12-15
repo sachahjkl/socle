@@ -436,7 +436,7 @@ apps_page :: proc(app: ^App, em, width: f32) {
 		// (thirty apps: the whole catalogue is searched on its worker, apps.md)
 		for p, i in populars {
 			if query != "" && !contains_fold(p.name, query) && !contains_fold(p.about, query) && !contains_fold(p.category, query) { continue }
-			app_row(app, p, i, who, em)
+			app_row(app, p, i, who, em, width >= em * 35)
 		}
 	}
 	if query == "" {
@@ -470,7 +470,7 @@ apps_page :: proc(app: ^App, em, width: f32) {
 				for p in populars { popular ||= p.attr == e.key }
 
 				if popular { continue }
-				package_row(app, e, i, who, em)
+				package_row(app, e, i, who, em, width >= em * 35)
 			}
 		}
 	}
@@ -478,16 +478,18 @@ apps_page :: proc(app: ^App, em, width: f32) {
 
 // A package of the whole catalogue: its attribute, its version, its description, Add or Remove.
 @(private = "file")
-package_row :: proc(app: ^App, e: Entry, i: int, who: string, em: f32) {
+package_row :: proc(app: ^App, e: Entry, i: int, who: string, em: f32, wide: bool) {
 	path := who == "" ?fmt.temp("socle.packages.{}", e.key): fmt.temp("socle.people.{}.packages.{}", who, e.key)
 	on   := who == "" ?app_on(app, e.key): bool_at(app, path)
 	if ui.card_row(fmt.temp("###package{}", i)) {
-		letter_tile(fmt.temp("package_tile{}", i), e.key, em)
+		program_tile(app, fmt.temp("package_tile{}", i), e.key, e.key, em)
 		ui.spacer(ui.px(em * 0.9))
 		setting_words(fmt.temp("package_{}", i), e.key, e.description, changed(app, path), em)
-		if ui.tags("weak") {
-			ui.next({width = ui.px(em * 6.5), height = ui.text_size(), text_pad = 0, text_align = .Right})
-			ui.label(fmt.temp("{}###package_version{}", e.version, i))
+		if wide {
+			if ui.tags("weak") {
+				ui.next({width = ui.px(em * 6.5), height = ui.text_size(), text_pad = 0, text_align = .Right})
+				ui.label(fmt.temp("{}###package_version{}", e.version, i))
+			}
 		}
 		ui.spacer(ui.px(em * 0.9))
 		ui.next({width = ui.px(em * 7.5)})
@@ -498,32 +500,35 @@ package_row :: proc(app: ^App, e: Entry, i: int, who: string, em: f32) {
 }
 
 @(private = "file")
-app_row :: proc(app: ^App, p: Popular, i: int, who: string, em: f32) {
+app_row :: proc(app: ^App, p: Popular, i: int, who: string, em: f32, wide: bool) {
 	path := who == "" ?fmt.temp("socle.packages.{}", p.attr): fmt.temp("socle.people.{}.packages.{}", who, p.attr)
 	on   := who == "" ?app_on(app, p.attr): bool_at(app, path)
 	from_template := who == "" && app_from_template(app, p.attr)
 	if ui.card_row(fmt.temp("###app{}", i)) {
-		letter_tile(fmt.temp("app_tile{}", i), p.name, em)
+		program_tile(app, fmt.temp("app_tile{}", i), p.attr, p.name, em)
 		ui.spacer(ui.px(em * 0.9))
 		ui.next({width = ui.fill(), height = ui.children_sum(), axis = .Y})
 		if ui.column(id = fmt.temp("###app_words{}", i)) {
 			ui.next({width = ui.fill(), height = ui.children_sum(), axis = .X, cross = .Center})
 			if ui.row(id = fmt.temp("###app_title_row{}", i)) {
-				ui.next({width = ui.text_size(), height = ui.text_size(), text_pad = 0})
+				ui.next({width = wide ?ui.text_size(): ui.fill(), height = ui.text_size(), text_pad = 0, flags = {.Text_Wrap}})
 				ui.label(fmt.temp("{}###app_name{}", p.name, i))
 				changed_dot(fmt.temp("app_dot{}", i), changed(app, path), em)
-				if p.unfree {
+				if p.unfree && wide {
 					ui.spacer(ui.px(em * 0.6))
 					ui.pill(fmt.temp("app_unfree{}", i), "Not free", "", ui.hue(.Yellow))
 				}
 			}
 			about := p.about
 			if from_template && !on { about = "From the template, removed by you" }
+			if p.unfree && !wide { about = fmt.temp("Not free · {}", about) }
 			weak(about, fmt.temp("app_about{}", i))
 		}
-		if ui.tags("weak") {
-			ui.next({width = ui.px(em * 6.5), height = ui.text_size(), text_pad = 0, text_align = .Right})
-			ui.label(fmt.temp("{}###app_version{}", p.version, i))
+		if wide {
+			if ui.tags("weak") {
+				ui.next({width = ui.px(em * 6.5), height = ui.text_size(), text_pad = 0, text_align = .Right})
+				ui.label(fmt.temp("{}###app_version{}", p.version, i))
+			}
 		}
 		ui.spacer(ui.px(em * 0.9))
 		ui.next({width = ui.px(em * 7.5)})

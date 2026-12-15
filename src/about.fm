@@ -24,9 +24,10 @@ APP_LOGO_64 :: #load("../assets/logo_64.png")
 APP_LOGO_128 :: #load("../assets/logo_128.png")
 
 @(private = "file")
-ABOUT_LINKS := [2]ui.About_Link {
+ABOUT_LINKS := [3]ui.About_Link {
 	{label = "Repository", url = APP_REPO_URL},
 	{label = "Docs", url = APP_DOCS_URL, icon = lucide.BOOK_OPEN},
+	{label = "App icon notices", url = APP_REPO_URL + "/blob/main/assets/pictures/popular-apps.json"},
 }
 
 // The toolkit decodes the embedded pictures on a chore; the title bar and About draw the logo from them.
