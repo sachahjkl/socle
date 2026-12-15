@@ -105,6 +105,7 @@
     (expect "the template's printing is on" c.services.printing.enable)
     (expect "ada logs in by itself" (c.services.displayManager.autoLogin.user == "ada"))
     (expect "the revision is the layers' hash" (builtins.stringLength c.socle.revision == 64))
+    (expect "every system uses the Froment binary cache" (lib.all (url: builtins.elem url c.nix.settings.extra-substituters) fromentCache.extra-substituters && lib.all (key: builtins.elem key c.nix.settings.extra-trusted-public-keys) fromentCache.extra-trusted-public-keys))
     (expect "pkexec can run the helper as root" (c.security.wrappers.pkexec.enable && c.security.wrappers.pkexec.setuid))
     (expect "a previously installed system keeps its 26.05 state version" (c.system.stateVersion == "26.05"))
   ];

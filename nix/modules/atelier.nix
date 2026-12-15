@@ -30,7 +30,6 @@ in {
         selected;
       _module.args.atelierPackages = packages;
       environment.systemPackages = lib.mkIf (!paravent) (lib.attrValues packages);
-      nix.settings = lib.mkIf (paravent || selected != {}) (import ../froment-cache.nix);
     }
     (lib.mkIf paravent {
       # A system or machine layer can turn off each program separately.

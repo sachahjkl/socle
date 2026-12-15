@@ -20,6 +20,8 @@ in {
   config = lib.mkMerge [
     {
       # (the hash of the layers, read by the history: apply.md)
+      # Every system downloads socle, the Atelier apps and Paravent: without this cache, each update compiles them.
+      nix.settings = import ../froment-cache.nix;
       system.systemBuilderCommands = ''
         printf '%s' '${config.socle.revision}' > $out/socle-revision
       '';

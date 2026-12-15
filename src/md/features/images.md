@@ -23,9 +23,10 @@ loader. The CI builds the images at each release and publishes them beside the p
 
 ### Choices
 
-- **Use the Froment cache where it is needed.** Systems that select Paravent or an Atelier program add the cache
-  and its public key. The graphical live image also adds them for the build on the new disk. The Minimal image
-  adds no cache settings or graphical runtime for this feature.
+- **Every managed system uses the Froment cache.** socle itself is not in Nixpkgs' cache: without ours, each update of
+  it compiles the program and its compiler. The images and the installer use the same address and key. The price: these
+  systems trust what the cache's key signs. Refused: the cache only with Paravent or an Atelier app, which left the
+  other desktops to compile.
 
 - **sway, not cage.** The installer's keyboard choice changes the live session's keyboard at once (`swaymsg input`):
   what a person types in the installer is what the installed machine reads. cage cannot change it.
