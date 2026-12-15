@@ -1,3 +1,3 @@
 type: Changed
 
-**Pictures in the installer.** See the selected template through installation and recognise disks, accounts and settings by their icons.
+**Template and Overview cards.** Compare templates in one list in the installer and one grid in Templates. Overview cards align in equal columns.

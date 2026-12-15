@@ -152,6 +152,7 @@
         done
         install -Dm644 -t $out/share/doc/socle LICENSE README.md CHANGELOG.md
         install -Dm644 assets/pictures/popular-apps.json $out/share/doc/socle/app-icon-notices.json
+        install -Dm644 assets/pictures/desktop-notices.md $out/share/doc/socle/desktop-notices.md
         # (the compiler's and the native library's store paths in debug info: kept, they would pull Formula into every system)
         remove-references-to -t ${formula} -t ${trameNative} $out/bin/socle
         runHook postInstall
@@ -174,12 +175,14 @@
         inherit version;
         inherit (socle) meta;
         nativeBuildInputs = [pkgs.patchelf];
-        # (libx11 stays: dbus, which the program loads, links it; it is small)
-        disallowedRequisites = [pkgs.mesa pkgs.vulkan-loader pkgs.wayland];
+        disallowedRequisites = [pkgs.mesa pkgs.vulkan-loader pkgs.wayland pkgs.libx11 pkgs.libxcb];
       } ''
         cp -r ${socle} $out
         chmod -R u+w $out
-        rpath=$(patchelf --print-rpath $out/bin/socle | tr ':' '\n' | grep -v -e '-mesa-' -e '-vulkan-loader-' -e '-wayland-' -e '-libxkbcommon-' -e '-libx11-' -e '-libxcb' | paste -sd:)
+        # Skip desktop D-Bus to keep its X11 dependency out of the console closure.
+        rpath=$(patchelf --print-rpath $out/bin/socle | tr ':' '\n' |
+          grep -v -e '-mesa-' -e '-vulkan-loader-' -e '-wayland-' -e '-libxkbcommon-' -e '-libx11-' -e '-libxcb' -e '-dbus-' |
+          paste -sd:)
         patchelf --set-rpath "$rpath" $out/bin/socle
         # (the loader finds every library it needs: the version line is printed before any window or device)
         $out/bin/socle version > /dev/null

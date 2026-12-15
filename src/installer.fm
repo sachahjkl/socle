@@ -571,7 +571,7 @@ installer_build :: proc(app: ^App, em: f32, window_width: f32 = 900, window_heig
 					case .Network: network_page(app, em)
 					case .Disk: disk_page(app, em)
 					case .Person: person_page(app, em)
-					case .Template: template_page(app, em, width, stacked_limit)
+					case .Template: template_page(app, em, width)
 					case .Apps: flathub_install_page(app, em, width, stacked_limit)
 					case .Review: review_page(app, em)
 					case .Installing: installing_page(app, em, width)
@@ -904,29 +904,32 @@ person_page :: proc(app: ^App, em: f32) {
 }
 
 @(private = "file")
-template_page :: proc(app: ^App, em, width, stacked_limit: f32) {
+template_page :: proc(app: ^App, em, width: f32) {
 	ins := app.installer
 	install_heading(app, "System", "Choose a template. Every setting can change later.", lucide.LAYOUT_GRID, em)
-	ui.spacer(ui.px(em * 1.2))
-	gallery  := collections.to_slice(&ins.gallery)
-	featured := featured_template(gallery)
-	if featured >= 0 {
-		t := gallery[featured]
-		if paravent_card(app, "install_paravent", t.title, PARAVENT_ABOUT, template_picture(t), featured == ins.template, em, width, stacked_limit) {
-			ins.template = featured
-			ui.wizard_changed(&ins.wizard)
+	ui.spacer(ui.px(em * 0.65))
+	gallery := collections.to_slice(&ins.gallery)
+	first   := paravent_template_index(gallery)
+	art     := min(math.round(em * 5), math.round(width * 0.17))
+	words   := max(1, width - art - em * 5)
+	height  := math.round(art * 0.625)
+
+	for t in gallery {
+		text_height := card_text_height(t.title, words) + card_text_height(t.description, words)
+		if choice := desktop_choice(t.desktop); choice.maker.name != "" && choice.title != t.title {
+			text_height += card_text_height("By", words)
 		}
-		ui.spacer(ui.px(em * FEATURE_GAP_EM))
+		height = max(height, text_height)
 	}
-	if ui.list_card("###templates") {
-		for t, i in gallery {
-			if i == featured { continue }
-			if ui.card_row(fmt.temp("###template_row{}", i)) {
-				installer_radio(ins, fmt.temp("template_pick{}", i), t.title, &ins.template, i, em)
-				picture(app, fmt.temp("template_logo{}", i), template_picture(t), em * 1.65)
-				ui.spacer(ui.px(em * 0.55))
-				setting_words(fmt.temp("template_{}", i), t.title, t.description, false, em)
-			}
+
+	for pos in 0..<len(gallery) {
+		if pos > 0 { ui.spacer(ui.px(em * 0.28)) }
+		i := template_index(pos, first)
+		t := gallery[i]
+		if desktop_card(app, fmt.temp("template_pick{}", i), t.title, t.description, desktop_choice(t.desktop),
+			template_picture(t), ins.template == i, em, art, height, compact = true) {
+			ins.template = i
+			ui.wizard_changed(&ins.wizard)
 		}
 	}
 }

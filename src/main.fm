@@ -66,12 +66,13 @@ App :: struct {
 	store_installed: bool,
 
 	// the pages' own state
-	page:     Page,
-	feature:  string, // the feature page shown (its id in socle.ui.pages)
-	audience: int, // Apps: for everyone, or a person
-	search:   ui.Line_Edit, // Apps: the search
-	category: string, // Apps: the category shown ("": all)
-	option:   string, // All settings: the option shown
+	page:        Page,
+	desktop_tab: int,
+	feature:     string, // the feature page shown (its id in socle.ui.pages)
+	audience:    int, // Apps: for everyone, or a person
+	search:      ui.Line_Edit, // Apps: the search
+	category:    string, // Apps: the category shown ("": all)
+	option:      string, // All settings: the option shown
 	options_search:  ui.Line_Edit,
 	zone_search:     ui.Line_Edit,
 	new_person:      ui.Line_Edit, // People: a login to add

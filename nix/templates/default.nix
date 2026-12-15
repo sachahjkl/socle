@@ -15,38 +15,38 @@ let
   templates = {
     paravent = system {
       title = "Paravent";
-      description = "A complete desktop with Firefox and the nine Atelier apps.";
+      description = "Firefox and nine Atelier apps.";
       picture = "paravent";
       layer = ./paravent.json;
     };
     family-desktop = system {
       title = "Family desktop";
-      description = "A browser, an office suite, games and printing, for the whole family.";
+      description = "A browser, an office suite, games and printing.";
       picture = "users";
       layer = ./family-desktop.json;
     };
     gaming = system {
       title = "Gaming machine";
-      description = "Steam, controllers, the Plasma desktop.";
+      description = "Steam and controller support.";
       picture = "gamepad-2";
       parent = "socle#family-desktop";
       layer = ./gaming.json;
     };
     developer = system {
       title = "Developer workstation";
-      description = "Editors, containers, Git and the usual tools of a developer, on COSMIC.";
+      description = "Editors, containers, Git and other developer tools.";
       picture = "code-2";
       layer = ./developer.json;
     };
     home-server = system {
       title = "Home server";
-      description = "Photos, films and files for the household, reached over SSH and the local network. No desktop.";
+      description = "Household photos, films and files over the local network. No desktop.";
       picture = "server";
       layer = ./home-server.json;
     };
     minimal = system {
       title = "Minimal";
-      description = "A system that starts, a network, an account. Everything else is your choice.";
+      description = "A base system with networking and one account. No desktop.";
       picture = "terminal";
       layer = ./minimal.json;
     };

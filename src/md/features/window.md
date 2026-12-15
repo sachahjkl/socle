@@ -12,15 +12,18 @@ A sidebar, as in classeur and inspecteur, with three groups:
 
 The palette (Ctrl+K, the toolkit's) finds a page, an app, any option, any action.
 
-Desktop choices are cards. Paravent appears first. Its preview shows the entire Kernel desktop at its original ratio.
-Wide cards put the preview to the left of the text and align their top edges. Narrow cards stack the preview above
-the text. Desktop and Templates limit their content width so the preview does not dominate wider windows.
-The installer limits the stacked preview's height so the other choices stay in view.
-Desktop, Templates and the installer share the card.
-The credit sits inside the card and has its own click target. The other desktops use Lucide glyphs and share a size.
-The Overview uses the same desktop logo.
+Desktop choices share one card and one catalogue. Paravent appears first. It gets the same space as the other
+desktops so the page presents the choice without recommending one. A small preview sits beside the text, with their
+top edges aligned. On wide layouts the text and the preview use about the same height.
+The accent border marks the selected card. The credit has its own click target.
+The Overview uses the same logo as the Desktop page.
 
-The window resolves a picture name to an embedded PNG or a glyph. The toolkit decodes PNGs on its workers.
+The template gallery and the Overview use equal columns. The gallery uses the height of its tallest template.
+Each template reserves an action line for its button or status. Overview rows use the height of their tallest card.
+An incomplete row keeps the same column widths.
+The installer uses one list so the person can compare templates before moving on.
+
+The window resolves a picture name to an embedded image or a glyph. It decodes the images on a worker.
 Atelier uses one picture for the group and one per program. The credit appears once in the group header.
 
 ## Title bar

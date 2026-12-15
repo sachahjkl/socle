@@ -1,0 +1,38 @@
+#module socle
+
+#import "std:testing"
+#import "trame:testkit/session"
+#import "trame:ui"
+
+@(test)
+card_grid_alignment :: proc(t: ^testing.T) {
+	s := session.start(t, { size = { 810, 500 }, build = proc(s: ^session.Session) {
+				card_grid("card", 5, 3, ui.font_size(), f32(s.win.size.x), nil,
+					proc(_: rawptr, i: int, width: f32) -> f32 {
+						return card_text_height(grid_test_text(i), width)
+					},
+					proc(_: rawptr, i: int, _: f32) { weak(grid_test_text(i), "grid_test_text") })
+			}})
+
+	for width in ([2]int { 810, 480 }) {
+		session.resize(s, {width, 500})
+		a         := session.get(s, "card0").rect
+		b         := session.get(s, "card1").rect
+		c         := session.get(s, "card2").rect
+		d         := session.get(s, "card3").rect
+		e         := session.get(s, "card4").rect
+		width_gap := (a.max.x - a.min.x) - (b.max.x - b.min.x)
+		testing.expect(t, width_gap >= -1 && width_gap <= 1, "columns have equal widths")
+		testing.expect_value(t, a.max.y, b.max.y)
+		testing.expect_value(t, a.max.y, c.max.y)
+		testing.expect_value(t, d.min.x, a.min.x)
+		testing.expect_value(t, d.max.x, a.max.x)
+		testing.expect_value(t, e.min.x, b.min.x)
+		testing.expect_value(t, e.max.x, b.max.x)
+	}
+}
+
+@(private = "file")
+grid_test_text :: proc(i: int) -> string {
+	return i % 2 == 0 ?"Short title": "This description wraps and makes a taller card at narrower widths."
+}

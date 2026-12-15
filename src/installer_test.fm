@@ -1,6 +1,7 @@
 #module socle
 
 #import "std:collections"
+fmt :: #import "std:format"
 #import "std:memory"
 #import "std:testing"
 #import "trame:testkit/session"
@@ -77,7 +78,13 @@ installer_navigation :: proc(t: ^testing.T) {
 	testing.expect_value(t, installer_page(ins), Install_Page.Template)
 	ins.template = developer
 	session.frames(s, 2)
-	session.click(s, "install_paravent")
+	first        := paravent_template_index(collections.to_slice(&ins.gallery))
+	paravent     := session.get(s, fmt.temp("template_pick{}", first))
+	default_card := session.get(s, fmt.temp("template_pick{}", developer))
+	testing.expect(t, session.find_text(s, "COSMIC by") != nil, "the credit names the desktop")
+	testing.expect(t, paravent.rect.min.y < default_card.rect.min.y, "Paravent is first")
+	testing.expect_value(t, paravent.rect.max.y - paravent.rect.min.y, default_card.rect.max.y - default_card.rect.min.y)
+	session.click_at(s, paravent.rect.min + {24, 24})
 	testing.expect_value(t, ins.gallery.data[ins.template].ref, PARAVENT_TEMPLATE)
 	installer_reply(app, ui.wizard_next(&ins.wizard))
 	testing.expect_value(t, installer_page(ins), Install_Page.Apps)

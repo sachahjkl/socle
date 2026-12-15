@@ -1,0 +1,57 @@
+#module socle
+
+fmt :: #import "std:format"
+#import "std:math"
+#import "trame:font"
+#import "trame:ui"
+
+// Replace the measured body height with Trame cross-axis Stretch when it is available.
+card_grid :: proc(id: string, count, columns: int, em, width: f32, data: rawptr,
+	measure: proc(data: rawptr, i: int, width: f32) -> f32,
+	draw: proc(data: rawptr, i: int, width: f32), uniform_height: bool = false) {
+	gap   := math.round(em * ui.ITEM_GAP)
+	cell  := (math.round(width) - gap * f32(columns - 1)) / f32(columns)
+	inner := max(1, math.floor(cell) - 2 * math.round(em * ui.CARD_PAD) - 2 * max(1, math.round(ui.scale())))
+	grid_height: f32
+	if uniform_height {
+		for i in 0..<count { grid_height = max(grid_height, measure(data, i, inner)) }
+	}
+
+	for row in 0..<(count + columns - 1) / columns {
+		first := row * columns
+		if first > 0 { ui.spacer(ui.px(gap)) }
+		height := grid_height
+		if !uniform_height {
+			for i in first..<min(first + columns, count) { height = max(height, measure(data, i, inner)) }
+		}
+
+		ui.next({width = ui.fill(), height = ui.children_sum(), axis = .X})
+		if ui.row(id = fmt.temp("###{}_row{}", id, first)) {
+			for col in 0..<columns {
+				if col > 0 { ui.spacer(ui.px(gap)) }
+				i     := first + col
+				left  := math.round(f32(col) * cell)
+				right := math.round(f32(col + 1) * cell)
+				ui.next({width = ui.px(right - left), height = ui.children_sum(), axis = .Y})
+				if ui.column(id = fmt.temp("###slot{}", col)) {
+					if i >= count { continue }
+					if ui.card("", id = fmt.temp("###{}{}", id, i)) {
+						ui.next({width = ui.fill(), height = ui.px(height), axis = .Y})
+						if ui.column(id = "###grid_content") { draw(data, i, inner) }
+					}
+				}
+			}
+		}
+	}
+}
+
+card_text_height :: proc(text: string, width: f32, size: f32 = ui.font_size()) -> f32 {
+	style := ui.top_style()
+	lines := ui.wrap_lines_cached(style.font, size, text, max(width, 1))
+	return f32(max(1, len(lines))) * math.ceiling(font.metrics(ui.current_state().fonts, style.font, size).line_height)
+}
+
+card_title :: proc(text, id: string, size: f32) {
+	ui.next({width = ui.fill(), height = ui.text_size(), text_pad = 0, font_size = size, flags = {.Text_Wrap}})
+	ui.label(fmt.temp("{}###{}", text, id))
+}

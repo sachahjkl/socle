@@ -39,7 +39,9 @@ confirmation cannot start a second attempt.
    configuration: a 1 GiB boot partition, then btrfs with the subvolumes `/`, `/home` and `/nix` (LUKS around it when
    encrypted). A disk shared with another system is not in the first version.
 3. **Person.** Name, login, password. `mkpasswd` hashes the password (yescrypt), on its standard input.
-4. **System.** Choose a template.
+4. **System.** Compare all six templates in one list. Paravent appears first. Developer workstation is selected at start.
+   The desktop preview and maker credit use the same catalogue as the Desktop page.
+   The credit names the desktop so it does not imply that the maker wrote the template.
 5. **Apps.** Choose whether to include Flathub. A template with no desktop skips this step.
 6. **Review.** The disk that will be erased (model, size), the template, the person, and the store choice.
 7. **Install.** The helper's steps, each said on its standard error as `@socle <Step>`, with nix's log between:

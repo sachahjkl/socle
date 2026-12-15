@@ -127,6 +127,8 @@
     };
   };
 in {
+  desktop-pictures = import ./desktop-pictures.nix {inherit pkgs lib;};
+
   switch = pkgs.testers.runNixOSTest {
     name = "socle-switch";
     # (the machine's Nixpkgs is its own, as on a real system: its apps accept their licences one by one)

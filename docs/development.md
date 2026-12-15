@@ -52,8 +52,21 @@ The Paravent mark in `assets/pictures/paravent.png` comes from `assets/logo.svg`
 repository (MIT). Render it to 256 × 256 pixels with `rsvg-convert`. The Atelier and program marks come from the
 64-pixel PNGs in their repositories, and the Froment Software mark comes from Atelier's assets. Pack the program
 logos into one row of 64-pixel cells in the order of `logo` in `assets/atelier.json`.
-The Kernel preview comes from Paravent's public screenshots. The card draws it up to 320 × 200 pixels.
-Other desktops use Lucide glyphs.
+The [desktop artwork notices](../assets/pictures/desktop-notices.md) list the preview and logo sources.
+Build each 1280 × 800 preview in a headless VM with the pinned Nixpkgs:
+
+```sh
+nix build --no-link --print-out-paths \
+  .#tests.desktop-pictures.plasma .#tests.desktop-pictures.gnome .#tests.desktop-pictures.cosmic
+```
+
+Each output contains `desktop.png`. Resize it for the app without cropping:
+
+```sh
+magick desktop.png -resize 400x -sampling-factor 4:4:4 -quality 86 -strip desktop.jpg
+```
+
+Use the full Kernel frame from Paravent, then apply the same resize. The app decodes the pictures on a worker.
 
 The Flathub mark is from the Flathub team's
 [mini logo](https://github.com/flathub/website/blob/main/frontend/public/img/logo/flathub-logo-mini.svg).

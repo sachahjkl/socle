@@ -133,6 +133,10 @@
     (expect "its parent's app is there (firefox)" (builtins.elem "firefox" exportedNames))
     (expect "its setting holds (no printing)" (!exported.nixosConfigurations.test.config.services.printing.enable))
     (expect "the gallery lists it" (builtins.any (g: g.ref == "mine#my-desktop") exported.socleInfo.test.gallery))
+    (expect "the gallery names the desktops used in its previews" (builtins.any (
+        g: g.ref == "socle#developer" && g.desktop == "cosmic"
+      )
+      exported.socleInfo.test.gallery))
   ];
   # every template, of its target: it evaluates to a derivation (a system's without the socle program: the eject)
   templates = lib.mapAttrsToList (name: t: let

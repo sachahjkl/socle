@@ -74,8 +74,9 @@ build :: proc(h: ^host.Host, size: host.Vec2) {
 		if ui.row(id = "###body") {
 			ready         := app.load == .Ready || (app.load == .Failed && app.info != nil)
 			content_width := size.x - em * 17.1
-			capped        := ready && (app.page == .Desktop || app.page == .Templates) && content_width > em * 64
-			if capped { content_width = em * 64 }
+			width_limit   := em * (app.page == .Desktop ?52: 64)
+			capped        := ready && (app.page == .Desktop || app.page == .Templates) && content_width > width_limit
+			if capped { content_width = width_limit }
 			if ready { sidebar(app, em) }
 			ui.next({width = ui.fill(), height = ui.fill(), axis = .Y})
 			if ui.column(id = "###main") {
@@ -117,7 +118,7 @@ build :: proc(h: ^host.Host, size: host.Vec2) {
 @(private = "file")
 page_build :: proc(app: ^App, em, width: f32) {
 	switch app.page {
-	case .Overview: overview_page(app, em)
+	case .Overview: overview_page(app, em, width)
 	case .Apps: apps_page(app, em, width)
 	case .People: people_page(app, em)
 	case .Desktop: desktop_page(app, em, width)
