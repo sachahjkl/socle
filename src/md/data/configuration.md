@@ -19,7 +19,7 @@ The generated `flake.nix` holds no logic:
 
 ```nix
 {
-  inputs.nixpkgs.url = "https://flakehub.com/f/NixOS/nixpkgs/0.2605";
+  inputs.nixpkgs.url = "https://flakehub.com/f/NixOS/nixpkgs/0.2611";
   inputs.socle.url = "github:sachahjkl/socle";
   inputs.template-family-desktop.url = "github:someone/family-desktop";
   outputs = inputs: inputs.socle.lib.configuration {inherit inputs; root = ./.;};
@@ -27,6 +27,7 @@ The generated `flake.nix` holds no logic:
 ```
 
 `socle.lib.configuration` reads the layers and returns `nixosConfigurations.<host>` for each file of `socle/hosts/`.
+Fresh installs record the release that socle provides. Updating inputs keeps the recorded state version.
 
 ## The layers
 

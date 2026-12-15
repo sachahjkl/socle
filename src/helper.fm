@@ -204,7 +204,7 @@ helper_collect :: proc(count: string) -> int {
 }
 
 SOCLE_URL :: "github:sachahjkl/socle"
-NIXPKGS_URL :: "https://flakehub.com/f/NixOS/nixpkgs/0.2605"
+NIXPKGS_URL :: "https://flakehub.com/f/NixOS/nixpkgs/0.2611"
 
 // /etc/socle from a template: the flake, the system's layer, this machine's layer (its name, its people, its
 // release), its hardware (nixos-generate-config), a git history. Refused when the folder holds a configuration.

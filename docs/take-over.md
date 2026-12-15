@@ -10,7 +10,7 @@ On a NixOS that you already use, Socle can take the machine over: from then on, 
 
 ## What you need
 
-- NixOS, started with systemd-boot or GRUB. The new system is NixOS 26.05, Socle's release: an older machine is
+- NixOS, started with systemd-boot or GRUB. The new system uses NixOS 26.11, Socle's release: an older machine is
   updated by the first apply. Its `system.stateVersion` stays the one it had.
 - An account in the group `wheel` (an administrator).
 - Nix with flakes on. NixOS's own Nix needs `--extra-experimental-features 'nix-command flakes'` after `nix`.

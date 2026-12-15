@@ -7,6 +7,7 @@ system installed by socle starts from.
 
 The NixOS installer sets the live image's state version. The installed system keeps its own default because
 its persistent data can outlive several NixOS releases.
+Both images use Nixpkgs 26.11. Fresh installations record 26.11 regardless of which live image starts socle.
 
 socle's flake builds live images (`nix/images.nix`, `nix build .#iso-desktop` and `.#iso-minimal`), on NixOS's own
 live image:

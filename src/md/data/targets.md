@@ -46,7 +46,8 @@ At start, socle reads what it runs on, on a worker (source.fm, `load_work`):
   `nix/modules` is the system's, `nix/home` the home's. A home's apps go to `home.packages`; its pages are Home
   Manager's own options (Shell, Development) and its base's tools.
 - A home's own layer is `socle/homes/<person>@<host>.json`, Home Manager's way of naming a home: `home.username`,
-  `home.homeDirectory`, `home.stateVersion`. The window evaluates `socleInfo."<person>@<host>"`, quoted for its `@`.
+  `home.homeDirectory`, `home.stateVersion`. A new home records socle's Home Manager release. Updating inputs keeps
+  that state version. The window evaluates `socleInfo."<person>@<host>"`, quoted for its `@`.
 - The apply of a home builds `homeConfigurations."<name>".activationPackage`, then runs its `activate` as the person:
   no helper, no countdown, no "at the next start". Its versions are Home Manager's profile, in
   `~/.local/state/nix/profiles` (or `/nix/var/nix/profiles/per-user/<person>`); each holds `socle-revision`, as a

@@ -25,7 +25,7 @@ DEMO_LOG := [21]string {
 	"  /nix/store/8f2k1v3m0q9x-firefox-145.0.drv",
 	"  /nix/store/3h7d0s2p5l1c-krita-5.2.9.drv",
 	"  /nix/store/q0w9e8r7t6y5-system-path.drv",
-	"  /nix/store/z1x2c3v4b5n6-nixos-system-house-laptop-26.05.drv",
+	"  /nix/store/z1x2c3v4b5n6-nixos-system-house-laptop-26.11.drv",
 	"these 52 paths will be fetched (640.2 MiB download, 2.1 GiB unpacked):",
 	"copying path '/nix/store/0a9s8d7f6g5h-gtk4-4.18.2' from 'https://cache.nixos.org'",
 	"copying path '/nix/store/1q2w3e4r5t6y-mesa-25.1.4' from 'https://cache.nixos.org'",
@@ -40,7 +40,7 @@ DEMO_LOG := [21]string {
 	"krita> wrapping Qt applications in /nix/store/8a9s0d1f2g3h-krita-5.2.9",
 	"building '/nix/store/q0w9e8r7t6y5-system-path.drv'",
 	"system-path> created 4312 symlinks in user environment",
-	"building '/nix/store/z1x2c3v4b5n6-nixos-system-house-laptop-26.05.drv'",
+	"building '/nix/store/z1x2c3v4b5n6-nixos-system-house-laptop-26.11.drv'",
 }
 KEEP_MS :: 60000.0
 

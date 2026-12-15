@@ -49,6 +49,8 @@ The Desktop image opens the installer full screen.
 On **Apps**, leave **Flathub** on to install apps from Bazaar. Turn it off to use only the socle configuration for apps.
 Templates that have no desktop skip this step. Review shows your choice.
 
+New installations use NixOS 26.11. Updating a managed system keeps its recorded state version.
+
 In the terminal, a desktop template also selects Flathub by default. Pass `--no-flathub` to leave it off.
 Pass `--flathub` to enable it explicitly.
 

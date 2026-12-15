@@ -105,6 +105,7 @@
     (expect "the template's printing is on" c.services.printing.enable)
     (expect "ada logs in by itself" (c.services.displayManager.autoLogin.user == "ada"))
     (expect "the revision is the layers' hash" (builtins.stringLength c.socle.revision == 64))
+    (expect "a previously installed system keeps its 26.05 state version" (c.system.stateVersion == "26.05"))
   ];
   # a home (tests/home): its template's tools, the person's own app, one the person removed, the layers' hash
   homeOf = system:
@@ -159,6 +160,7 @@ in {
     test -e $p/socle || { echo "socle is not in the home"; exit 1; }
     test "$(wc -c < ${home}/socle-revision)" = 64 || { echo "the revision is not the layers' hash"; exit 1; }
     test -x ${home}/activate
+    test '${(homeOf null).config.home.stateVersion}' = 26.05
     touch $out
   '';
 }

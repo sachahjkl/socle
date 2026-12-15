@@ -27,7 +27,7 @@
     };
     # a home on any system (src/md/data/targets.md): Home Manager on its own, NixOS or not
     home-manager = {
-      url = "https://flakehub.com/f/nix-community/home-manager/0.2605";
+      url = "https://flakehub.com/f/nix-community/home-manager/0.2611";
       inputs.nixpkgs.follows = "nixpkgs";
     };
     # the installer's disk (src/md/features/installer.md): a machine layer's disk becomes disko's configuration

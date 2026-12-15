@@ -25,7 +25,7 @@ Plan :: struct {
 	passphrase: string, // the disk's: written beside the folder for the helper, never in it
 	nixpkgs:    string, // the flake's inputs ("": NIXPKGS_URL, SOCLE_URL)
 	socle:      string,
-	release:    string, // the system's stateVersion ("": the running NixOS's release)
+	release:    string, // the system's stateVersion ("": socle's install release)
 }
 
 // Writes `data` to `path` with mode 0600 from creation so secrets are never world-readable.
@@ -96,7 +96,7 @@ plan_write :: proc(dir: string, p: Plan) -> string {
 
 	machine := layer_parse("")
 	defer layer_destroy(&machine)
-	release := p.release != "" ?p.release: release_now()
+	release := p.release != "" ?p.release: NEW_CONFIGURATION_RELEASE
 	layer_set(&machine, {"system", "stateVersion"}, json.String(clone_str(release)))
 	layer_set(&machine, {"socle", "disk", "device"}, json.String(clone_str(p.disk)))
 	if p.encrypt { layer_set(&machine, { "socle", "disk", "encrypt" }, json.Boolean(true)) }
@@ -127,7 +127,10 @@ key_path :: proc(dir: string) -> string {
 	return fmt.temp("{}.key", strings.trim_right(dir, "/"))
 }
 
-// The running NixOS's release, "26.05" (a new system's stateVersion: the release it was installed with).
+// Fresh systems and homes use socle's release even when started from an older live system.
+NEW_CONFIGURATION_RELEASE :: "26.11"
+
+// The running NixOS's release, for taking over a machine instead of installing one.
 release_now :: proc() -> string {
 	release := strings.trim_space(read_text("/run/current-system/nixos-version", context.temp_allocator))
 	if len(release) >= 5 { return release[:5] }

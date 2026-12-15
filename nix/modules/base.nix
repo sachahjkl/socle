@@ -61,7 +61,7 @@ in {
       i18n.defaultLocale = lib.mkDefault "en_US.UTF-8";
       # (one keyboard for the desktop and the console: the passphrase typed at the start is the one chosen; region.md)
       console.useXkbConfig = lib.mkDefault true;
-      # The installer image supplies its own mkDefault. Keep the existing default for installed systems.
+      # New installs write their state version to the host layer. Keep the previous fallback for older folders.
       system.stateVersion = lib.mkOverride 1100 "26.05";
     })
   ];
