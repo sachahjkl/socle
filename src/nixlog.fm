@@ -9,18 +9,18 @@
 #import "std:strings"
 
 Nix_Log :: struct {
-	kinds:      collections.Map(u64, int),   // an activity's id -> its type
-	bytes:      collections.Map(u64, i64),   // a download's bytes done
+	kinds:      collections.Map(u64, int), // an activity's id -> its type
+	bytes:      collections.Map(u64, i64), // a download's bytes done
 	progress:   Progress,
 	errors:     strings.Builder,
 	keep_lines: bool,
-	lines: collections.Array(ui.Log_Record),
+	lines:      collections.Array(ui.Log_Record),
 	sequence, sent: u64,
 }
 
 nix_log_init :: proc(l: ^Nix_Log) {
-	l.kinds = collections.map_make(u64, int, 16)
-	l.bytes = collections.map_make(u64, i64, 16)
+	l.kinds  = collections.map_make(u64, int, 16)
+	l.bytes  = collections.map_make(u64, i64, 16)
 	l.errors = strings.builder_make()
 	if l.keep_lines { l.lines = collections.array_make(ui.Log_Record) }
 }
@@ -30,7 +30,9 @@ nix_log_destroy :: proc(l: ^Nix_Log) {
 	collections.destroy(&l.bytes)
 	free_str(l.progress.doing)
 	strings.destroy(&l.errors)
+
 	for row in collections.to_slice(&l.lines) { free_str(row.text) }
+
 	collections.destroy(&l.lines)
 }
 
@@ -48,12 +50,15 @@ nix_log_keep :: proc(l: ^Nix_Log, text: string) {
 	// Amortize compaction across a burst, even when Nix outruns progress posts.
 	if l.lines.count >= LOG_KEPT + 1000 {
 		rows := collections.to_slice(&l.lines)
+
 		for row in rows[:1000] { free_str(row.text) }
-		for i in 0 ..< LOG_KEPT { rows[i] = rows[i+1000] }
+
+		for i in 0..<LOG_KEPT { rows[i] = rows[i + 1000] }
+
 		l.lines.count = LOG_KEPT
 	}
 	l.sequence += 1
-	_ = collections.append(&l.lines, ui.Log_Record{sequence = l.sequence, text = clone_str(t)})
+	_ = collections.append(&l.lines, ui.Log_Record {sequence = l.sequence, text = clone_str(t)})
 }
 
 // The errors that nix said, colours removed.
@@ -68,12 +73,12 @@ nix_log_line :: proc(l: ^Nix_Log, text: string) -> bool {
 	defer json.destroy(&v)
 	o, is_obj := v.(json.Object)
 	if !is_obj { return true }
-	id := u64(num(json.object_get(&o, "id") or_else nil))
+	id     := u64(num(json.object_get(&o, "id") or_else nil))
 	action := str(json.object_get(&o, "action") or_else nil)
 	switch action {
 	case "start":
-		kind := int(num(json.object_get(&o, "type") or_else nil))
-		_ = collections.set(&l.kinds, id, kind)
+		kind  := int(num(json.object_get(&o, "type") or_else nil))
+		_      = collections.set(&l.kinds, id, kind)
 		words := str(json.object_get(&o, "text") or_else nil)
 		nix_log_keep(l, words)
 		if (kind == ACT_BUILD || kind == ACT_COPY_PATH) && words != "" {
@@ -84,21 +89,23 @@ nix_log_line :: proc(l: ^Nix_Log, text: string) -> bool {
 		_ = collections.remove(&l.kinds, id)
 	case "result":
 		fields_arr := arr(json.object_get(&o, "fields") or_else nil)
-		fields := json.array_slice(&fields_arr)
+		fields     := json.array_slice(&fields_arr)
 		switch int(num(json.object_get(&o, "type") or_else nil)) {
 		case RES_PROGRESS:
 			if len(fields) < 2 { break }
 			done, expected := int(num(fields[0])), int(num(fields[1]))
-			kind, _ := collections.get(&l.kinds, id)
+			kind, _        := collections.get(&l.kinds, id)
 			switch kind {
-			case ACT_BUILDS:     l.progress.builds_done, l.progress.builds_expected = done, expected
+			case ACT_BUILDS: l.progress.builds_done, l.progress.builds_expected = done, expected
 			case ACT_COPY_PATHS: l.progress.paths_done, l.progress.paths_expected = done, expected
 			case ACT_COPY_PATH, ACT_FILE_TRANSFER:
 				_ = collections.set(&l.bytes, id, i64(done))
 				total: i64
+
 				for e in l.bytes.entries {
 					if e.state == .Occupied { total += e.value }
 				}
+
 				l.progress.bytes_done = total
 			}
 		case RES_SET_EXPECTED:
@@ -111,34 +118,38 @@ nix_log_line :: proc(l: ^Nix_Log, text: string) -> bool {
 		nix_log_keep(l, msg)
 		if int(num(json.object_get(&o, "level") or_else nil)) == 0 {
 			_, _ = strings.builder_write_string(&l.errors, strip_colours(msg))
-			_ = strings.builder_write_byte(&l.errors, '\n')
+			_    = strings.builder_write_byte(&l.errors, '\n')
 		}
 	}
 	return true
 }
 
 // nix's activity and result types (src/libutil/logging.hh)
-@(private = "file") ACT_COPY_PATH           :: 100 + 1
-@(private = "file") ACT_FILE_TRANSFER       :: 100 + 2
-@(private = "file") ACT_COPY_PATHS          :: 100 + 4
-@(private = "file") ACT_BUILDS              :: 100 + 5
-@(private = "file") ACT_BUILD               :: 100 + 6
-@(private = "file") RES_PROGRESS            :: 100 + 5
-@(private = "file") RES_SET_EXPECTED        :: 100 + 6
-@(private = "file") RES_BUILD_LOG_LINE      :: 100 + 1
+@(private = "file") ACT_COPY_PATH :: 100 + 1
+@(private = "file") ACT_FILE_TRANSFER :: 100 + 2
+@(private = "file") ACT_COPY_PATHS :: 100 + 4
+@(private = "file") ACT_BUILDS :: 100 + 5
+@(private = "file") ACT_BUILD :: 100 + 6
+@(private = "file") RES_PROGRESS :: 100 + 5
+@(private = "file") RES_SET_EXPECTED :: 100 + 6
+@(private = "file") RES_BUILD_LOG_LINE :: 100 + 1
 @(private = "file") RES_POST_BUILD_LOG_LINE :: 100 + 7
 
 // The escapes of a terminal's colours, which nix puts in its messages.
 strip_colours :: proc(s: string) -> string {
 	b := strings.builder_make(0, context.temp_allocator)
+
 	for i := 0; i < len(s); i += 1 {
 		if s[i] == 0x1b && i + 1 < len(s) && s[i + 1] == '[' {
 			j := i + 2
+
 			for j < len(s) && !(s[j] >= '@' && s[j] <= '~') { j += 1 }
+
 			i = j
 			continue
 		}
 		_ = strings.builder_write_byte(&b, s[i])
 	}
+
 	return strings.to_string(&b)
 }

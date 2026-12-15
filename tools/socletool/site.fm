@@ -11,7 +11,7 @@ toolbox :: #import "trame:toolbox"
 
 SITE_URL :: "https://socle.froment.software/"
 
-SITE_LD := [3][2]string{
+SITE_LD := [3][2]string {
 	{"applicationCategory", "UtilitiesApplication"},
 	{"operatingSystem", "Linux"},
 	{"license", "https://opensource.org/license/mit"},
@@ -20,7 +20,7 @@ SITE_LD := [3][2]string{
 site_meta :: proc() -> tk_site.Meta {
 	m := tk_site.meta_default(name = "Socle", url = SITE_URL, repository = REPOSITORY, tagline = "NixOS configuration", theme = "#0b0f18", accent = "#7ebae4", card = "img/overview.png")
 	m.ld_fields = SITE_LD[:]
-	m.docs = true         // (the Docs section: the nav links it)
+	m.docs      = true // (the Docs section: the nav links it)
 	return m
 }
 
@@ -33,16 +33,16 @@ site_command :: proc() -> toolbox.Command {
 @(private = "file")
 site_run :: proc(args: []string, user: rawptr) -> cli.Exit {
 	toolkit := (^toolbox.Command)(user)
-	what := len(args) > 0 ? args[0] : ""
+	what    := len(args) > 0 ?args[0]: ""
 	switch what {
 	case "build":
 		if len(args) != 3 { break }
 		if made := toolkit.run_with(args, toolkit.user); made != .Done { return made }
 		return toolbox.done(docs_build("docs", args[2]))
 	case "check":
-		o := tk_site.Check_Options{site = "site", user = toolkit.user, generate = proc(site, out: string, user: rawptr) -> bool {
-			return tk_site.project_build((^tk_site.Project_Site)(user), site, out) && docs_build("docs", out) == ""
-		}}
+		o := tk_site.Check_Options { site = "site", user = toolkit.user, generate = proc(site, out: string, user: rawptr) -> bool {
+				return tk_site.project_build((^tk_site.Project_Site)(user), site, out) && docs_build("docs", out) == ""
+			}}
 		if why := tk_site.check_arguments(args[1:], &o); why != "" { return toolbox.done(why) }
 		return toolbox.ended(tk_site.check(o))
 	}

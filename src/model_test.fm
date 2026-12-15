@@ -8,10 +8,12 @@
 layer_sets_deep_values_and_keeps_them :: proc(t: ^testing.T) {
 	l := layer_parse(`{"socle": 1, "values": {"socle": {"people": {"ada": {"admin": true}}}}}`)
 	defer layer_destroy(&l)
+
 	// (many keys at one level: the map grows, and the growth must reach the parent)
-	for name in ([18]string{"a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q", "r"}) {
+	for name in ([18]string { "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q", "r" }) {
 		layer_set(&l, {"socle", "packages", name}, json.Boolean(true))
 	}
+
 	layer_set(&l, {"services", "printing", "enable"}, json.Boolean(false))
 	testing.expect(t, bool_of(layer_get(l, {"socle", "packages", "r"})))
 	testing.expect(t, bool_of(layer_get(l, {"socle", "people", "ada", "admin"})))

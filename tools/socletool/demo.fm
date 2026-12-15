@@ -6,21 +6,21 @@ cli :: #import "trame:cli"
 process :: #import "trame:process"
 toolbox :: #import "trame:toolbox"
 
-DEMO_OUT       :: "src/demo/info.json"
+DEMO_OUT :: "src/demo/info.json"
 DEMO_LAYER_OUT :: "src/demo/system.json"
-GALLERY_OUT    :: "src/demo/gallery.json"
+GALLERY_OUT :: "src/demo/gallery.json"
 
 // `demo`: src/demo/info.json, the evaluation of tests/demo that the window shows with --demo (the pictures, the film,
 // the tests). An evaluation kept, so the demo needs no nix and gives the same pictures each time.
 demo_run :: proc(_: []string) -> cli.Exit {
 	expr := `let f = builtins.getFlake (toString ./.); in (f.lib.configuration { inputs = f.inputs // { self = f; }; root = ./tests/demo; }).socleInfo.house-laptop`
-	r := process.run({"nix", "eval", "--json", "--impure", "--no-warn-dirty", "--expr", expr}, allocator = context.temp_allocator)
+	r    := process.run({"nix", "eval", "--json", "--impure", "--no-warn-dirty", "--expr", expr}, allocator = context.temp_allocator)
 	if !r.ok {
 		_ = os.write_standard_error(r.stderr)
 		return toolbox.done("nix eval of tests/demo failed (its files must be known to git)")
 	}
 	_ = os.make_directory_all("src/demo")
-	if os.write_entire_file(DEMO_OUT, transmute([]u8)r.stdout) != .None {
+	if os.write_entire_file(DEMO_OUT, transmute([]u8) r.stdout) != .None {
 		return toolbox.done(fmt.temp("{} cannot be written", DEMO_OUT))
 	}
 	_ = os.write_standard_output(fmt.temp("wrote {}\n", DEMO_OUT))
@@ -37,12 +37,12 @@ demo_run :: proc(_: []string) -> cli.Exit {
 	_ = os.write_standard_output("wrote src/demo/host.json\n")
 	// (every template, of both targets: the installer and the start of a home list them before any folder evaluates)
 	gallery := `let f = builtins.getFlake (toString ./.); in builtins.attrValues (builtins.mapAttrs (n: t: { ref = "socle#${n}"; inherit (t) title description target; parent = t.parent or null; }) f.socleTemplates)`
-	g := process.run({"nix", "eval", "--json", "--impure", "--no-warn-dirty", "--expr", gallery}, allocator = context.temp_allocator)
+	g       := process.run({"nix", "eval", "--json", "--impure", "--no-warn-dirty", "--expr", gallery}, allocator = context.temp_allocator)
 	if !g.ok {
 		_ = os.write_standard_error(g.stderr)
 		return toolbox.done("nix eval of the templates failed")
 	}
-	if os.write_entire_file(GALLERY_OUT, transmute([]u8)g.stdout) != .None {
+	if os.write_entire_file(GALLERY_OUT, transmute([]u8) g.stdout) != .None {
 		return toolbox.done(fmt.temp("{} cannot be written", GALLERY_OUT))
 	}
 	_ = os.write_standard_output(fmt.temp("wrote {}\n", GALLERY_OUT))

@@ -14,13 +14,14 @@ fmt :: #import "std:format"
 // An input of a folder's flake: its name and its address.
 Input :: struct { name, url: string }
 
-INPUTS_FILE :: "inputs.json"   // in socle/
+INPUTS_FILE :: "inputs.json" // in socle/
 
 // The flake of a folder that socle manages: its inputs (nixpkgs and socle first, then the templates' in their names'
 // order) and one call to socle's library (configuration.md).
 flake_text :: proc(inputs: []Input, allocator: Allocator = context.allocator) -> string {
-	b := strings.builder_make(0, allocator)
+	b   := strings.builder_make(0, allocator)
 	_, _ = strings.builder_write_string(&b, "{\n  description = \"This machine's system, managed by socle: socle/*.json are its settings, custom/*.nix its code.\";\n  inputs = {\n")
+
 	for i in inputs {
 		switch i.name {
 		case "nixpkgs":
@@ -32,6 +33,7 @@ flake_text :: proc(inputs: []Input, allocator: Allocator = context.allocator) ->
 			_, _ = fmt.write(&b, "    {}.url = {};\n", i.name, (json.quote(i.url, context.temp_allocator) or_else `""`))
 		}
 	}
+
 	_, _ = strings.builder_write_string(&b, "  };\n  outputs = inputs: inputs.socle.lib.configuration {\n    inherit inputs;\n    root = ./.;\n  };\n}\n")
 	return strings.to_string(&b)
 }
@@ -39,17 +41,19 @@ flake_text :: proc(inputs: []Input, allocator: Allocator = context.allocator) ->
 // A new folder's inputs: socle's Nixpkgs and socle.
 inputs_default :: proc(nixpkgs, socle: string) -> []Input {
 	out, _ := memory.make_slice(Input, 2, context.temp_allocator)
-	out[0] = {"nixpkgs", nixpkgs != "" ? nixpkgs : NIXPKGS_URL}
-	out[1] = {"socle", socle != "" ? socle : SOCLE_URL}
+	out[0]  = {"nixpkgs", nixpkgs != "" ?nixpkgs: NIXPKGS_URL}
+	out[1]  = {"socle", socle != "" ?socle: SOCLE_URL}
 	return out
 }
 
 // The text of socle/inputs.json for `inputs`.
 inputs_text :: proc(inputs: []Input, allocator: Allocator = context.allocator) -> string {
 	o := json_obj_make(context.temp_allocator)
+
 	for i in inputs { json_obj_set(&o, i.name, json.String(i.url)) }
-	body := (json.marshal_string(o, {pretty = true, indent = 2, sort_keys = true}, context.temp_allocator) or_else "")
-	out, _ := strings.concatenate([]string{body, "\n"}, allocator)
+
+	body   := (json.marshal_string(o, {pretty = true, indent = 2, sort_keys = true}, context.temp_allocator) or_else "")
+	out, _ := strings.concatenate([]string {body, "\n"}, allocator)
 	return out
 }
 
@@ -61,16 +65,16 @@ inputs_read :: proc(folder: string) -> []Input {
 		v, err := json.parse(raw, allocator = context.temp_allocator)
 		if o, ok := v.(json.Object); err.kind == .None && ok {
 			for entry in json.object_entries(&o) {
-				if entry.state == .Occupied { _ = collections.append(&out, Input{entry.key, str(entry.value)}) }
+				if entry.state == .Occupied { _ = collections.append(&out, Input { entry.key, str(entry.value) }) }
 			}
 		}
 	}
-	rank :: proc(n: string) -> int { return n == "nixpkgs" ? 0 : n == "socle" ? 1 : 2 }
+	rank :: proc(n: string) -> int { return n == "nixpkgs" ?0: n == "socle" ?1: 2 }
 	sl := collections.to_slice(&out)
 	slice.sort_by(sl, proc(a, b: Input) -> bool {
-		if rank(a.name) != rank(b.name) { return rank(a.name) < rank(b.name) }
-		return a.name < b.name
-	})
+			if rank(a.name) != rank(b.name) { return rank(a.name) < rank(b.name) }
+			return a.name < b.name
+		})
 	return sl
 }
 
@@ -80,20 +84,26 @@ template_link :: proc(link: string) -> (url, name, why: string) {
 	hash := strings.last_index_byte(text, '#')
 	if hash <= 0 || hash == len(text) - 1 { return "", "", "A link ends with # and the template's name: github:owner/repo#name." }
 	url, name = text[:hash], text[hash + 1:]
-	for c in transmute([]u8)name {
+
+	for c in transmute([]u8) name {
 		if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_') { return "", "", "A template's name takes lowercase letters, digits, - and _." }
 	}
+
 	ok := false
-	for scheme in ([7]string{"github:", "gitlab:", "git+https:", "git+ssh:", "git+file:", "path:", "https:"}) { ok ||= strings.has_prefix(url, scheme) }
+
+	for scheme in ([7]string { "github:", "gitlab:", "git+https:", "git+ssh:", "git+file:", "path:", "https:" }) { ok ||= strings.has_prefix(url, scheme) }
+
 	if !ok { return "", "", "The link's address is a flake's: github:, gitlab:, git+https:, git+file:, path: or https:." }
 	return url, name, ""
 }
 
 // The input's name for a template's flake: from the template's name, as Nix names an input.
 template_input :: proc(name: string) -> string {
-	b := strings.builder_make(0, context.temp_allocator)
+	b   := strings.builder_make(0, context.temp_allocator)
 	_, _ = strings.builder_write_string(&b, "template-")
-	for c in transmute([]u8)name { _ = strings.builder_write_byte(&b, c == '_' ? '-' : c) }
+
+	for c in transmute([]u8) name { _ = strings.builder_write_byte(&b, c == '_' ?'-': c) }
+
 	return strings.to_string(&b)
 }
 
@@ -102,14 +112,16 @@ template_input :: proc(name: string) -> string {
 template_add :: proc(folder, link: string) -> (ref, why: string) {
 	url, name, bad := template_link(link)
 	if bad != "" { return "", bad }
-	input := template_input(name)
+	input  := template_input(name)
 	inputs := collections.array_make(Input, 0, context.temp_allocator)
+
 	for i in inputs_read(folder) { if i.name != input { _ = collections.append(&inputs, i) } }
+
 	if inputs.count < 2 { return "", "The folder has no socle/inputs.json: socle writes it when it makes a folder." }
-	_ = collections.append(&inputs, Input{input, url})
+	_   = collections.append(&inputs, Input {input, url})
 	sl := collections.to_slice(&inputs)
-	if os.write_entire_file(join(folder, "socle", INPUTS_FILE), transmute([]u8)inputs_text(sl, context.temp_allocator)) != .None ||
-	   os.write_entire_file(join(folder, "flake.nix"), transmute([]u8)flake_text(sl, context.temp_allocator)) != .None {
+	if os.write_entire_file(join(folder, "socle", INPUTS_FILE), transmute([]u8) inputs_text(sl, context.temp_allocator)) != .None ||
+	os.write_entire_file(join(folder, "flake.nix"), transmute([]u8) flake_text(sl, context.temp_allocator)) != .None {
 		return "", "The folder's flake cannot be written."
 	}
 	return fmt.temp("{}#{}", input, name), ""
@@ -121,8 +133,8 @@ template_add :: proc(folder, link: string) -> (ref, why: string) {
 Template_Export :: struct {
 	name, title, description: string,
 	target: Target,
-	parent: string,      // a template of socle's ("": none)
-	values: json.Value,  // the layer's values: the person's, without people or accounts
+	parent: string, // a template of socle's ("": none)
+	values: json.Value, // the layer's values: the person's, without people or accounts
 }
 
 // The applied system's layer as a template's (templates.md, "Save as template"): `committed`'s values without
@@ -130,7 +142,7 @@ Template_Export :: struct {
 // values merged). The values in the temporary memory.
 export_of :: proc(committed: Layer, template: json.Value) -> (values: json.Value, parent: string) {
 	mine, _ := json.clone(at(committed.tree, {"values"}), context.temp_allocator)
-	o, ok := mine.(json.Object)
+	o, ok   := mine.(json.Object)
 	if !ok { o = json_obj_make(context.temp_allocator) }
 	json_obj_delete(&o, "users")
 	if slot := json_obj_get_ptr(&o, "socle"); slot != nil {
@@ -152,12 +164,15 @@ json_prune :: proc(v: json.Value) -> json.Value {
 	o, ok := v.(json.Object)
 	if !ok { return v }
 	empty := collections.array_make(string, 0, context.temp_allocator)
+
 	for &entry in json.object_entries(&o) {
 		if entry.state != .Occupied { continue }
 		entry.value = json_prune(entry.value)
 		if c, is := entry.value.(json.Object); is && json.object_len(&c) == 0 { _ = collections.append(&empty, entry.key) }
 	}
+
 	for k in collections.to_slice(&empty) { json_obj_delete(&o, k) }
+
 	return o
 }
 
@@ -166,16 +181,18 @@ json_merge :: proc(base, over: json.Value) -> json.Value {
 	b, bo := base.(json.Object)
 	v, vo := over.(json.Object)
 	if !bo || !vo { return over }
+
 	for entry in json.object_entries(&v) {
 		if entry.state != .Occupied { continue }
 		if existing, has := json.object_get(&b, entry.key); has {
 			merged := json_merge(existing, entry.value)
-			slot := json_obj_get_ptr(&b, entry.key)
+			slot   := json_obj_get_ptr(&b, entry.key)
 			if slot != nil { slot^ = merged }
 		} else {
 			json_obj_set(&b, entry.key, entry.value)
 		}
 	}
+
 	return b
 }
 
@@ -186,27 +203,29 @@ template_export :: proc(dir: string, e: Template_Export) -> string {
 	meta := json_obj_make(context.temp_allocator)
 	json_obj_set(&meta, "title", json.String(e.title))
 	json_obj_set(&meta, "description", json.String(e.description))
-	json_obj_set(&meta, "target", json.String(e.target == .Home ? "home" : "system"))
-	json_obj_set(&meta, "parent", e.parent != "" ? json.Value(json.String(e.parent)) : json.Value(json.Null{}))
-	meta_data := (json.marshal_string(meta, {pretty = true, indent = 2, sort_keys = true}, context.temp_allocator) or_else "")
-	meta_text, _ := strings.concatenate([]string{meta_data, "\n"}, context.temp_allocator)
-	tree := json_obj_make(context.temp_allocator)
+	json_obj_set(&meta, "target", json.String(e.target == .Home ?"home": "system"))
+	json_obj_set(&meta, "parent", e.parent != "" ?json.Value(json.String(e.parent)): json.Value(json.Null {}))
+	meta_data    := (json.marshal_string(meta, {pretty = true, indent = 2, sort_keys = true}, context.temp_allocator) or_else "")
+	meta_text, _ := strings.concatenate([]string {meta_data, "\n"}, context.temp_allocator)
+	tree         := json_obj_make(context.temp_allocator)
 	json_obj_set(&tree, "socle", json.Integer(1))
 	json_obj_set(&tree, "values", e.values)
-	layer := Layer{tree = tree}
-	writes := [4][2]string{
+	layer := Layer {tree = tree}
+	writes := [4][2]string {
 		{join(dir, "flake.nix"), fmt.temp(TEMPLATE_FLAKE, e.name, e.name)},
 		{join(dir, "template.json"), meta_text},
 		{join(dir, "layer.json"), layer_text(layer, context.temp_allocator)},
 		{join(dir, "README.md"), fmt.temp(TEMPLATE_README, e.title, e.description, e.name)},
 	}
+
 	for w in writes {
-		if os.write_entire_file(w[0], transmute([]u8)w[1]) != .None { return fmt.temp("{} cannot be written", w[0]) }
+		if os.write_entire_file(w[0], transmute([]u8) w[1]) != .None { return fmt.temp("{} cannot be written", w[0]) }
 	}
+
 	git :: proc(dir: string, args: ..string) -> bool {
 		cmd := collections.array_make(string, 3 + len(args), context.temp_allocator)
-		_ = collections.append_slice(&cmd, []string{"git", "-C", dir})
-		_ = collections.append_slice(&cmd, args)
+		_    = collections.append_slice(&cmd, []string {"git", "-C", dir})
+		_    = collections.append_slice(&cmd, args)
 		return run(collections.to_slice(&cmd), allocator = context.temp_allocator).ok
 	}
 	if !(git(dir, "init", "-q") && git(dir, "add", "-A") && git(dir, "-c", "user.name=socle", "-c", "user.email=socle@localhost", "-c", "commit.gpgsign=false", "commit", "-q", "-m", fmt.temp("{}, saved by socle", e.title))) {
@@ -217,9 +236,10 @@ template_export :: proc(dir: string, e: Template_Export) -> string {
 
 // A template's name from its title: lowercase letters and digits, dashes between the words.
 template_name :: proc(title: string) -> string {
-	b := strings.builder_make(0, context.temp_allocator)
-	dash := false
+	b        := strings.builder_make(0, context.temp_allocator)
+	dash     := false
 	lower, _ := strings.to_lower(title, context.temp_allocator)
+
 	for r in lower {
 		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
 			if dash && strings.builder_len(&b) > 0 { _ = strings.builder_write_byte(&b, '-') }
@@ -229,6 +249,7 @@ template_name :: proc(title: string) -> string {
 			dash = true
 		}
 	}
+
 	return strings.to_string(&b)
 }
 

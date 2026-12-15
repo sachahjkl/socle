@@ -10,7 +10,7 @@ comparison_rejects_late_answers :: proc(t: ^testing.T) {
 	app, _ := memory.new(App)
 	defer memory.free(app)
 	app.committed = layer_parse(`{"values":{"name":"saved"}}`)
-	app.draft = layer_parse(`{"values":{"name":"draft"}}`)
+	app.draft     = layer_parse(`{"values":{"name":"draft"}}`)
 	defer layer_destroy(&app.draft)
 	defer layer_destroy(&app.committed)
 	c := &app.comparison
@@ -38,7 +38,7 @@ review_compares_without_applying :: proc(t: ^testing.T) {
 	if app == nil { testing.expect(t, false, "headless demo"); return }
 	testing.cleanup(t, proc(p: rawptr) { close((^App)(p)) }, app)
 	s := session.attach(t, {win = app.main.win, state = &app.main.state, user = app,
-		frame = proc(p: rawptr) { frame((^App)(p)) }})
+			frame = proc(p: rawptr) { frame((^App)(p)) } })
 	layer_set_template(&app.draft, "test-template")
 	draft_changed(app)
 	before := layer_text(app.draft)
@@ -52,10 +52,12 @@ review_compares_without_applying :: proc(t: ^testing.T) {
 	session.wait_box(s, "settings_diff")
 	testing.expect(t, session.find(s, "settings_diff").size.y > 100, "the comparison has room for several lines")
 	session.click_text(s, "Side by side")
-	for i in 0 ..< 10 {
+
+	for i in 0..<10 {
 		if session.focused(s) == session.find(s, "settings_diff") { break }
 		session.key(s, .Tab)
 	}
+
 	testing.expect_value(t, session.focused_name(s), "settings_diff")
 	session.key(s, .Down)
 	session.key(s, .Right)

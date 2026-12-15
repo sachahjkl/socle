@@ -11,27 +11,27 @@ markdown :: #import "trame:markdown"
 #import "trame:render"
 #import "trame:ui"
 
-APP_LICENCE      :: "MIT"
-APP_COPYRIGHT    :: "© 2026 Froment Software"
-APP_WEBSITE_URL  :: "https://socle.froment.software"
+APP_LICENCE :: "MIT"
+APP_COPYRIGHT :: "© 2026 Froment Software"
+APP_WEBSITE_URL :: "https://socle.froment.software"
 APP_RELEASES_URL :: "https://socle.froment.software/changelog/"
-APP_REPO_URL     :: "https://github.com/sachahjkl/socle"
-APP_DOCS_URL     :: "https://socle.froment.software/docs/"
+APP_REPO_URL :: "https://github.com/sachahjkl/socle"
+APP_DOCS_URL :: "https://socle.froment.software/docs/"
 
 APP_CHANGELOG :: #load("../CHANGELOG.md", string)
-APP_LOGO_32   :: #load("../assets/logo_32.png")
-APP_LOGO_64   :: #load("../assets/logo_64.png")
-APP_LOGO_128  :: #load("../assets/logo_128.png")
+APP_LOGO_32 :: #load("../assets/logo_32.png")
+APP_LOGO_64 :: #load("../assets/logo_64.png")
+APP_LOGO_128 :: #load("../assets/logo_128.png")
 
 @(private = "file")
-ABOUT_LINKS := [2]ui.About_Link{
+ABOUT_LINKS := [2]ui.About_Link {
 	{label = "Repository", url = APP_REPO_URL},
 	{label = "Docs", url = APP_DOCS_URL, icon = lucide.BOOK_OPEN},
 }
 
 // The toolkit decodes the embedded pictures on a chore; the title bar and About draw the logo from them.
 about_init :: proc(app: ^App) {
-	logos := [3][]u8{APP_LOGO_32, APP_LOGO_64, APP_LOGO_128}
+	logos := [3][]u8 {APP_LOGO_32, APP_LOGO_64, APP_LOGO_128}
 	ui.set_logo(&app.main.state, logos[:])
 }
 
@@ -40,12 +40,12 @@ about_destroy :: proc(app: ^App) {
 }
 
 target_name :: proc(t: Target) -> string {
-	return t == .Home ? "Home" : "System"
+	return t == .Home ?"Home": "System"
 }
 
 // Diagnostics already in memory: never blocks the interface thread.
 about_diagnostics :: proc(app: ^App, allocator: Allocator = context.temp_allocator) -> string {
-	b := strings.builder_make(0, allocator)
+	b   := strings.builder_make(0, allocator)
 	_, _ = fmt.write(&b, "Target: {}", target_name(app.target))
 	if app.host != "" { _, _ = fmt.write(&b, "\nHost: {}", app.host) }
 	if app.source == .Demo { _, _ = strings.builder_write_string(&b, "\nSource: demo") }
@@ -100,16 +100,16 @@ whats_new_page :: proc(app: ^App, em: f32, has_sidebar: bool) {
 	page_head("What's new", "What changed in socle.", em)
 	if !has_sidebar {
 		ui.spacer(ui.px(em * 0.6))
-		if ui.button("whats_new_back", "Back", lucide.ARROW_LEFT, {face = ui.Button_Face.Link}).clicked {
-			app.page = app.about_return != .Whats_New ? app.about_return : .Overview
+		if ui.button("whats_new_back", "Back", lucide.ARROW_LEFT, { face = ui.Button_Face.Link }).clicked {
+			app.page = app.about_return != .Whats_New ?app.about_return: .Overview
 		}
 	}
 	ui.spacer(ui.px(em * 1.0))
 	if ui.card("", id = "###whats_new_card") {
 		markdown.view(&app.changelog_doc, "whats_new", changelog_body(APP_CHANGELOG), {
-			prose = ui.top_style().font,
-			mono  = ui.mono_font(),
-			link  = proc(_: rawptr, url: string) { ui.open(url, .Url) },
-		})
+				prose = ui.top_style().font,
+				mono  = ui.mono_font(),
+				link  = proc(_: rawptr, url: string) { ui.open(url, .Url) },
+			})
 	}
 }

@@ -9,19 +9,19 @@ fmt :: #import "std:format"
 COMPARISON_VIEW :: "compare_settings"
 
 Comparison :: struct {
-	request: u64,
+	request:        u64,
 	started, ready: bool,
-	layout: int,
-	message: string,
-	doc: diff.Doc,
+	layout:         int,
+	message:        string,
+	doc:    diff.Doc,
 	review: diff.Review,
 }
 
 Comparison_Job :: struct {
-	destination: ^Comparison,   // only the delivery callback reads this
-	request: u64,
+	destination:  ^Comparison, // only the delivery callback reads this
+	request:      u64,
 	saved, draft: Layer,
-	doc: diff.Doc,
+	doc:     diff.Doc,
 	message: string,
 }
 
@@ -31,16 +31,16 @@ comparison_cancel :: proc(c: ^Comparison) {
 }
 
 comparison_job :: proc(app: ^App) -> ^Comparison_Job {
-	c := &app.comparison
+	c        := &app.comparison
 	c.started = true
-	return alloc_clone(Comparison_Job{
-		destination = c, request = c.request,
-		saved = layer_snapshot(&app.committed), draft = layer_snapshot(&app.draft),
-	})
+	return alloc_clone(Comparison_Job {
+			destination = c, request = c.request,
+			saved = layer_snapshot(&app.committed), draft = layer_snapshot(&app.draft),
+		})
 }
 
 comparison_work :: proc(data: rawptr) {
-	j := (^Comparison_Job)(data)
+	j   := (^Comparison_Job)(data)
 	old := layer_text(j.saved, context.temp_allocator)
 	new := layer_text(j.draft, context.temp_allocator)
 	layer_destroy(&j.saved)
@@ -97,17 +97,17 @@ comparison_view :: proc(v: ^ui.View, app: ^App) {
 		} else if c.message != "" {
 			ui.label(fmt.temp("{}###comparison_message", c.message))
 		} else {
-			layouts := [2]string{"Unified", "Side by side"}
+			layouts := [2]string {"Unified", "Side by side"}
 			ui.segmented("###comparison_layout", layouts[:], &c.layout)
 			ui.next({width = ui.fill(), height = ui.px(ui.font_size() * 22)})
 			if ui.column(id = "###comparison_lines") {
 				_ = diff.review_view("###settings_diff", &c.review, {old = c.request, new = c.request}, &c.doc,
-					c.layout == 0 ? .Stacked : .Split)
+					c.layout == 0 ? .Stacked: .Split)
 			}
 		}
 	}
 	if ui.dialog_buttons("comparison_buttons") {
-		if ui.button("comparison_back", c.ready ? "Back" : "Cancel").clicked {
+		if ui.button("comparison_back", c.ready ?"Back": "Cancel").clicked {
 			ui.view_end(v, ui.VIEW_CANCELLED)
 		}
 	}

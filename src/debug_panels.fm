@@ -158,7 +158,7 @@ installer_debug :: proc(app: ^App) {
 	if debug.choice("page", &page) && !ins.running {
 		ui.wizard_changed(&ins.wizard)
 		ins.wizard.finished = page == .Installing
-		ins.wizard.page = ins.wizard.finished ? int(Install_Page.Review) : int(page)
+		ins.wizard.page     = ins.wizard.finished ?int(Install_Page.Review): int(page)
 	}
 	watch_val("time zone", ins.zone)
 	if debug.toggle("online", &ins.online) { ui.wizard_changed(&ins.wizard) }

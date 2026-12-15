@@ -13,14 +13,14 @@ installer_navigation :: proc(t: ^testing.T) {
 	installer_open(app)
 	defer installer_close(app)
 	ins := app.installer
-	s := session.start(t, {user = app, size = {1000, 800}, build = proc(s: ^session.Session) {
-		app := (^App)(s.user)
-		if installer_page(app.installer) != .Language {
-			installer_build(app, 16)
-		} else {
-			wizard_buttons(app, 16)
-		}
-	}})
+	s := session.start(t, { user = app, size = { 1000, 800 }, build = proc(s: ^session.Session) {
+				app := (^App)(s.user)
+				if installer_page(app.installer) != .Language {
+					installer_build(app, 16)
+				} else {
+					wizard_buttons(app, 16)
+				}
+			}})
 	session.frames(s, 2)
 	session.key(s, .Tab)
 	session.key(s, .Return)
@@ -80,7 +80,7 @@ installer_navigation :: proc(t: ^testing.T) {
 	installer_back(ins)
 	testing.expect_value(t, installer_page(ins), Install_Page.Installing)
 	ins.running = false
-	ins.why = clone_str(SIMULATED)
+	ins.why     = clone_str(SIMULATED)
 	session.frames(s, 2)
 	session.click(s, "install_back")
 	testing.expect_value(t, installer_page(ins), Install_Page.Review)

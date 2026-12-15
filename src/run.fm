@@ -36,12 +36,13 @@ read_bytes :: proc(path: string, allocator: Allocator = context.allocator) -> ([
 
 read_text :: proc(path: string, allocator: Allocator = context.allocator) -> string {
 	data, ok := read_bytes(path, allocator)
-	return ok ? string(data) : ""
+	return ok ?string(data): ""
 }
 
 // A path of `parts`, joined with `/` in temporary memory.
 join :: proc(parts: ..string) -> string {
 	b := strings.builder_make(0, context.temp_allocator)
+
 	for p in parts {
 		if p == "" { continue }
 		if strings.builder_len(&b) > 0 {
@@ -58,6 +59,7 @@ join :: proc(parts: ..string) -> string {
 			_, _ = strings.builder_write_string(&b, p)
 		}
 	}
+
 	return strings.to_string(&b)
 }
 
@@ -79,11 +81,13 @@ run_input :: proc(command: []string, input: string) -> Ran {
 read_file_to_end :: proc(f: os.File, allocator: Allocator) -> string {
 	out := collections.array_make(u8, 0, allocator)
 	buf: [4096]u8
+
 	for {
 		n, err := os.read(f, buf[:])
 		if n > 0 { _ = collections.append_slice(&out, buf[:n]) }
 		if err != .None || n == 0 { break }
 	}
+
 	return string(collections.to_slice(&out))
 }
 
@@ -103,11 +107,11 @@ run_terminal :: proc(command: []string) -> (r: Ran) {
 	out_r, out_w, oerr := process.pipe()
 	if oerr != .None { return }
 	p, e := process.start({command = command, stdin = os.stdin, stdout = out_w, stderr = os.stderr})
-	_ = os.close(out_w)
+	_     = os.close(out_w)
 	if e != .None { _ = os.close(out_r); return }
 	r.started = true
-	r.stdout = read_file_to_end(out_r, context.temp_allocator)
-	_ = os.close(out_r)
+	r.stdout  = read_file_to_end(out_r, context.temp_allocator)
+	_         = os.close(out_r)
 	state, werr := wait_child(&p)
 	_ = os.process_close(&p)
 	if werr == .None && state.exited { r.code = state.exit_code }
@@ -124,8 +128,8 @@ run_lines :: proc(command: []string, dir: string, line: proc(user: rawptr, text:
 	out_r, out_w, oerr := process.pipe()
 	if oerr != .None { _ = os.close(err_r); _ = os.close(err_w); return }
 	p, e := process.start({command = command, working_dir = dir, stdout = out_w, stderr = err_w})
-	_ = os.close(err_w)
-	_ = os.close(out_w)
+	_     = os.close(err_w)
+	_     = os.close(out_w)
 	if e != .None { _ = os.close(err_r); _ = os.close(out_r); return }
 	r.started = true
 
@@ -133,13 +137,15 @@ run_lines :: proc(command: []string, dir: string, line: proc(user: rawptr, text:
 	line_buf := collections.array_make(u8, 4096, context.allocator)
 	defer collections.destroy(&line_buf)
 	chunk: [8192]u8
+
 	for {
 		n, rerr := os.read(err_r, chunk[:])
 		if n > 0 {
 			start := 0
-			for i in 0 ..< n {
+
+			for i in 0..<n {
 				if chunk[i] == '\n' {
-					_ = collections.append_slice(&line_buf, chunk[start:i])
+					_   = collections.append_slice(&line_buf, chunk[start:i])
 					sl := collections.to_slice(&line_buf)
 					if len(sl) > 0 && sl[len(sl) - 1] == '\r' { sl = sl[:len(sl) - 1] }
 					line(user, string(sl))
@@ -147,18 +153,20 @@ run_lines :: proc(command: []string, dir: string, line: proc(user: rawptr, text:
 					start = i + 1
 				}
 			}
+
 			if start < n { _ = collections.append_slice(&line_buf, chunk[start:n]) }
 		}
 		if rerr != .None || n == 0 { break }
 	}
+
 	if line_buf.count > 0 {
 		sl := collections.to_slice(&line_buf)
 		if len(sl) > 0 && sl[len(sl) - 1] == '\r' { sl = sl[:len(sl) - 1] }
 		line(user, string(sl))
 	}
 	r.stdout = read_file_to_end(out_r, allocator)
-	_ = os.close(err_r)
-	_ = os.close(out_r)
+	_        = os.close(err_r)
+	_        = os.close(out_r)
 	state, werr := wait_child(&p)
 	_ = os.process_close(&p)
 	if werr == .None && state.exited { r.code = state.exit_code }

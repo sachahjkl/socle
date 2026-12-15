@@ -17,36 +17,36 @@ time :: #import "std:temporal"
 // `line`.
 install_run :: proc(dir: string, line: proc(user: rawptr, text: string), user: rawptr) -> Ran {
 	if is_root() {
-		cmd := [4]string{helper_program(), "helper", "install", dir}
+		cmd := [4]string {helper_program(), "helper", "install", dir}
 		return run_lines(cmd[:], "", line, user, context.temp_allocator)
 	}
-	cmd := [5]string{"pkexec", helper_program(), "helper", "install", dir}
+	cmd := [5]string {"pkexec", helper_program(), "helper", "install", dir}
 	return run_lines(cmd[:], "", line, user, context.temp_allocator)
 }
 
 // What a person reads of a step.
 install_step_words :: proc(s: Install_Step) -> string {
 	switch s {
-	case .Check:    return "Checking the disk"
-	case .Disk:     return "Erasing and formatting the disk"
-	case .Folder:   return "Writing the settings"
+	case .Check: return "Checking the disk"
+	case .Disk: return "Erasing and formatting the disk"
+	case .Folder: return "Writing the settings"
 	case .Hardware: return "Reading the hardware"
-	case .Build:    return "Downloading and building the system"
-	case .Install:  return "Installing the system"
-	case .Done:     return "Installed"
+	case .Build: return "Downloading and building the system"
+	case .Install: return "Installing the system"
+	case .Done: return "Installed"
 	}
 	return ""
 }
 
 install_step_name :: proc(s: Install_Step) -> string {
 	switch s {
-	case .Check:    return "Check"
-	case .Disk:     return "Disk"
-	case .Folder:   return "Folder"
+	case .Check: return "Check"
+	case .Disk: return "Disk"
+	case .Folder: return "Folder"
 	case .Hardware: return "Hardware"
-	case .Build:    return "Build"
-	case .Install:  return "Install"
-	case .Done:     return "Done"
+	case .Build: return "Build"
+	case .Install: return "Install"
+	case .Done: return "Done"
 	}
 	return ""
 }
@@ -55,13 +55,16 @@ install_step_name :: proc(s: Install_Step) -> string {
 install_step_of :: proc(text: string) -> (Install_Step, bool) {
 	if !strings.has_prefix(text, "@socle ") { return .Check, false }
 	name := text[len("@socle "):]
+
 	for s in Install_Step { if install_step_name(s) == name { return s, true } }
+
 	return .Check, false
 }
 
 install_cli :: proc(args: []string) -> int {
-	p := Plan{locale = "en_US.UTF-8", keyboard = "us", zone = "UTC"}
+	p   := Plan {locale = "en_US.UTF-8", keyboard = "us", zone = "UTC"}
 	yes := false
+
 	for a in args {
 		value :: proc(a, flag: string) -> (string, bool) {
 			if strings.has_prefix(a, flag) { return a[len(flag):], true }
@@ -70,7 +73,7 @@ install_cli :: proc(args: []string) -> int {
 		v: string
 		ok: bool
 		switch {
-		case a == "--yes":     yes = true
+		case a == "--yes": yes = true
 		case a == "--encrypt": p.encrypt = true
 		case:
 			if v, ok = value(a, "--disk="); ok { p.disk = v }
@@ -88,6 +91,7 @@ install_cli :: proc(args: []string) -> int {
 			else { _ = os.write_standard_error(fmt.temp("socle install: {} is not a flag of install\n", a)); return 2 }
 		}
 	}
+
 	if p.name == "" { p.name = p.login }
 	// (the checks that need no password first: a mistake is said before any question)
 	probe := p
@@ -95,12 +99,12 @@ install_cli :: proc(args: []string) -> int {
 	if why := plan_check(probe); why != "" { _ = os.write_standard_error(fmt.temp("socle install: {}\n", why)); return 2 }
 
 	about := run({"lsblk", "-dno", "MODEL,SIZE", p.disk}, allocator = context.temp_allocator)
-	_ = os.write_standard_output(fmt.temp("socle installs {} on {} as {}, for {} ({}).\n", p.template, p.host, p.disk, p.name, p.login))
-	_ = os.write_standard_output(fmt.temp("Everything on {} ({}) is erased.\n", p.disk, strings.trim_space(about.stdout)))
+	_      = os.write_standard_output(fmt.temp("socle installs {} on {} as {}, for {} ({}).\n", p.template, p.host, p.disk, p.name, p.login))
+	_      = os.write_standard_output(fmt.temp("Everything on {} ({}) is erased.\n", p.disk, strings.trim_space(about.stdout)))
 	if !yes { _ = os.write_standard_output("Add --yes to install.\n"); return 2 }
 
 	if p.hash == "" {
-		_ = os.write_standard_output(fmt.temp("The password of {}:\n", p.login))
+		_  = os.write_standard_output(fmt.temp("The password of {}:\n", p.login))
 		h := run_terminal({"mkpasswd", "--method=yescrypt"})
 		if !h.ok { _ = os.write_standard_error("socle install: the password was not set\n"); return 1 }
 		p.hash = strings.trim_space(h.stdout)
@@ -120,20 +124,20 @@ install_cli :: proc(args: []string) -> int {
 	nix_log_init(&said.log)
 	defer nix_log_destroy(&said.log)
 	r := install_run(dir, proc(user: rawptr, text: string) {
-		s := (^Said)(user)
-		if step, ok := install_step_of(text); ok { _ = os.write_standard_output(fmt.temp("• {}\n", install_step_words(step))); return }
-		if nix_log_line(&s.log, text) {
-			// (a line every few seconds: a terminal over SSH need not get each change)
-			now := f64(i64(time.monotonic_now())) / 1e6
-			if now - s.shown_ms > 3000 {
-				s.shown_ms = now
-				pr := s.log.progress
-				_ = os.write_standard_output(fmt.temp("  {} of {} built, {} of {} downloaded\n", pr.builds_done, pr.builds_expected, pr.paths_done, pr.paths_expected))
+			s := (^Said)(user)
+			if step, ok := install_step_of(text); ok { _ = os.write_standard_output(fmt.temp("• {}\n", install_step_words(step))); return }
+			if nix_log_line(&s.log, text) {
+				// (a line every few seconds: a terminal over SSH need not get each change)
+				now := f64(i64(time.monotonic_now())) / 1e6
+				if now - s.shown_ms > 3000 {
+					s.shown_ms = now
+					pr        := s.log.progress
+					_ = os.write_standard_output(fmt.temp("  {} of {} built, {} of {} downloaded\n", pr.builds_done, pr.builds_expected, pr.paths_done, pr.paths_expected))
+				}
+				return
 			}
-			return
-		}
-		_ = os.write_standard_output(fmt.temp("{}\n", text))
-	}, &said)
+			_ = os.write_standard_output(fmt.temp("{}\n", text))
+		}, &said)
 	if !r.ok {
 		if e := nix_log_errors(&said.log); e != "" { _ = os.write_standard_error(fmt.temp("{}\n", e)) }
 		_ = os.write_standard_error("socle install: the install stopped\n")

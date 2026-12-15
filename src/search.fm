@@ -19,22 +19,22 @@ Index_State :: enum { Absent, Building, Ready, Failed }
 Index_Kind :: enum { Packages, Options, Zones }
 
 Entry :: struct {
-	key:         string,   // a package's attribute, an option's path, a zone's IANA name
-	name:        string,   // a package's pname; an option's type; a zone's offset now ("UTC+1")
-	version:     string,   // a package's version; an option's default, as Nix writes it
-	description: string,   // a zone's: its name in words and its offset, what a search reads
-	offset:      int,      // a zone's offset from UTC now, in seconds
+	key:         string, // a package's attribute, an option's path, a zone's IANA name
+	name:        string, // a package's pname; an option's type; a zone's offset now ("UTC+1")
+	version:     string, // a package's version; an option's default, as Nix writes it
+	description: string, // a zone's: its name in words and its offset, what a search reads
+	offset:      int, // a zone's offset from UTC now, in seconds
 }
 
 Index :: struct {
-	state:    Index_State,
-	why:      string,
-	arena:    memory.Growing_Arena,
-	entries:  collections.Array(Entry),
+	state:   Index_State,
+	why:     string,
+	arena:   memory.Growing_Arena,
+	entries: collections.Array(Entry),
 	// the newest query and its answer
 	asked:    int,
 	query:    string,
-	hits:     collections.Array(Entry),   // copies of entries (the index's strings: it outlives every answer)
+	hits:     collections.Array(Entry), // copies of entries (the index's strings: it outlives every answer)
 	answered: int,
 }
 
@@ -45,7 +45,7 @@ Index_Build :: struct {
 	app:     ^App,
 	index:   ^Index,
 	kind:    Index_Kind,
-	from:    string,   // the locked Nixpkgs, or the folder and its host
+	from:    string, // the locked Nixpkgs, or the folder and its host
 	host:    string,
 	arena:   memory.Growing_Arena,
 	entries: collections.Array(Entry),
@@ -58,10 +58,10 @@ index_need :: proc(app: ^App, index: ^Index, kind: Index_Kind) {
 	if index.state != .Absent { return }
 	if kind != .Zones && (app.source != .Folder || app.info == nil) { return }
 	index.state = .Building
-	b, _ := memory.new(Index_Build)
+	b, _       := memory.new(Index_Build)
 	b.app, b.index, b.kind = app, index, kind
 	switch kind {
-	case .Options:  b.from, b.host = clone_str(app.folder), clone_str(app.host)
+	case .Options: b.from, b.host = clone_str(app.folder), clone_str(app.host)
 	case .Packages: b.from = clone_str(app.info.nixpkgs)
 	case .Zones:
 	}
@@ -70,9 +70,9 @@ index_need :: proc(app: ^App, index: ^Index, kind: Index_Kind) {
 
 @(private = "file")
 index_work :: proc(data: rawptr) {
-	b := (^Index_Build)(data)
-	b.arena = memory.growing_arena_make(context.allocator)
-	a := memory.allocator(&b.arena)
+	b        := (^Index_Build)(data)
+	b.arena   = memory.growing_arena_make(context.allocator)
+	a        := memory.allocator(&b.arena)
 	b.entries = collections.array_make(Entry, 0, a)
 	switch b.kind {
 	case .Packages:
@@ -82,47 +82,50 @@ index_work :: proc(data: rawptr) {
 		v, err := json.parse(r.stdout, allocator = a)
 		if err.kind != .None { b.why = clone_str("nix search's answer is not JSON"); return }
 		all, _ := v.(json.Object)
+
 		for entry in json.object_entries(&all) {
 			if entry.state != .Occupied { continue }
 			k, p := entry.key, entry.value
 			attr := k
 			if idx := strings.index_string(k, "-linux."); idx >= 0 { attr = k[idx + len("-linux."):] }
-			_ = collections.append(&b.entries, Entry{key = attr, name = str(at_(p, "pname")), version = str(at_(p, "version")), description = str(at_(p, "description"))})
+			_ = collections.append(&b.entries, Entry {key = attr, name = str(at_(p, "pname")), version = str(at_(p, "version")), description = str(at_(p, "description"))})
 		}
 	case .Options:
 		// (the name quoted: a home's holds an @)
 		target := fmt.temp("{}#socleOptions.\"{}\"", b.from, b.host)
-		r := run({"nix", "build", "--no-link", "--print-out-paths", "--no-warn-dirty", target}, allocator = a)
+		r      := run({"nix", "build", "--no-link", "--print-out-paths", "--no-warn-dirty", target}, allocator = a)
 		if !r.ok { b.why = nix_error(clone_str(r.stderr)); return }
-		path := join(strings.trim_space(r.stdout), "share", "doc", "nixos", "options.json")
+		path       := join(strings.trim_space(r.stdout), "share", "doc", "nixos", "options.json")
 		text, r_ok := read_bytes(path, a)
 		if !r_ok { b.why = fmt.to_string("{} cannot be read", path); return }
 		v, err := json.parse(text, allocator = a)
 		if err.kind != .None { b.why = clone_str("the options' index is not JSON"); return }
 		all, _ := v.(json.Object)
+
 		for entry in json.object_entries(&all) {
 			if entry.state != .Occupied { continue }
 			k, o := entry.key, entry.value
 			if ro, _ := at_(o, "readOnly").(json.Boolean); ro { continue }
-			_ = collections.append(&b.entries, Entry{key = k, name = str(at_(o, "type")), version = str(at(o, {"default", "text"})), description = str(at_(o, "description"))})
+			_ = collections.append(&b.entries, Entry {key = k, name = str(at_(o, "type")), version = str(at(o, {"default", "text"})), description = str(at_(o, "description"))})
 		}
 	case .Zones:
 		r := run({"timedatectl", "list-timezones"}, allocator = a)
 		if !r.ok {
 			err_s := strings.trim_space(r.stderr)
-			b.why = clone_str(err_s != "" ? err_s : "the time zones cannot be read")
+			b.why  = clone_str(err_s != "" ?err_s: "the time zones cannot be read")
 			return
 		}
-		now := time.instant_now()
+		now     := time.instant_now()
 		trimmed := strings.trim_space(r.stdout)
-		rest := trimmed
+		rest    := trimmed
+
 		for line in strings.lines_iterator(&rest) {
 			if line == "" { continue }
-			offset := zone_offset(line, now)
+			offset   := zone_offset(line, now)
 			words, _ := strings.replace_all(line, "_", " ", a)
-			words, _ = strings.replace_all(words, "/", " ", a)
-			o := offset_words(offset, a)
-			_ = collections.append(&b.entries, Entry{key = line, name = o, description = fmt.to_string("{} {}", words, o, allocator = a), offset = offset})
+			words, _  = strings.replace_all(words, "/", " ", a)
+			o        := offset_words(offset, a)
+			_         = collections.append(&b.entries, Entry {key = line, name = o, description = fmt.to_string("{} {}", words, o, allocator = a), offset = offset})
 		}
 	}
 	slice.sort_by(collections.to_slice(&b.entries), proc(x, y: Entry) -> bool { return x.key < y.key })
@@ -138,7 +141,7 @@ read_be_u32 :: proc(b: []u8, off: int) -> u32 {
 
 @(private = "file")
 read_be_i32 :: proc(b: []u8, off: int) -> i32 {
-	return transmute(i32)read_be_u32(b, off)
+	return transmute(i32) read_be_u32(b, off)
 }
 
 @(private = "file")
@@ -154,9 +157,11 @@ read_zoneinfo_bytes :: proc(name: string, allocator: Allocator) -> ([]u8, bool) 
 	if tzdir := os.get_env("TZDIR", context.temp_allocator); tzdir != "" {
 		if data, ok := read_bytes(join(tzdir, name), allocator); ok { return data, true }
 	}
-	for dir in ([3]string{"/etc/zoneinfo", "/usr/share/zoneinfo", "/run/current-system/sw/share/zoneinfo"}) {
+
+	for dir in ([3]string { "/etc/zoneinfo", "/usr/share/zoneinfo", "/run/current-system/sw/share/zoneinfo" }) {
 		if data, ok := read_bytes(join(dir, name), allocator); ok { return data, true }
 	}
+
 	return nil, false
 }
 
@@ -165,28 +170,28 @@ read_zoneinfo_bytes :: proc(name: string, allocator: Allocator) -> ([]u8, bool) 
 tzif_offset :: proc(data: []u8, unix_sec: i64) -> (int, bool) {
 	if len(data) < 44 { return 0, false }
 	if data[0] != 'T' || data[1] != 'Z' || data[2] != 'i' || data[3] != 'f' { return 0, false }
-	ver := data[4]
-	hdr := 0
+	ver   := data[4]
+	hdr   := 0
 	is_v2 := ver >= '2'
 	if is_v2 {
 		// Skip v1 header + v1 data block to reach the 64-bit v2/v3 block.
-		isut1 := int(read_be_u32(data, 20))
+		isut1  := int(read_be_u32(data, 20))
 		isstd1 := int(read_be_u32(data, 24))
-		leap1 := int(read_be_u32(data, 28))
-		time1 := int(read_be_u32(data, 32))
-		type1 := int(read_be_u32(data, 36))
-		char1 := int(read_be_u32(data, 40))
-		hdr = 44 + time1 * 4 + time1 + type1 * 6 + char1 + leap1 * 8 + isstd1 + isut1
+		leap1  := int(read_be_u32(data, 28))
+		time1  := int(read_be_u32(data, 32))
+		type1  := int(read_be_u32(data, 36))
+		char1  := int(read_be_u32(data, 40))
+		hdr     = 44 + time1 * 4 + time1 + type1 * 6 + char1 + leap1 * 8 + isstd1 + isut1
 		if hdr + 44 > len(data) || data[hdr] != 'T' || data[hdr + 1] != 'Z' || data[hdr + 2] != 'i' || data[hdr + 3] != 'f' {
 			// Fall back to v1 block if v2 header is absent.
-			hdr = 0
+			hdr   = 0
 			is_v2 = false
 		}
 	}
 	timecnt := int(read_be_u32(data, hdr + 32))
 	typecnt := int(read_be_u32(data, hdr + 36))
 	if typecnt <= 0 { return 0, false }
-	ts_size := is_v2 ? 8 : 4
+	ts_size   := is_v2 ?8: 4
 	trans_off := hdr + 44
 	index_off := trans_off + timecnt * ts_size
 	types_off := index_off + timecnt
@@ -197,23 +202,26 @@ tzif_offset :: proc(data: []u8, unix_sec: i64) -> (int, bool) {
 	}
 
 	trans_at :: proc(data: []u8, base, idx: int, is_v2: bool) -> i64 {
-		return is_v2 ? read_be_i64(data, base + idx * 8) : i64(read_be_i32(data, base + idx * 4))
+		return is_v2 ?read_be_i64(data, base + idx * 8): i64(read_be_i32(data, base + idx * 4))
 	}
 
 	if unix_sec < trans_at(data, trans_off, 0, is_v2) {
 		// Before first transition: first standard-time entry, else entry 0.
-		for i in 0 ..< typecnt {
+		for i in 0..<typecnt {
 			if data[types_off + i * 6 + 4] == 0 { return int(read_be_i32(data, types_off + i * 6)), true }
 		}
+
 		return int(read_be_i32(data, types_off)), true
 	}
 
 	// Binary search for the last transition <= unix_sec.
 	lo, hi := 0, timecnt - 1
+
 	for lo < hi {
 		mid := lo + (hi - lo + 1) / 2
 		if trans_at(data, trans_off, mid, is_v2) <= unix_sec { lo = mid } else { hi = mid - 1 }
 	}
+
 	tidx := int(data[index_off + lo])
 	if tidx >= typecnt { return 0, false }
 	return int(read_be_i32(data, types_off + tidx * 6)), true
@@ -225,25 +233,25 @@ zone_offset :: proc(name: string, now: time.Instant) -> int {
 	data, ok := read_zoneinfo_bytes(name, context.allocator)
 	if !ok { return 0 }
 	defer memory.free(data)
-	secs, _ := time.instant_to_unix_seconds(now)
+	secs, _     := time.instant_to_unix_seconds(now)
 	off, parsed := tzif_offset(data, secs)
-	return parsed ? off : 0
+	return parsed ?off: 0
 }
 
 // "UTC", "UTC+1", "UTC-3:30": whole hours without their minutes, so that "utc+9" finds Tokyo.
 offset_words :: proc(seconds: int, allocator: Allocator = context.temp_allocator) -> string {
 	if seconds == 0 { return clone_str("UTC", allocator) }
-	s := seconds < 0 ? -seconds : seconds
-	sign := seconds < 0 ? "-" : "+"
+	s    := seconds < 0 ? - seconds: seconds
+	sign := seconds < 0 ?"-": "+"
 	if s % 3600 == 0 { return fmt.to_string("UTC{}{}", sign, s / 3600, allocator = allocator) }
 	return fmt.to_string("UTC{}{}:{:02}", sign, s / 3600, s % 3600 / 60, allocator = allocator)
 }
 
-at_ :: proc(v: json.Value, key: string) -> json.Value { return at(v, {key}) }
+at_ :: proc(v: json.Value, key: string) -> json.Value { return at(v, { key }) }
 
 @(private = "file")
 index_done :: proc(data: rawptr, _: u64) {
-	b := (^Index_Build)(data)
+	b     := (^Index_Build)(data)
 	index := b.index
 	if b.why != "" {
 		free_str(index.why)
@@ -252,7 +260,7 @@ index_done :: proc(data: rawptr, _: u64) {
 	} else {
 		memory.destroy(&index.arena)
 		index.arena, index.entries, index.state = b.arena, b.entries, .Ready
-		index.answered = -1   // (the query shown is searched again on this index)
+		index.answered = -1 // (the query shown is searched again on this index)
 	}
 	free_str(b.from); free_str(b.host)
 	memory.free(b)
@@ -279,10 +287,10 @@ index_search :: proc(app: ^App, index: ^Index, text: string) {
 	// (asked already, its answer shown or on its way; -1: the index came after the query, which is searched once more)
 	if text == index.query && index.answered != -1 { return }
 	free_str(index.query)
-	index.query = clone_str(text)
+	index.query  = clone_str(text)
 	index.asked += 1
 	if index.answered == -1 { index.answered = 0 }
-	ui.task(&app.main.state, search_work, search_done, alloc_clone(Query{index = index, number = index.asked, text = clone_str(text)}), search_lost)
+	ui.task(&app.main.state, search_work, search_done, alloc_clone(Query {index = index, number = index.asked, text = clone_str(text)}), search_lost)
 }
 
 // The hits are the answer of `query` itself, not of a query before it.
@@ -292,28 +300,34 @@ index_answered :: proc(index: ^Index, query: string) -> bool {
 
 @(private = "file")
 search_work :: proc(data: rawptr) {
-	q := (^Query)(data)
+	q        := (^Query)(data)
 	lower, _ := strings.to_lower(q.text, context.temp_allocator)
 	words, _ := strings.fields(lower, context.temp_allocator)
 	if len(words) == 0 { return }
-	first := collections.array_make(Entry)   // the name says it
-	rest := collections.array_make(Entry)    // only the description does
+	first := collections.array_make(Entry) // the name says it
+	rest  := collections.array_make(Entry) // only the description does
 	defer collections.destroy(&first)
 	defer collections.destroy(&rest)
+
 	for e in collections.to_slice(&q.index.entries) {
 		in_key, in_all := true, true
+
 		for w in words {
-			k := contains_fold(e.key, w)
+			k       := contains_fold(e.key, w)
 			in_key &&= k
 			in_all &&= k || contains_fold(e.description, w)
 		}
+
 		if in_key { _ = collections.append(&first, e) } else if in_all && rest.count < HITS_MAX { _ = collections.append(&rest, e) }
 	}
+
 	// (the shortest names first: "firefox" before "firefox-devedition-unwrapped")
 	first_sl := collections.to_slice(&first)
 	slice.sort_by(first_sl, proc(x, y: Entry) -> bool { return len(x.key) < len(y.key) || (len(x.key) == len(y.key) && x.key < y.key) })
 	q.hits = collections.array_make(Entry, HITS_MAX)
+
 	for e in first_sl { if q.hits.count < HITS_MAX { _ = collections.append(&q.hits, e) } }
+
 	for e in collections.to_slice(&rest) { if q.hits.count < HITS_MAX { _ = collections.append(&q.hits, e) } }
 }
 
@@ -321,24 +335,27 @@ search_work :: proc(data: rawptr) {
 contains_fold :: proc(hay, lower: string) -> bool {
 	n := len(lower)
 	if n == 0 { return true }
+
 	outer: for i := 0; i + n <= len(hay); i += 1 {
-		for j in 0 ..< n {
+		for j in 0..<n {
 			c := hay[i + j]
 			if c >= 'A' && c <= 'Z' { c += 32 }
 			if c != lower[j] { continue outer }
 		}
+
 		return true
 	}
+
 	return false
 }
 
 @(private = "file")
 search_done :: proc(data: rawptr, _: u64) {
-	q := (^Query)(data)
+	q     := (^Query)(data)
 	index := q.index
 	if q.number == index.asked {
 		collections.destroy(&index.hits)
-		index.hits = q.hits
+		index.hits     = q.hits
 		index.answered = q.number
 	} else {
 		collections.destroy(&q.hits)
@@ -372,7 +389,7 @@ index_destroy :: proc(index: ^Index) {
 
 @(private = "file")
 Option_Read :: struct {
-	app:          ^App,
+	app: ^App,
 	folder, host: string,
 	path:         string,
 	value:        string,
@@ -383,7 +400,7 @@ option_value :: proc(app: ^App, path: string) -> (text: string, known: bool) {
 	if v, ok := collections.get(&app.option_values, path); ok { return v, true }
 	if app.source != .Folder || collections.has(&app.option_asked, path) { return "", false }
 	_ = collections.set(&app.option_asked, clone_str(path), true)
-	ui.task(&app.main.state, value_work, value_done, alloc_clone(Option_Read{app = app, folder = app.folder, host = app.host, path = clone_str(path)}), value_lost)
+	ui.task(&app.main.state, value_work, value_done, alloc_clone(Option_Read {app = app, folder = app.folder, host = app.host, path = clone_str(path)}), value_lost)
 	return "", false
 }
 
@@ -392,8 +409,8 @@ value_work :: proc(data: rawptr) {
 	o := (^Option_Read)(data)
 	r := run({"nix", "eval", "--json", "--no-warn-dirty", fmt.temp("{}#nixosConfigurations.{}.config.{}", o.folder, o.host, o.path)})
 	if r.ok {
-		v := strings.trim_space(r.stdout)
-		o.value = len(v) > 400 ? fmt.to_string("{}…", v[:400]) : clone_str(v)
+		v      := strings.trim_space(r.stdout)
+		o.value = len(v) > 400 ?fmt.to_string("{}…", v[:400]): clone_str(v)
 	} else {
 		o.value = clone_str("(it cannot be evaluated)")
 	}
@@ -403,7 +420,7 @@ value_work :: proc(data: rawptr) {
 @(private = "file")
 value_done :: proc(data: rawptr, _: u64) {
 	o := (^Option_Read)(data)
-	_ = collections.set(&o.app.option_values, o.path, o.value)
+	_  = collections.set(&o.app.option_values, o.path, o.value)
 	memory.free(o)
 	host_settle(the_app)
 }

@@ -13,19 +13,19 @@ host :: #import "trame:host"
 lucide :: #import "trame:lucide"
 #import "trame:ui"
 
-PAGE_TITLES := [Page]string{
+PAGE_TITLES := [Page]string {
 	.Overview = "Overview", .Apps = "Apps", .People = "People", .Desktop = "Desktop", .Region = "Region", .Feature = "",
 	.Updates = "Updates", .History = "History", .Templates = "Templates", .All_Settings = "All settings",
 	.Whats_New = "What's new",
 }
 
-PAGE_IDS := [Page]string{
+PAGE_IDS := [Page]string {
 	.Overview = "Overview", .Apps = "Apps", .People = "People", .Desktop = "Desktop", .Region = "Region", .Feature = "Feature",
 	.Updates = "Updates", .History = "History", .Templates = "Templates", .All_Settings = "All_Settings",
 	.Whats_New = "Whats_New",
 }
 
-PAGE_ICONS := [Page]string{
+PAGE_ICONS := [Page]string {
 	.Overview = lucide.LAYOUT_DASHBOARD, .Apps = lucide.PACKAGE, .People = lucide.USERS, .Desktop = lucide.MONITOR, .Region = lucide.GLOBE,
 	.Feature = lucide.SLIDERS_HORIZONTAL, .Updates = lucide.REFRESH_CW, .History = lucide.HISTORY,
 	.Templates = lucide.LAYOUT_GRID, .All_Settings = lucide.SLIDERS_HORIZONTAL,
@@ -35,27 +35,27 @@ PAGE_ICONS := [Page]string{
 // A Lucide icon by the name a feature gives (socle.ui.pages.<id>.icon).
 icon_named :: proc(name: string) -> string {
 	switch name {
-	case "cpu":       return lucide.CPU
-	case "volume-2":  return lucide.VOLUME_2
-	case "wifi":      return lucide.WIFI
-	case "printer":   return lucide.PRINTER
+	case "cpu": return lucide.CPU
+	case "volume-2": return lucide.VOLUME_2
+	case "wifi": return lucide.WIFI
+	case "printer": return lucide.PRINTER
 	case "gamepad-2": return lucide.GAMEPAD_2
-	case "share-2":   return lucide.SHARE_2
-	case "power":     return lucide.POWER
-	case "monitor":   return lucide.MONITOR
-	case "package":   return lucide.PACKAGE
-	case "users":     return lucide.USERS
-	case "globe":     return lucide.GLOBE
+	case "share-2": return lucide.SHARE_2
+	case "power": return lucide.POWER
+	case "monitor": return lucide.MONITOR
+	case "package": return lucide.PACKAGE
+	case "users": return lucide.USERS
+	case "globe": return lucide.GLOBE
 	}
 	return lucide.SLIDERS_HORIZONTAL
 }
 
 // socle's own pages that a feature's page stands for: they have a page of their own.
-OWN_PAGES :: [4]string{"apps", "desktop", "people", "region"}
+OWN_PAGES :: [4]string {"apps", "desktop", "people", "region"}
 
 build :: proc(h: ^host.Host, size: host.Vec2) {
 	app := (^App)(h.user)
-	em := ui.font_size()
+	em  := ui.font_size()
 	if app.installer != nil {
 		installer_build(app, em)
 		ui.set_toast_area({{0, ui.dense(em * 2.8)}, {size.x, size.y - ui.dense(em * 3.6)}})
@@ -86,9 +86,9 @@ build :: proc(h: ^host.Host, size: host.Vec2) {
 							ui.spacer(ui.px(em * 1.4))
 							switch {
 							case app.page == .Whats_New: whats_new_page(app, em, ready)
-							case app.load == .Absent:    setup_page(app, em)
+							case app.load == .Absent: setup_page(app, em)
 							case !ready && app.load == .Failed: failed_page(app, em)
-							case !ready:                 loading_page(app, em)
+							case !ready: loading_page(app, em)
 							case:
 								if app.load == .Failed { failure_note(app, em) }
 								page_build(app, em)
@@ -112,17 +112,17 @@ build :: proc(h: ^host.Host, size: host.Vec2) {
 @(private = "file")
 page_build :: proc(app: ^App, em: f32) {
 	switch app.page {
-	case .Overview:     overview_page(app, em)
-	case .Apps:         apps_page(app, em)
-	case .People:       people_page(app, em)
-	case .Desktop:      desktop_page(app, em)
-	case .Region:       region_page(app, em)
-	case .Feature:      feature_page(app, em)
-	case .Updates:      updates_page(app, em)
-	case .History:      history_page(app, em)
-	case .Templates:    templates_page(app, em)
+	case .Overview: overview_page(app, em)
+	case .Apps: apps_page(app, em)
+	case .People: people_page(app, em)
+	case .Desktop: desktop_page(app, em)
+	case .Region: region_page(app, em)
+	case .Feature: feature_page(app, em)
+	case .Updates: updates_page(app, em)
+	case .History: history_page(app, em)
+	case .Templates: templates_page(app, em)
 	case .All_Settings: settings_page(app, em)
-	case .Whats_New:    whats_new_page(app, em, true)
+	case .Whats_New: whats_new_page(app, em, true)
 	}
 }
 
@@ -130,7 +130,7 @@ page_build :: proc(app: ^App, em: f32) {
 top_bar :: proc(app: ^App, em: f32) {
 	if ui.tags("bar") {
 		ui.next({width = ui.fill(), height = ui.px(ui.dense(em * 2.8)), radius = 0})
-		if ui.title_bar("###top", {.Draw_Background, .Draw_Side_Bottom}) {
+		if ui.title_bar("###top", { .Draw_Background, .Draw_Side_Bottom }) {
 			ui.spacer(ui.px(em * 0.9))
 			ui.logo("logo", math.round(em * 1.4))
 			ui.spacer(ui.px(em * 0.5))
@@ -150,7 +150,7 @@ top_bar :: proc(app: ^App, em: f32) {
 				ui.label(fmt.temp("{}###where", place))
 			}
 			ui.spacer(ui.px(em * 0.6))
-			if ui.button("about", "", lucide.INFO, {face = ui.Button_Face.Ghost, tip = "About socle"}).clicked { app.about_open = true }
+			if ui.button("about", "", lucide.INFO, { face = ui.Button_Face.Ghost, tip = "About socle" }).clicked { app.about_open = true }
 			ui.spacer(ui.px(em * 0.4))
 			ui.window_buttons()
 		}
@@ -182,15 +182,16 @@ nav_group :: proc(title: string, em: f32) {
 sidebar :: proc(app: ^App, em: f32) {
 	if ui.tags("bar") {
 		ui.next({width = ui.px(em * 13.5), height = ui.fill(), axis = .Y, radius = 0})
-		if ui.column(flags = {.Draw_Background, .Draw_Side_Right}, id = "###nav") {
+		if ui.column(flags = { .Draw_Background, .Draw_Side_Right }, id = "###nav") {
 			ui.next({width = ui.fill(), height = ui.fill()})
-			if ui.strip("###nav_strip", {axes = {.Y}}) {
+			if ui.strip("###nav_strip", { axes = { .Y } }) {
 				ui.spacer(ui.px(em * 0.8))
 				if nav_line(app, "Overview", "Overview", PAGE_ICONS[.Overview], app.page == .Overview, em) { app.page = .Overview }
-				nav_group(app.target == .Home ? "Home" : "System", em)
+				nav_group(app.target == .Home ?"Home": "System", em)
 				// (socle's own pages, where the target's evaluation lists them: a home has no people, no desktop)
 				Own_Entry :: struct { page: Page, id: string }
-				own_entries := [4]Own_Entry{{.Apps, "apps"}, {.People, "people"}, {.Desktop, "desktop"}, {.Region, "region"}}
+				own_entries := [4]Own_Entry {{.Apps, "apps"}, {.People, "people"}, {.Desktop, "desktop"}, {.Region, "region"}}
+
 				for o in own_entries {
 					listed := app.info == nil
 					if app.info != nil {
@@ -199,11 +200,15 @@ sidebar :: proc(app: ^App, em: f32) {
 					if !listed { continue }
 					if nav_line(app, PAGE_IDS[o.page], PAGE_TITLES[o.page], PAGE_ICONS[o.page], app.page == o.page, em) { app.page = o.page }
 				}
+
 				if app.info != nil {
 					own_pages := OWN_PAGES
+
 					for def in collections.to_slice(&app.info.pages) {
 						own := false
+
 						for o in own_pages { own ||= o == def.id }
+
 						if own || def.group != "System" { continue }
 						if nav_line(app, def.id, def.title, icon_named(def.icon), app.page == .Feature && app.feature == def.id, em) {
 							app.page = .Feature
@@ -213,7 +218,8 @@ sidebar :: proc(app: ^App, em: f32) {
 					}
 				}
 				nav_group("Manage", em)
-				for p in ([4]Page{.Updates, .History, .Templates, .All_Settings}) {
+
+				for p in ([4]Page { .Updates, .History, .Templates, .All_Settings }) {
 					if nav_line(app, PAGE_IDS[p], PAGE_TITLES[p], PAGE_ICONS[p], app.page == p, em) { app.page = p }
 				}
 			}
@@ -228,7 +234,7 @@ changes_bar :: proc(app: ^App, em: f32) {
 	stage := app.apply.stage
 	if app.changes.count == 0 && stage == .Idle && app.eval_error == "" { return }
 	ui.next({width = ui.fill(), height = ui.px(ui.dense(em * 3.4)), axis = .X, cross = .Center, radius = 0})
-	if ui.row(.Center, {.Draw_Background, .Draw_Side_Top}, "###changes_bar") {
+	if ui.row(.Center, { .Draw_Background, .Draw_Side_Top }, "###changes_bar") {
 		ui.spacer(ui.px(em * 1.6))
 		switch stage {
 		case .Preparing:
@@ -260,7 +266,7 @@ changes_bar :: proc(app: ^App, em: f32) {
 			}
 			ui.spacer(ui.px(em * 0.6))
 			ui.next({width = ui.text_size(0, 0), height = ui.pct(1), text_pad = 0})
-			ui.label(fmt.temp("{} {}###changes_count", app.changes.count, app.changes.count == 1 ? "change" : "changes"))
+			ui.label(fmt.temp("{} {}###changes_count", app.changes.count, app.changes.count == 1 ?"change": "changes"))
 			if app.evaluating {
 				ui.spacer(ui.px(em * 0.9))
 				ui.button("###changes_checking", "Checking", o = {face = ui.Button_Face.Ghost, busy = true, size = .Small})
@@ -277,9 +283,9 @@ changes_bar :: proc(app: ^App, em: f32) {
 				details_button(app, em)
 				ui.spacer(ui.px(em * 0.5))
 			}
-			if ui.button("changes_discard", "Discard", o = {face = ui.Button_Face.Ghost}).clicked { draft_discard(app) }
+			if ui.button("changes_discard", "Discard", o = { face = ui.Button_Face.Ghost }).clicked { draft_discard(app) }
 			ui.spacer(ui.px(em * 0.5))
-			if ui.button("changes_review", "Review and apply", lucide.ARROW_RIGHT, {intent = .Primary, disabled = app.changes.count == 0}).clicked { review_open(app) }
+			if ui.button("changes_review", "Review and apply", lucide.ARROW_RIGHT, { intent = .Primary, disabled = app.changes.count == 0 }).clicked { review_open(app) }
 		}
 		ui.spacer(ui.px(em * 1.2))
 	}
@@ -294,36 +300,36 @@ draft_discard :: proc(app: ^App) {
 	// (socle's own files of the folder as its last commit has them: a template's link, the sources moved forward)
 	Discard :: struct { app: ^App, folder: string }
 	ui.task(&app.main.state, proc(d: rawptr) {
-		x := (^Discard)(d)
-		// (system.json too, before the folder is read again: the draft's save may not have ended, and both hold the
-		// commit's values)
-		_ = run({"git", "-C", x.folder, "checkout", "HEAD", "--", "flake.nix", "flake.lock", "socle/system.json"}, allocator = context.temp_allocator)
-		inputs := join(x.folder, "socle", INPUTS_FILE)
-		if !run({"git", "-C", x.folder, "checkout", "HEAD", "--", "socle/inputs.json"}, allocator = context.temp_allocator).ok { _ = os.remove(inputs) }
-	}, proc(d: rawptr, _: u64) {
-		x := (^Discard)(d)
-		load_start(x.app)
-		free_str(x.folder)
-		memory.free(x)
-	}, alloc_clone(Discard{app = app, folder = clone_str(app.folder)}), proc(d: rawptr) { memory.free((^Discard)(d)) })
+			x := (^Discard)(d)
+			// (system.json too, before the folder is read again: the draft's save may not have ended, and both hold the
+			// commit's values)
+			_       = run({"git", "-C", x.folder, "checkout", "HEAD", "--", "flake.nix", "flake.lock", "socle/system.json"}, allocator = context.temp_allocator)
+			inputs := join(x.folder, "socle", INPUTS_FILE)
+			if !run({ "git", "-C", x.folder, "checkout", "HEAD", "--", "socle/inputs.json" }, allocator = context.temp_allocator).ok { _ = os.remove(inputs) }
+		}, proc(d: rawptr, _: u64) {
+			x := (^Discard)(d)
+			load_start(x.app)
+			free_str(x.folder)
+			memory.free(x)
+		}, alloc_clone(Discard { app = app, folder = clone_str(app.folder) }), proc(d: rawptr) { memory.free((^Discard)(d)) })
 }
 
 // The build's lines unfolded above the bar, or folded.
 @(private = "file")
 details_button :: proc(app: ^App, _: f32) {
 	l := &app.apply.log
-	if ui.button("changes_details", "Details", l.open ? lucide.CHEVRON_DOWN : lucide.CHEVRON_UP, {face = ui.Button_Face.Ghost}).clicked { l.open = !l.open }
+	if ui.button("changes_details", "Details", l.open ?lucide.CHEVRON_DOWN: lucide.CHEVRON_UP, { face = ui.Button_Face.Ghost }).clicked { l.open = !l.open }
 }
 
 // The height of the build's lines unfolded, in ems, and the size of their text, of the font's.
 @(private = "file") LOG_HEIGHT_EM :: f32(14)
-@(private = "file") LOG_TEXT      :: f32(0.86)
+@(private = "file") LOG_TEXT :: f32(0.86)
 
 @(private = "file")
 build_log_row :: proc(record: ui.Log_Record, user: rawptr) {
 	em := (^f32)(user)^
 	ui.next({width = ui.fill(), height = ui.fill(), font = ui.mono_font(), font_size = math.round(em * LOG_TEXT), text_pad = math.round(em * 1.2)})
-	b := ui.build_box({.Draw_Text}, "###message")
+	b     := ui.build_box({.Draw_Text}, "###message")
 	b.text = record.text
 }
 
@@ -333,7 +339,7 @@ build_log_panel :: proc(app: ^App, em: f32) {
 	if app.apply.stage != .Preparing && !(app.apply.stage == .Idle && app.apply.failure != "" && len(l.view.data.rows) > 0) { return }
 	// (sunk in a well: the page above and the bar below are not one surface with it)
 	ui.next({width = ui.fill(), height = ui.px(math.round(em * LOG_HEIGHT_EM)), axis = .Y, radius = 0, bg = ui.color("well")})
-	if ui.column(flags = {.Draw_Background, .Draw_Side_Top}, id = "###build_log_panel") {
+	if ui.column(flags = { .Draw_Background, .Draw_Side_Top }, id = "###build_log_panel") {
 		scale := em
 		ui.next({width = ui.fill(), height = ui.fill()})
 		action := ui.log_view("###build_log", &l.view, {draw_row = build_log_row, user = &scale, row_height = math.round(math.round(em * LOG_TEXT) * 1.55)})
@@ -347,7 +353,7 @@ progress_words :: proc(app: ^App, k: f32) -> string {
 	if app.source == .Demo {
 		return fmt.temp("{} of 640 MB  ·  {} of 52 parts", int(k * 640), int(k * 52))
 	}
-	p := app.apply.progress
+	p     := app.apply.progress
 	parts := collections.array_make(string, 4, context.temp_allocator)
 	if p.bytes_expected > 0 { _ = collections.append(&parts, fmt.temp("{} of {} MB", p.bytes_done / 1_000_000, p.bytes_expected / 1_000_000)) }
 	if p.paths_expected > 0 { _ = collections.append(&parts, fmt.temp("{} of {} downloaded", p.paths_done, p.paths_expected)) }
@@ -366,7 +372,7 @@ short_doing :: proc(s: string) -> string {
 		if dash := strings.index_byte(rest, '-'); dash >= 0 { rest = rest[dash + 1:] }
 		rest = strings.trim_right(rest, "'\"")
 		rest = strings.trim_suffix(rest, ".drv")
-		out = fmt.temp("{}{}", out[:idx], rest)
+		out  = fmt.temp("{}{}", out[:idx], rest)
 	}
 	return strings.trim_space(strings.trim_right(out, "'"))
 }

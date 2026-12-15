@@ -20,7 +20,7 @@ timefmt :: #import "trame:timefmt"
 
 Install_Page :: enum { Language, Network, Disk, Person, Template, Review, Installing }
 
-INSTALL_PAGE_TITLES := [Install_Page]string{
+INSTALL_PAGE_TITLES := [Install_Page]string {
 	.Language = "Language", .Network = "Network", .Disk = "Disk", .Person = "You", .Template = "System",
 	.Review = "Review", .Installing = "Install",
 }
@@ -28,7 +28,7 @@ INSTALL_PAGE_TITLES := [Install_Page]string{
 // A language: its locale, and the keyboard and time zone it suggests.
 Language :: struct { title, locale, keyboard, zone: string }
 
-LANGUAGES := [10]Language{
+LANGUAGES := [10]Language {
 	{"English (United States)", "en_US.UTF-8", "us", "America/New_York"},
 	{"English (United Kingdom)", "en_GB.UTF-8", "gb", "Europe/London"},
 	{"Français", "fr_FR.UTF-8", "fr", "Europe/Paris"},
@@ -42,34 +42,34 @@ LANGUAGES := [10]Language{
 }
 
 // A keyboard: its name, its XKB layout.
-KEYBOARDS := [13][2]string{
+KEYBOARDS := [13][2]string {
 	{"English (US)", "us"}, {"English (UK)", "gb"}, {"French", "fr"}, {"German", "de"}, {"Spanish", "es"},
 	{"Italian", "it"}, {"Portuguese (Brazil)", "br"}, {"Polish", "pl"}, {"Swedish", "se"}, {"Swiss", "ch"},
 	{"Belgian", "be"}, {"Canadian (French)", "ca"}, {"Dvorak (US)", "us(dvorak)"},
 }
 
 Disk_Info :: struct {
-	path:   string,   // by its /dev/disk/by-id link when it has one
+	path:   string, // by its /dev/disk/by-id link when it has one
 	model:  string,
 	size:   i64,
-	in_use: string,   // why it cannot be chosen ("": it can)
+	in_use: string, // why it cannot be chosen ("": it can)
 }
 
 Wifi :: struct { ssid: string, signal: int, secured: bool }
 
 Installer :: struct {
-	wizard:      ui.Wizard,
-	language:    int,
-	keyboard:    int,
-	zone:        string,   // an IANA name (owned): the language's until the person picks another
+	wizard:   ui.Wizard,
+	language: int,
+	keyboard: int,
+	zone:     string, // an IANA name (owned): the language's until the person picks another
 	// the network
-	online:      bool,
-	checked:     bool,   // the network's state is known
-	wifis:       collections.Array(Wifi),
-	wifi:        int,
-	wifi_key:    ui.Line_Edit,
-	connecting:  bool,
-	net_error:   string,
+	online:     bool,
+	checked:    bool, // the network's state is known
+	wifis:      collections.Array(Wifi),
+	wifi:       int,
+	wifi_key:   ui.Line_Edit,
+	connecting: bool,
+	net_error:  string,
 	// the disk
 	disks:       collections.Array(Disk_Info),
 	disks_read:  bool,
@@ -79,23 +79,23 @@ Installer :: struct {
 	passphrase2: ui.Line_Edit,
 	show_secret: bool,
 	// the person
-	name:        ui.Line_Edit,
-	login:       ui.Line_Edit,
-	machine:     ui.Line_Edit,
-	password:    ui.Line_Edit,
-	password2:   ui.Line_Edit,
-	show_pass:   bool,
+	name:      ui.Line_Edit,
+	login:     ui.Line_Edit,
+	machine:   ui.Line_Edit,
+	password:  ui.Line_Edit,
+	password2: ui.Line_Edit,
+	show_pass: bool,
 	// the system
-	gallery:     collections.Array(Gallery_Entry),   // socle's templates of a whole system
-	template:    int,
+	gallery:  collections.Array(Gallery_Entry), // socle's templates of a whole system
+	template: int,
 	// the install
-	step:        Install_Step,
-	progress:    Progress,
-	running:     bool,
-	done:        bool,
-	why:         string,
-	attempt:     int,
-	started_ms:  f64,
+	step:       Install_Step,
+	progress:   Progress,
+	running:    bool,
+	done:       bool,
+	why:        string,
+	attempt:    int,
+	started_ms: f64,
 }
 
 installer_page :: proc(ins: ^Installer) -> Install_Page {
@@ -104,18 +104,18 @@ installer_page :: proc(ins: ^Installer) -> Install_Page {
 }
 
 installer_open :: proc(app: ^App) {
-	ins, _ := memory.new(Installer)
+	ins, _       := memory.new(Installer)
 	app.installer = ins
-	ins.disk = -1
-	ins.wifis = collections.array_make(Wifi)
-	ins.disks = collections.array_make(Disk_Info)
-	ins.gallery = templates_of(.System)
+	ins.disk      = -1
+	ins.wifis     = collections.array_make(Wifi)
+	ins.disks     = collections.array_make(Disk_Info)
+	ins.gallery   = templates_of(.System)
 	zone_suggest(ins)
 	if app.source == .Demo {
 		installer_demo_machine(ins)
 		return
 	}
-	ui.task(&app.main.state, machine_work, machine_done, alloc_clone(Machine_Read{app = app}), proc(d: rawptr) { memory.free((^Machine_Read)(d)) })
+	ui.task(&app.main.state, machine_work, machine_done, alloc_clone(Machine_Read { app = app }), proc(d: rawptr) { memory.free((^Machine_Read)(d)) })
 }
 
 installer_close :: proc(app: ^App) {
@@ -126,8 +126,10 @@ installer_close :: proc(app: ^App) {
 	collections.destroy(&ins.wifis)
 	disks_clear(&ins.disks)
 	collections.destroy(&ins.disks)
-	edits := [8]^ui.Line_Edit{&ins.wifi_key, &ins.passphrase, &ins.passphrase2, &ins.name, &ins.login, &ins.machine, &ins.password, &ins.password2}
+	edits := [8]^ui.Line_Edit {&ins.wifi_key, &ins.passphrase, &ins.passphrase2, &ins.name, &ins.login, &ins.machine, &ins.password, &ins.password2}
+
 	for f in edits { ui.line_edit_destroy(f) }
+
 	gallery_destroy(&ins.gallery)
 	free_str(ins.net_error)
 	free_str(ins.why)
@@ -139,12 +141,14 @@ installer_close :: proc(app: ^App) {
 @(private = "file")
 disks_clear :: proc(ds: ^collections.Array(Disk_Info)) {
 	for d in collections.to_slice(ds) { free_str(d.path); free_str(d.model); free_str(d.in_use) }
+
 	collections.clear(ds)
 }
 
 @(private = "file")
 wifis_clear :: proc(ws: ^collections.Array(Wifi)) {
 	for w in collections.to_slice(ws) { free_str(w.ssid) }
+
 	collections.clear(ws)
 }
 
@@ -161,14 +165,14 @@ Machine_Read :: struct {
 
 @(private = "file")
 machine_work :: proc(data: rawptr) {
-	m := (^Machine_Read)(data)
+	m      := (^Machine_Read)(data)
 	m.disks = disks_read()
 	m.online, m.wifis = network_read()
 }
 
 @(private = "file")
 machine_done :: proc(data: rawptr, _: u64) {
-	m := (^Machine_Read)(data)
+	m   := (^Machine_Read)(data)
 	ins := m.app.installer
 	if ins == nil {
 		disks_clear(&m.disks); collections.destroy(&m.disks)
@@ -179,7 +183,7 @@ machine_done :: proc(data: rawptr, _: u64) {
 	ui.wizard_changed(&ins.wizard)
 	disks_clear(&ins.disks)
 	collections.destroy(&ins.disks)
-	ins.disks = m.disks
+	ins.disks      = m.disks
 	ins.disks_read = true
 	wifis_clear(&ins.wifis)
 	collections.destroy(&ins.wifis)
@@ -192,18 +196,19 @@ machine_done :: proc(data: rawptr, _: u64) {
 // image's own medium) or too small for a system.
 disks_read :: proc() -> collections.Array(Disk_Info) {
 	out := collections.array_make(Disk_Info)
-	r := run({"lsblk", "-J", "-b", "-o", "PATH,SIZE,MODEL,TYPE,MOUNTPOINTS,ID-LINK"}, allocator = context.temp_allocator)
+	r   := run({"lsblk", "-J", "-b", "-o", "PATH,SIZE,MODEL,TYPE,MOUNTPOINTS,ID-LINK"}, allocator = context.temp_allocator)
 	if !r.ok { return out }
 	v, err := json.parse(r.stdout, allocator = context.temp_allocator)
 	if err.kind != .None { return out }
 	devs := arr(at(v, {"blockdevices"}))
+
 	for d in json.array_slice(&devs) {
-		if str(at(d, {"type"})) != "disk" { continue }
+		if str(at(d, { "type" })) != "disk" { continue }
 		path := str(at(d, {"path"}))
 		if strings.contains(path, "zram") { continue }
-		info := Disk_Info{model = clone_str(strings.trim_space(str(at(d, {"model"})))), size = i64(num(at(d, {"size"})))}
-		link := str(at(d, {"id-link"}))
-		info.path = link != "" ? fmt.to_string("/dev/disk/by-id/{}", link) : clone_str(path)
+		info     := Disk_Info {model = clone_str(strings.trim_space(str(at(d, {"model"})))), size = i64(num(at(d, {"size"})))}
+		link     := str(at(d, {"id-link"}))
+		info.path = link != "" ?fmt.to_string("/dev/disk/by-id/{}", link): clone_str(path)
 		switch {
 		case mounted_in(d): info.in_use = clone_str("In use: the install medium, or mounted")
 		case info.size < i64(16) << 30: info.in_use = clone_str("Too small: a system needs 16 GB or more")
@@ -211,6 +216,7 @@ disks_read :: proc() -> collections.Array(Disk_Info) {
 		if info.model == "" { free_str(info.model); info.model = clone_str(path) }
 		_ = collections.append(&out, info)
 	}
+
 	return out
 }
 
@@ -218,25 +224,31 @@ disks_read :: proc() -> collections.Array(Disk_Info) {
 @(private = "file")
 mounted_in :: proc(d: json.Value) -> bool {
 	mps := arr(at(d, {"mountpoints"}))
+
 	for m in json.array_slice(&mps) { if str(m) != "" { return true } }
+
 	ch := arr(at(d, {"children"}))
+
 	for c in json.array_slice(&ch) { if mounted_in(c) { return true } }
+
 	return false
 }
 
 // The network: full connectivity, and the Wi-Fi networks in reach (NetworkManager's).
 network_read :: proc() -> (online: bool, wifis: collections.Array(Wifi)) {
 	wifis = collections.array_make(Wifi)
-	c := run({"nmcli", "-t", "-f", "CONNECTIVITY", "general"}, allocator = context.temp_allocator)
+	c    := run({"nmcli", "-t", "-f", "CONNECTIVITY", "general"}, allocator = context.temp_allocator)
 	// (no NetworkManager: a wired machine set up by hand, or a test's; the install says if the network is missing)
 	if !c.ok { return true, wifis }
 	online = strings.trim_space(c.stdout) == "full"
-	l := run({"nmcli", "-t", "-f", "SSID,SIGNAL,SECURITY", "device", "wifi", "list"}, allocator = context.temp_allocator)
-	rest := l.stdout
+	l     := run({"nmcli", "-t", "-f", "SSID,SIGNAL,SECURITY", "device", "wifi", "list"}, allocator = context.temp_allocator)
+	rest  := l.stdout
+
 	for line in strings.lines_iterator(&rest) {
 		// (nmcli escapes a colon of a name as \:)
 		fields := collections.array_make(string, 4, context.temp_allocator)
-		b := strings.builder_make(0, context.temp_allocator)
+		b      := strings.builder_make(0, context.temp_allocator)
+
 		for i := 0; i < len(line); i += 1 {
 			if line[i] == '\\' && i + 1 < len(line) { _ = strings.builder_write_byte(&b, line[i + 1]); i += 1; continue }
 			if line[i] == ':' {
@@ -246,22 +258,26 @@ network_read :: proc() -> (online: bool, wifis: collections.Array(Wifi)) {
 			}
 			_ = strings.builder_write_byte(&b, line[i])
 		}
-		_ = collections.append(&fields, strings.to_string(&b))
+
+		_   = collections.append(&fields, strings.to_string(&b))
 		fs := collections.to_slice(&fields)
 		if len(fs) < 3 || fs[0] == "" { continue }
 		signal, _ := strconv.parse_int(fs[1])
-		seen := false
+		seen      := false
+
 		for w in collections.to_slice(&wifis) { seen ||= w.ssid == fs[0] }
-		if !seen { _ = collections.append(&wifis, Wifi{ssid = clone_str(fs[0]), signal = signal, secured = fs[2] != "" && fs[2] != "--"}) }
+
+		if !seen { _ = collections.append(&wifis, Wifi { ssid = clone_str(fs[0]), signal = signal, secured = fs[2] != "" && fs[2] != "--" }) }
 	}
+
 	return
 }
 
 @(private = "file")
 installer_demo_machine :: proc(ins: ^Installer) {
-	_ = collections.append(&ins.disks, Disk_Info{path = clone_str("/dev/disk/by-id/nvme-Samsung_SSD_990_PRO_2TB"), model = clone_str("Samsung SSD 990 PRO"), size = 2000398934016, in_use = ""})
-	_ = collections.append(&ins.disks, Disk_Info{path = clone_str("/dev/disk/by-id/usb-SanDisk_Ultra"), model = clone_str("SanDisk Ultra"), size = 30752636928, in_use = clone_str("In use: the install medium, or mounted")})
-	_ = collections.append(&ins.wifis, Wifi{ssid = clone_str("Maison"), signal = 82, secured = true})
+	_ = collections.append(&ins.disks, Disk_Info {path = clone_str("/dev/disk/by-id/nvme-Samsung_SSD_990_PRO_2TB"), model = clone_str("Samsung SSD 990 PRO"), size = 2000398934016, in_use = ""})
+	_ = collections.append(&ins.disks, Disk_Info {path = clone_str("/dev/disk/by-id/usb-SanDisk_Ultra"), model = clone_str("SanDisk Ultra"), size = 30752636928, in_use = clone_str("In use: the install medium, or mounted")})
+	_ = collections.append(&ins.wifis, Wifi {ssid = clone_str("Maison"), signal = 82, secured = true})
 	ins.online, ins.checked, ins.disks_read = true, true, true
 }
 
@@ -281,20 +297,20 @@ machine_name :: proc(ins: ^Installer) -> string {
 	typed := strings.trim_space(ui.line_edit_string(&ins.machine))
 	if typed != "" { return typed }
 	login := strings.trim_space(ui.line_edit_string(&ins.login))
-	return fmt.temp("{}-computer", login != "" ? login : "my")
+	return fmt.temp("{}-computer", login != "" ?login: "my")
 }
 
 // The plan of the window's choices, its password not yet hashed (plan_check then wants a hash: "$" stands for it).
 @(private = "file")
 installer_plan :: proc(ins: ^Installer) -> Plan {
 	lang := LANGUAGES[ins.language]
-	p := Plan{
+	p := Plan {
 		host = machine_name(ins), locale = lang.locale, keyboard = KEYBOARDS[ins.keyboard][1],
 		zone = ins.zone,
 		login = strings.trim_space(ui.line_edit_string(&ins.login)), name = strings.trim_space(ui.line_edit_string(&ins.name)),
 		hash = "$", encrypt = ins.encrypt, passphrase = ui.line_edit_string(&ins.passphrase),
 	}
-	disks := collections.to_slice(&ins.disks)
+	disks   := collections.to_slice(&ins.disks)
 	gallery := collections.to_slice(&ins.gallery)
 	if ins.disk >= 0 && ins.disk < len(disks) { p.disk = disks[ins.disk].path }
 	if ins.template < len(gallery) { p.template = gallery[ins.template].ref }
@@ -318,7 +334,7 @@ page_blocked :: proc(ins: ^Installer) -> string {
 			if p != ui.line_edit_string(&ins.passphrase2) { return "The two passphrases differ." }
 		}
 	case .Person:
-		p := installer_plan(ins)
+		p     := installer_plan(ins)
 		probe := p
 		probe.disk, probe.template, probe.passphrase = "/dev/x", "socle#x", "--------"
 		if why := plan_check(probe); why != "" { return why }
@@ -339,11 +355,11 @@ Install_Job :: struct {
 	password: string,
 	dir:      string,
 	// the worker's own
-	log:      Nix_Log,
-	tail:     collections.Array(string),
-	posted:   f64,
+	log:    Nix_Log,
+	tail:   collections.Array(string),
+	posted: f64,
 	// its answer
-	why:      string,
+	why: string,
 }
 
 @(private = "file")
@@ -358,30 +374,30 @@ installer_start :: proc(app: ^App) {
 	free_str(ins.why); ins.why = ""
 	free_str(ins.progress.doing); ins.progress = {}
 	ins.started_ms = ui.now_ms()
-	ins.attempt += 1
+	ins.attempt   += 1
 	if app.source == .Demo { return }
-	job, _ := memory.new(Install_Job)
-	job.app = app
-	job.plan = plan_clone(installer_plan(ins))
+	job, _      := memory.new(Install_Job)
+	job.app      = app
+	job.plan     = plan_clone(installer_plan(ins))
 	job.password = clone_str(ui.line_edit_string(&ins.password))
-	job.dir = fmt.to_string("/tmp/socle-install-{}-{}", os.pid(), ins.attempt)
-	job.tail = collections.array_make(string, 12)
+	job.dir      = fmt.to_string("/tmp/socle-install-{}-{}", os.pid(), ins.attempt)
+	job.tail     = collections.array_make(string, 12)
 	ui.task(&app.main.state, install_work, install_done, job, proc(d: rawptr) { memory.free((^Install_Job)(d)) })
 }
 
 @(private = "file")
 plan_clone :: proc(p: Plan) -> Plan {
-	c := p
-	c.host = clone_str(p.host)
+	c         := p
+	c.host     = clone_str(p.host)
 	c.template = clone_str(p.template)
-	c.locale = clone_str(p.locale)
+	c.locale   = clone_str(p.locale)
 	c.keyboard = clone_str(p.keyboard)
-	c.zone = clone_str(p.zone)
-	c.login = clone_str(p.login)
-	c.name = clone_str(p.name)
-	c.disk = clone_str(p.disk)
+	c.zone     = clone_str(p.zone)
+	c.login    = clone_str(p.login)
+	c.name     = clone_str(p.name)
+	c.disk     = clone_str(p.disk)
 	c.passphrase = clone_str(p.passphrase)
-	c.hash = ""
+	c.hash       = ""
 	return c
 }
 
@@ -405,12 +421,16 @@ install_work :: proc(data: rawptr) {
 	if !r.ok {
 		b := strings.builder_make()
 		if e := nix_log_errors(&j.log); e != "" { _, _ = strings.builder_write_string(&b, e); _ = strings.builder_write_byte(&b, '\n') }
+
 		for t in collections.to_slice(&j.tail) { _, _ = strings.builder_write_string(&b, t); _ = strings.builder_write_byte(&b, '\n') }
+
 		j.why = strings.to_string(&b)
 		if strings.trim_space(j.why) == "" { free_str(j.why); j.why = clone_str("The install stopped.") }
 		if r.code == 126 || r.code == 127 { free_str(j.why); j.why = clone_str("An administrator's password is needed to install.") }
 	}
+
 	for t in collections.to_slice(&j.tail) { free_str(t) }
+
 	collections.destroy(&j.tail)
 }
 
@@ -420,17 +440,19 @@ install_line :: proc(user: rawptr, text: string) {
 	j := (^Install_Job)(user)
 	if step, ok := install_step_of(text); ok {
 		post, _ := memory.new(Install_Post)
-		post^ = {step = step, has_step = true}
+		post^    = {step = step, has_step = true}
 		if !ui.post(&j.app.main.state, install_post, post) { memory.free(post) }
+
 		for t in collections.to_slice(&j.tail) { free_str(t) }
+
 		collections.clear(&j.tail)
 		return
 	}
 	if nix_log_line(&j.log, text) {
 		now := f64(i64(time.monotonic_now())) / 1e6
 		if now - j.posted < 100 { return }
-		j.posted = now
-		post, _ := memory.new(Install_Post)
+		j.posted      = now
+		post, _      := memory.new(Install_Post)
 		post.progress = j.log.progress
 		post.progress.doing = clone_str(j.log.progress.doing)
 		if !ui.post(&j.app.main.state, install_post, post) { free_str(post.progress.doing); memory.free(post) }
@@ -446,7 +468,7 @@ install_line :: proc(user: rawptr, text: string) {
 
 @(private = "file")
 install_post :: proc(data: rawptr, _: u64) {
-	p := (^Install_Post)(data)
+	p   := (^Install_Post)(data)
 	app := the_app
 	if app != nil && app.installer != nil {
 		ins := app.installer
@@ -455,7 +477,7 @@ install_post :: proc(data: rawptr, _: u64) {
 			free_str(ins.progress.doing); ins.progress = {}
 		} else {
 			free_str(ins.progress.doing)
-			ins.progress = p.progress
+			ins.progress     = p.progress
 			p.progress.doing = ""
 		}
 	}
@@ -482,21 +504,22 @@ install_done :: proc(data: rawptr, _: u64) {
 
 // The demo's install: its steps one after another, its build's progress drawn from the clock.
 @(private = "file")
-DEMO_STEP_MS := [Install_Step]f64{.Check = 900, .Disk = 1800, .Folder = 600, .Hardware = 900, .Build = 6000, .Install = 1800, .Done = 0}
+DEMO_STEP_MS := [Install_Step]f64 {.Check = 900, .Disk = 1800, .Folder = 600, .Hardware = 900, .Build = 6000, .Install = 1800, .Done = 0}
 
 installer_step :: proc(app: ^App) {
 	ins := app.installer
 	if ins == nil || !ins.running || app.source != .Demo { return }
 	ui.keep_animating()
 	elapsed := ui.now_ms() - ins.started_ms
-	pos := 0.0
+	pos     := 0.0
+
 	for s in Install_Step {
 		d := DEMO_STEP_MS[s]
 		if s == .Done || elapsed < pos + d {
 			ins.step = s
 			if s == .Build {
 				k := (elapsed - pos) / d
-				ins.progress.paths_expected, ins.progress.paths_done = 1412, int(1412 * k)
+				ins.progress.paths_expected, ins.progress.paths_done   = 1412, int(1412 * k)
 				ins.progress.builds_expected, ins.progress.builds_done = 9, int(9 * k)
 			}
 			if s == .Done { ins.running, ins.done = false, true }
@@ -527,12 +550,12 @@ installer_build :: proc(app: ^App, em: f32) {
 					wizard_steps(ins, em)
 					ui.spacer(ui.px(em * 2))
 					switch page {
-					case .Language:   language_page(app, em)
-					case .Network:    network_page(app, em)
-					case .Disk:       disk_page(app, em)
-					case .Person:     person_page(app, em)
-					case .Template:   template_page(app, em)
-					case .Review:     review_page(app, em)
+					case .Language: language_page(app, em)
+					case .Network: network_page(app, em)
+					case .Disk: disk_page(app, em)
+					case .Person: person_page(app, em)
+					case .Template: template_page(app, em)
+					case .Review: review_page(app, em)
 					case .Installing: installing_page(app, em)
 					}
 					ui.spacer(ui.px(em * 1.6))
@@ -548,7 +571,7 @@ installer_build :: proc(app: ^App, em: f32) {
 installer_bar :: proc(app: ^App, em: f32) {
 	if ui.tags("bar") {
 		ui.next({width = ui.fill(), height = ui.px(ui.dense(em * 2.8)), radius = 0})
-		if ui.title_bar("###top", {.Draw_Background, .Draw_Side_Bottom}) {
+		if ui.title_bar("###top", { .Draw_Background, .Draw_Side_Bottom }) {
 			ui.spacer(ui.px(em * 0.9))
 			ui.logo("logo", math.round(em * 1.4))
 			ui.spacer(ui.px(em * 0.5))
@@ -570,29 +593,31 @@ installer_bar :: proc(app: ^App, em: f32) {
 // Where the person is: the steps before the install, done, under way, to come.
 @(private = "file")
 wizard_steps :: proc(ins: ^Installer, _: f32) {
-	page := installer_page(ins)
+	page  := installer_page(ins)
 	steps := collections.array_make(ui.Stepper_Step, 7, context.temp_allocator)
+
 	for p in Install_Page {
 		state: ui.Stepper_State = .Pending
 		switch {
-		case p == .Installing && ins.done:       state = .Done
-		case p == .Installing && ins.why != "":  state = .Failed
+		case p == .Installing && ins.done: state = .Done
+		case p == .Installing && ins.why != "": state = .Failed
 		case p == .Network && ins.online && p != page: state = .Skipped
-		case p == page:                           state = .Active
-		case p < page:                            state = .Done
+		case p == page: state = .Active
+		case p < page: state = .Done
 		}
-		_ = collections.append(&steps, ui.Stepper_Step{label = INSTALL_PAGE_TITLES[p], state = state})
+		_ = collections.append(&steps, ui.Stepper_Step {label = INSTALL_PAGE_TITLES[p], state = state})
 	}
+
 	ui.next({width = ui.fill()})
 	ui.stepper("###wizard_steps", collections.to_slice(&steps))
 }
 
 wizard_buttons :: proc(app: ^App, em: f32) {
-	ins := app.installer
+	ins  := app.installer
 	page := installer_page(ins)
 	if ui.tags("bar") {
 		ui.next({width = ui.fill(), height = ui.px(ui.dense(em * 3.6)), axis = .X, cross = .Center, radius = 0})
-		if ui.row(flags = {.Draw_Background, .Draw_Side_Top}, id = "###wizard_bar") {
+		if ui.row(flags = { .Draw_Background, .Draw_Side_Top }, id = "###wizard_bar") {
 			ui.spacer(ui.fill())
 			ui.next({width = ui.px(math.round(em * 44)), height = ui.pct(1), axis = .X, cross = .Center})
 			if ui.row(id = "###wizard_bar_inner") {
@@ -608,7 +633,7 @@ wizard_buttons :: proc(app: ^App, em: f32) {
 				}
 				next := false
 				if page == .Review {
-					d := collections.to_slice(&ins.disks)[ins.disk]
+					d   := collections.to_slice(&ins.disks)[ins.disk]
 					next = ui.button("install_go", fmt.temp("Erase {}, {}, and install", d.model, timefmt.size(d.size, {decimal = true})), lucide.HARD_DRIVE_DOWNLOAD, {intent = .Danger, disabled = ins.wizard.pending}).clicked
 				} else {
 					next = ui.button("wizard_next", "Next", lucide.ARROW_RIGHT, {intent = .Primary, disabled = blocked != "" || ins.wizard.pending}).clicked
@@ -632,8 +657,8 @@ installer_back :: proc(ins: ^Installer) {
 }
 
 installer_reply :: proc(app: ^App, request: ui.Wizard_Event) {
-	ins := app.installer
-	w := &ins.wizard
+	ins   := app.installer
+	w     := &ins.wizard
 	pages := int(Install_Page.Review) + 1
 	event := ui.wizard_reply(w, request, page_blocked(ins) == "", pages)
 	if event.kind == .Finish {
@@ -660,17 +685,23 @@ language_page :: proc(app: ^App, em: f32) {
 	page_head("Welcome", "socle installs a whole system on this computer.", em)
 	section("Language", em)
 	titles := collections.array_make(string, len(LANGUAGES), context.temp_allocator)
+
 	for l in LANGUAGES { _ = collections.append(&titles, l.title) }
+
 	ui.next({width = ui.fill()})
 	if ui.dropdown("###language", collections.to_slice(&titles), &ins.language) {
 		ui.wizard_changed(&ins.wizard)
+
 		// (the language suggests its keyboard and its time zone)
 		for k, i in KEYBOARDS { if k[1] == LANGUAGES[ins.language].keyboard { ins.keyboard = i; keyboard_apply(app) } }
+
 		zone_suggest(ins)
 	}
 	section("Keyboard", em)
 	boards := collections.array_make(string, len(KEYBOARDS), context.temp_allocator)
+
 	for k in KEYBOARDS { _ = collections.append(&boards, k[0]) }
+
 	ui.next({width = ui.fill()})
 	if ui.dropdown("###keyboard", collections.to_slice(&boards), &ins.keyboard) {
 		ui.wizard_changed(&ins.wizard)
@@ -693,9 +724,9 @@ keyboard_apply :: proc(app: ^App) {
 	if app.source == .Demo { return }
 	layout := clone_str(KEYBOARDS[app.installer.keyboard][1])
 	ui.task(&app.main.state, proc(d: rawptr) {
-		l := (^string)(d)
-		_ = run({"swaymsg", "input", "type:keyboard", "xkb_layout", l^}, allocator = context.temp_allocator)
-	}, proc(d: rawptr, _: u64) { l := (^string)(d); free_str(l^); memory.free(l) }, alloc_clone(layout), proc(d: rawptr) { memory.free((^string)(d)) })
+			l := (^string)(d)
+			_  = run({"swaymsg", "input", "type:keyboard", "xkb_layout", l^}, allocator = context.temp_allocator)
+		}, proc(d: rawptr, _: u64) { l := (^string)(d); free_str(l^); memory.free(l) }, alloc_clone(layout), proc(d: rawptr) { memory.free((^string)(d)) })
 }
 
 @(private = "file")
@@ -717,7 +748,7 @@ network_page :: proc(app: ^App, em: f32) {
 				ui.spacer(ui.fill())
 				if ui.tags("weak") {
 					ui.next({width = ui.text_size(0, 0), height = ui.text_size(), text_pad = 0})
-					ui.label(fmt.temp("{} %{}###wifi_signal{}", w.signal, w.secured ? ", locked" : "", i))
+					ui.label(fmt.temp("{} %{}###wifi_signal{}", w.signal, w.secured ?", locked": "", i))
 				}
 			}
 		}
@@ -727,10 +758,10 @@ network_page :: proc(app: ^App, em: f32) {
 		field(ins, "wifi_key", "Password", &ins.wifi_key, {kind = .Secret, reveal = &ins.show_secret}, em)
 	}
 	if ins.net_error != "" { note_well("net_error", lucide.ALERT_TRIANGLE, .Red, "No connection", ins.net_error, em); ui.spacer(ui.px(em * 0.8)) }
-	if ui.button("wifi_connect", "Connect", lucide.WIFI, {busy = ins.connecting, disabled = len(wifis) == 0}).clicked { wifi_connect(app) }
+	if ui.button("wifi_connect", "Connect", lucide.WIFI, { busy = ins.connecting, disabled = len(wifis) == 0 }).clicked { wifi_connect(app) }
 	ui.spacer(ui.px(em * 0.5))
-	if ui.button("network_again", "Look again", lucide.REFRESH_CW, {face = ui.Button_Face.Ghost}).clicked {
-		ui.task(&app.main.state, machine_work, machine_done, alloc_clone(Machine_Read{app = app}), proc(d: rawptr) { memory.free((^Machine_Read)(d)) })
+	if ui.button("network_again", "Look again", lucide.REFRESH_CW, { face = ui.Button_Face.Ghost }).clicked {
+		ui.task(&app.main.state, machine_work, machine_done, alloc_clone(Machine_Read { app = app }), proc(d: rawptr) { memory.free((^Machine_Read)(d)) })
 	}
 }
 
@@ -739,33 +770,33 @@ Wifi_Join :: struct { app: ^App, ssid, key, why: string }
 
 @(private = "file")
 wifi_connect :: proc(app: ^App) {
-	ins := app.installer
+	ins   := app.installer
 	wifis := collections.to_slice(&ins.wifis)
 	if ins.connecting || ins.wifi >= len(wifis) { return }
 	ins.connecting = true
 	j, _ := memory.new(Wifi_Join)
-	j^ = {app = app, ssid = clone_str(wifis[ins.wifi].ssid), key = clone_str(ui.line_edit_string(&ins.wifi_key))}
+	j^    = {app = app, ssid = clone_str(wifis[ins.wifi].ssid), key = clone_str(ui.line_edit_string(&ins.wifi_key))}
 	ui.task(&app.main.state, proc(d: rawptr) {
-		j := (^Wifi_Join)(d)
-		cmd := collections.array_make(string, 7, context.temp_allocator)
-		_ = collections.append_slice(&cmd, []string{"nmcli", "device", "wifi", "connect", j.ssid})
-		if j.key != "" { _ = collections.append_slice(&cmd, []string{"password", j.key}) }
-		r := run(collections.to_slice(&cmd), allocator = context.temp_allocator)
-		if !r.ok { j.why = clone_str(strings.trim_space(r.stderr != "" ? r.stderr : r.stdout)) }
-	}, proc(d: rawptr, _: u64) {
-		j := (^Wifi_Join)(d)
-		if ins := j.app.installer; ins != nil {
-			ins.connecting = false
-			free_str(ins.net_error)
-			ins.net_error = clone_str(j.why)
-			if j.why == "" {
-				ui.wizard_changed(&ins.wizard)
-				ins.online = true
+			j   := (^Wifi_Join)(d)
+			cmd := collections.array_make(string, 7, context.temp_allocator)
+			_    = collections.append_slice(&cmd, []string {"nmcli", "device", "wifi", "connect", j.ssid})
+			if j.key != "" { _ = collections.append_slice(&cmd, []string { "password", j.key }) }
+			r := run(collections.to_slice(&cmd), allocator = context.temp_allocator)
+			if !r.ok { j.why = clone_str(strings.trim_space(r.stderr != "" ?r.stderr: r.stdout)) }
+		}, proc(d: rawptr, _: u64) {
+			j := (^Wifi_Join)(d)
+			if ins := j.app.installer; ins != nil {
+				ins.connecting = false
+				free_str(ins.net_error)
+				ins.net_error = clone_str(j.why)
+				if j.why == "" {
+					ui.wizard_changed(&ins.wizard)
+					ins.online = true
+				}
 			}
-		}
-		free_str(j.ssid); free_str(j.key); free_str(j.why)
-		memory.free(j)
-	}, j, proc(d: rawptr) { memory.free((^Wifi_Join)(d)) })
+			free_str(j.ssid); free_str(j.key); free_str(j.why)
+			memory.free(j)
+		}, j, proc(d: rawptr) { memory.free((^Wifi_Join)(d)) })
 }
 
 @(private = "file")
@@ -834,15 +865,15 @@ template_page :: proc(app: ^App, em: f32) {
 @(private = "file")
 review_page :: proc(app: ^App, em: f32) {
 	ins := app.installer
-	p := installer_plan(ins)
-	d := collections.to_slice(&ins.disks)[ins.disk]
+	p   := installer_plan(ins)
+	d   := collections.to_slice(&ins.disks)[ins.disk]
 	page_head("Review", "Nothing has changed yet.", em)
 	ui.spacer(ui.px(em * 1.2))
 	note_well("erase", lucide.ALERT_TRIANGLE, .Red, fmt.temp("Everything on {}, {}, is erased", d.model, timefmt.size(d.size, {decimal = true})),
-		ins.encrypt ? "Then the disk is encrypted: its passphrase is asked at each start." : "", em)
+		ins.encrypt ?"Then the disk is encrypted: its passphrase is asked at each start.": "", em)
 	ui.spacer(ui.px(em))
 	if ui.list_card("###review") {
-		rows := [6][2]string{
+		rows := [6][2]string {
 			{"System", collections.to_slice(&ins.gallery)[ins.template].title},
 			{"Account", fmt.temp("{} ({}), administrator", p.name, p.login)},
 			{"Computer", p.host},
@@ -850,6 +881,7 @@ review_page :: proc(app: ^App, em: f32) {
 			{"Keyboard", KEYBOARDS[ins.keyboard][0]},
 			{"Time zone", p.zone},
 		}
+
 		for r, i in rows {
 			if ui.card_row(fmt.temp("###review{}", i)) {
 				if ui.tags("weak") {
@@ -873,24 +905,26 @@ installing_page :: proc(app: ^App, em: f32) {
 	}
 	ui.spacer(ui.px(em * 1.2))
 	steps := collections.array_make(ui.Stepper_Step, 6, context.temp_allocator)
+
 	for s in Install_Step {
 		if s == .Done { continue }
 		state: ui.Stepper_State = .Pending
 		switch {
-		case ins.done || s < ins.step:       state = .Done
+		case ins.done || s < ins.step: state = .Done
 		case s == ins.step && ins.why != "": state = .Failed
-		case s == ins.step:                  state = .Active
+		case s == ins.step: state = .Active
 		}
 		detail := ""
 		if s == .Build && state == .Active { detail = install_progress_words(ins) }
-		_ = collections.append(&steps, ui.Stepper_Step{label = install_step_words(s), detail = detail, state = state})
+		_ = collections.append(&steps, ui.Stepper_Step {label = install_step_words(s), detail = detail, state = state})
 	}
+
 	ui.next({width = ui.fill()})
 	ui.stepper("###install_steps", collections.to_slice(&steps), {direction = .Down})
 	ui.spacer(ui.px(em * 1.4))
 	switch {
 	case ins.done:
-		if ui.button("restart", "Restart", lucide.POWER, {intent = .Primary}).clicked { restart(app) }
+		if ui.button("restart", "Restart", lucide.POWER, { intent = .Primary }).clicked { restart(app) }
 	case ins.why != "":
 		note_well("install_failed", lucide.ALERT_TRIANGLE, .Red, "What the install said", ins.why, em)
 		ui.spacer(ui.px(em))
@@ -911,5 +945,5 @@ install_progress_words :: proc(ins: ^Installer) -> string {
 @(private = "file")
 restart :: proc(app: ^App) {
 	if app.source == .Demo { ui.announce(&app.announcer, .Info, "The demo does not restart", ""); return }
-	ui.task(&app.main.state, proc(_: rawptr) { _ = run({"systemctl", "reboot"}, allocator = context.temp_allocator) }, proc(_: rawptr, _: u64) {}, nil, proc(_: rawptr) {})
+	ui.task(&app.main.state, proc(_: rawptr) { _ = run({ "systemctl", "reboot" }, allocator = context.temp_allocator) }, proc(_: rawptr, _: u64) {}, nil, proc(_: rawptr) {})
 }

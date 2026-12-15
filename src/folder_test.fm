@@ -24,13 +24,15 @@ a_folder_evaluates_and_reads :: proc(t: ^testing.T) {
 	testing.expect(t, info.pages.count > 5, "the pages come with it")
 	testing.expect(t, info.nixpkgs != "", "the locked Nixpkgs is named")
 	testing.expect(t, str(at(info.effective, {"desktop", "environment"})) != "", "socle's values are there")
-	locks := lock_dates(read_text(join(folder, "flake.lock"), context.temp_allocator))
+	locks         := lock_dates(read_text(join(folder, "flake.lock"), context.temp_allocator))
 	nixpkgs_ts, _ := collections.get(&locks, "nixpkgs")
 	testing.expect(t, nixpkgs_ts > 0, "the lock gives Nixpkgs's date")
 	gens := generations_read(folder, host, .System)
 	defer generations_destroy(&gens)
 	running := 0
+
 	for g in collections.to_slice(&gens) { if g.running { running += 1 } }
+
 	testing.expect(t, gens.count == 0 || running <= 1, "at most one version runs")
 	free_str(text)
 	lock_dates_destroy(&locks)
@@ -40,6 +42,8 @@ a_folder_evaluates_and_reads :: proc(t: ^testing.T) {
 pick_host_for_test :: proc(folder: string) -> string {
 	entries, err := os.read_directory(join(folder, "socle", "hosts"), context.temp_allocator)
 	if err != .None { return "" }
+
 	for e in entries { if strings.has_suffix(e.name, ".json") { return strings.trim_suffix(e.name, ".json") } }
+
 	return ""
 }

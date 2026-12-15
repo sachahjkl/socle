@@ -11,20 +11,20 @@ fmt :: #import "std:format"
 
 // What a person chose. Every field is checked by plan_check before the folder is written.
 Plan :: struct {
-	host:       string,   // the machine's name
-	template:   string,   // "<input>#<name>"
-	locale:     string,   // "fr_FR.UTF-8"
-	keyboard:   string,   // an XKB layout: "fr"
-	zone:       string,   // "Europe/Paris"
+	host:       string, // the machine's name
+	template:   string, // "<input>#<name>"
+	locale:     string, // "fr_FR.UTF-8"
+	keyboard:   string, // an XKB layout: "fr"
+	zone:       string, // "Europe/Paris"
 	login:      string,
-	name:       string,   // the person's full name
-	hash:       string,   // the password's yescrypt hash: the password itself is never written
-	disk:       string,   // the whole disk, by its /dev/disk/by-id path when it has one
+	name:       string, // the person's full name
+	hash:       string, // the password's yescrypt hash: the password itself is never written
+	disk:       string, // the whole disk, by its /dev/disk/by-id path when it has one
 	encrypt:    bool,
-	passphrase: string,   // the disk's: written beside the folder for the helper, never in it
-	nixpkgs:    string,   // the flake's inputs ("": NIXPKGS_URL, SOCLE_URL)
+	passphrase: string, // the disk's: written beside the folder for the helper, never in it
+	nixpkgs:    string, // the flake's inputs ("": NIXPKGS_URL, SOCLE_URL)
 	socle:      string,
-	release:    string,   // the system's stateVersion ("": the running NixOS's release)
+	release:    string, // the system's stateVersion ("": the running NixOS's release)
 }
 
 // Writes `data` to `path` with mode 0600 from creation so secrets are never world-readable.
@@ -39,7 +39,7 @@ write_secret_file :: proc(path: string, data: []u8) -> bool {
 // What is wrong with `p`, in a person's words ("": nothing).
 plan_check :: proc(p: Plan) -> string {
 	switch {
-	case !name_ok(p.host, 63, true):   return "The machine's name takes lowercase letters, digits and dashes."
+	case !name_ok(p.host, 63, true): return "The machine's name takes lowercase letters, digits and dashes."
 	case !name_ok(p.login, 32, false): return "The login takes lowercase letters, digits, dashes and underscores, and starts with a letter."
 	case !strings.contains(p.template, "#"): return "No template is chosen."
 	case !strings.has_prefix(p.hash, "$"): return "The password is not set."
@@ -47,7 +47,9 @@ plan_check :: proc(p: Plan) -> string {
 	case p.encrypt && len(p.passphrase) < 8: return "The disk's passphrase needs 8 characters or more."
 	case p.locale == "" || p.keyboard == "" || p.zone == "": return "The language, the keyboard and the time zone are needed."
 	}
+
 	for r in p.name { if r == '\n' || r == ':' { return "The name cannot hold a colon or a new line." } }
+
 	return ""
 }
 
@@ -55,15 +57,17 @@ plan_check :: proc(p: Plan) -> string {
 @(private = "file")
 name_ok :: proc(s: string, most: int, host: bool) -> bool {
 	if len(s) == 0 || len(s) > most { return false }
-	for c, i in transmute([]u8)s {
+
+	for c, i in transmute([]u8) s {
 		switch c {
-		case 'a' ..= 'z':
-		case '0' ..= '9': if i == 0 && !host { return false }
-		case '-':         if i == 0 { return false }
-		case '_':         if host { return false }
-		case:             return false
+		case 'a'..='z':
+		case '0'..='9': if i == 0 && !host { return false }
+		case '-': if i == 0 { return false }
+		case '_': if host { return false }
+		case: return false
 		}
 	}
+
 	return true
 }
 
@@ -73,7 +77,8 @@ name_ok :: proc(s: string, most: int, host: bool) -> bool {
 plan_write :: proc(dir: string, p: Plan) -> string {
 	if why := plan_check(p); why != "" { return why }
 	if os.exists(join(dir, "flake.nix")) { return fmt.temp("{} holds a configuration already", dir) }
-	for d in ([2]string{join(dir, "socle", "hosts"), join(dir, "custom")}) {
+
+	for d in ([2]string { join(dir, "socle", "hosts"), join(dir, "custom") }) {
 		if os.make_directory_all(d) != .None { return fmt.temp("{} cannot be made", d) }
 	}
 
@@ -89,25 +94,27 @@ plan_write :: proc(dir: string, p: Plan) -> string {
 
 	machine := layer_parse("")
 	defer layer_destroy(&machine)
-	release := p.release != "" ? p.release : release_now()
+	release := p.release != "" ?p.release: release_now()
 	layer_set(&machine, {"system", "stateVersion"}, json.String(clone_str(release)))
 	layer_set(&machine, {"socle", "disk", "device"}, json.String(clone_str(p.disk)))
-	if p.encrypt { layer_set(&machine, {"socle", "disk", "encrypt"}, json.Boolean(true)) }
+	if p.encrypt { layer_set(&machine, { "socle", "disk", "encrypt" }, json.Boolean(true)) }
 	layer_set(&machine, {"socle", "people", p.login, "hashedPassword"}, json.String(clone_str(p.hash)))
 
 	inputs := inputs_default(p.nixpkgs, p.socle)
-	writes := [4][2]string{
+	writes := [4][2]string {
 		{join(dir, "flake.nix"), flake_text(inputs, context.temp_allocator)},
 		{join(dir, "socle", INPUTS_FILE), inputs_text(inputs, context.temp_allocator)},
 		{join(dir, "socle", "system.json"), layer_text(system, context.temp_allocator)},
 		{join(dir, "socle", "hosts", fmt.temp("{}.json", p.host)), layer_text(machine, context.temp_allocator)},
 	}
+
 	for w in writes {
-		if os.write_entire_file(w[0], transmute([]u8)w[1]) != .None { return fmt.temp("{} cannot be written", w[0]) }
+		if os.write_entire_file(w[0], transmute([]u8) w[1]) != .None { return fmt.temp("{} cannot be written", w[0]) }
 	}
+
 	if p.encrypt {
 		key := key_path(dir)
-		if !write_secret_file(key, transmute([]u8)p.passphrase) { return fmt.temp("{} cannot be written", key) }
+		if !write_secret_file(key, transmute([]u8) p.passphrase) { return fmt.temp("{} cannot be written", key) }
 	}
 	return ""
 }

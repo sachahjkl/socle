@@ -12,8 +12,8 @@ about_info_and_whats_new_work_without_a_window :: proc(t: ^testing.T) {
 	app, _ := memory.new(App)
 	defer memory.free(app)
 	app.source = .Demo
-	app.host = "house-laptop"
-	app.page = .Overview
+	app.host   = "house-laptop"
+	app.page   = .Overview
 	defer markdown.doc_destroy(&app.changelog_doc)
 
 	info := about_info(app)

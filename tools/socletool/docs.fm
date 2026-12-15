@@ -12,7 +12,7 @@ tk_site :: #import "trame:site"
 docs_build :: proc(source, out: string) -> string {
 	index_bytes, read_err := os.read_entire_file(fmt.temp("{}/index.html", out), context.temp_allocator)
 	if read_err != .None { return fmt.temp("{}/index.html cannot be read: run `site build` first", out) }
-	index := string(index_bytes)
+	index  := string(index_bytes)
 	header := between(index, "<header class=\"bar\">", "</header>")
 	script := between(index, "<script>", "</script>")
 	if header == "" || script == "" { return fmt.temp("{}/index.html has no bar or no script", out) }
@@ -21,7 +21,7 @@ docs_build :: proc(source, out: string) -> string {
 </footer>
 <script>{}</script>
 `, REPOSITORY, script)
-	d := tk_site.Docs{
+	d := tk_site.Docs {
 		source     = source,
 		out        = fmt.temp("{}/docs", out),
 		name       = "Socle",
@@ -55,8 +55,8 @@ between :: proc(s, open, close: string) -> string {
 	i := strings.index_string(s, open)
 	if i < 0 { return "" }
 	rest := s[i + len(open):]
-	j := strings.index_string(rest, close)
-	return j < 0 ? "" : rest[:j]
+	j    := strings.index_string(rest, close)
+	return j < 0 ?"": rest[:j]
 }
 
 // The height of the site's bar (.bar in site/style.css), in px: the menu and the table of contents stay under it.

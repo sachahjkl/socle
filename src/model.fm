@@ -23,7 +23,7 @@ Popular :: struct {
 
 Gallery_Entry :: struct {
 	ref, title, description, parent, target: string,
-	code: bool,   // it carries Nix of its own, which runs as root (templates.md, "Trust")
+	code: bool, // it carries Nix of its own, which runs as root (templates.md, "Trust")
 }
 
 // Every template of socle's, of both targets (src/demo/gallery.json, written by `socletool demo` from the flake): the
@@ -32,21 +32,23 @@ GALLERY :: #load("demo/gallery.json", string)
 
 // socle's templates of `target`, in its title's order; their strings in `allocator` (gallery_destroy frees them).
 templates_of :: proc(target: Target, allocator: Allocator = context.allocator) -> collections.Array(Gallery_Entry) {
-	out := collections.array_make(Gallery_Entry, 0, allocator)
+	out    := collections.array_make(Gallery_Entry, 0, allocator)
 	v, err := json.parse(string(GALLERY), allocator = context.temp_allocator)
 	if err.kind != .None { return out }
-	want := target == .Home ? "home" : "system"
-	a := arr(v)
+	want := target == .Home ?"home": "system"
+	a    := arr(v)
+
 	for g in json.array_slice(&a) {
-		if str(at(g, {"target"})) != want { continue }
-		_ = collections.append(&out, Gallery_Entry{
-			ref = clone_str(str(at(g, {"ref"})), allocator),
-			title = clone_str(str(at(g, {"title"})), allocator),
-			description = clone_str(str(at(g, {"description"})), allocator),
-			parent = clone_str(str(at(g, {"parent"})), allocator),
-			target = clone_str(want, allocator),
-		})
+		if str(at(g, { "target" })) != want { continue }
+		_ = collections.append(&out, Gallery_Entry {
+				ref         = clone_str(str(at(g, {"ref"})), allocator),
+				title       = clone_str(str(at(g, {"title"})), allocator),
+				description = clone_str(str(at(g, {"description"})), allocator),
+				parent      = clone_str(str(at(g, {"parent"})), allocator),
+				target      = clone_str(want, allocator),
+			})
 	}
+
 	return out
 }
 
@@ -54,6 +56,7 @@ gallery_destroy :: proc(g: ^collections.Array(Gallery_Entry)) {
 	for e in collections.to_slice(g) {
 		free_str(e.ref); free_str(e.title); free_str(e.description); free_str(e.parent); free_str(e.target)
 	}
+
 	collections.destroy(g)
 }
 
@@ -65,61 +68,63 @@ Page_Def :: struct {
 
 Fact :: struct {
 	type, description: string,
-	enums:             []string,
-	value, default:    json.Value,
+	enums: []string,
+	value, default: json.Value,
 }
 
 Info :: struct {
-	arena:          memory.Growing_Arena,
-	effective:      json.Value,   // config.socle as it results
-	template:       json.Value,   // the templates' values, merged
-	facts:          collections.Map(string, Fact),
-	pages:          collections.Array(Page_Def),
-	popular:        collections.Array(Popular),
-	gallery:        collections.Array(Gallery_Entry),
+	arena:     memory.Growing_Arena,
+	effective: json.Value, // config.socle as it results
+	template:  json.Value, // the templates' values, merged
+	facts:     collections.Map(string, Fact),
+	pages:     collections.Array(Page_Def),
+	popular:   collections.Array(Popular),
+	gallery:   collections.Array(Gallery_Entry),
 	template_title: string,
-	release:        string,       // NixOS's release of the evaluated system
-	nixpkgs:        string,       // the locked Nixpkgs's path in the store
-	inputs:         collections.Map(string, i64),   // a flake input's name -> its lastModified
-	ok:             bool,
+	release:        string, // NixOS's release of the evaluated system
+	nixpkgs:        string, // the locked Nixpkgs's path in the store
+	inputs:         collections.Map(string, i64), // a flake input's name -> its lastModified
+	ok: bool,
 }
 
 // Reads an evaluation's JSON into a new Info. Everything it holds lives in its arena.
 info_parse :: proc(text: string) -> (info: ^Info, why: string) {
 	info_ptr, alloc_err := memory.new(Info)
 	if alloc_err != .None || info_ptr == nil { return nil, "no memory" }
-	info = info_ptr
+	info       = info_ptr
 	info.arena = memory.growing_arena_make(context.allocator)
-	a := memory.allocator(&info.arena)
-	v, err := json.parse(text, allocator = a)
+	a         := memory.allocator(&info.arena)
+	v, err    := json.parse(text, allocator = a)
 	if err.kind != .None {
 		info_destroy(info)
 		return nil, fmt.temp("the evaluation's answer is not JSON ({})", int(err.kind))
 	}
-	root, _ := v.(json.Object)
+	root, _       := v.(json.Object)
 	info.effective = json.object_get(&root, "effective") or_else nil
-	info.template = json.object_get(&root, "template") or_else nil
-	info.release = str(json.object_get(&root, "nixos") or_else nil)
-	info.nixpkgs = str(json.object_get(&root, "nixpkgs") or_else nil)
-	info.facts = collections.map_make(string, Fact, 64, a)
-	info.pages = collections.array_make(Page_Def, 0, a)
-	info.popular = collections.array_make(Popular, 0, a)
-	info.gallery = collections.array_make(Gallery_Entry, 0, a)
-	info.inputs = collections.map_make(string, i64, 8, a)
+	info.template  = json.object_get(&root, "template") or_else nil
+	info.release   = str(json.object_get(&root, "nixos") or_else nil)
+	info.nixpkgs   = str(json.object_get(&root, "nixpkgs") or_else nil)
+	info.facts     = collections.map_make(string, Fact, 64, a)
+	info.pages     = collections.array_make(Page_Def, 0, a)
+	info.popular   = collections.array_make(Popular, 0, a)
+	info.gallery   = collections.array_make(Gallery_Entry, 0, a)
+	info.inputs    = collections.map_make(string, i64, 8, a)
 	if facts, ok := (json.object_get(&root, "facts") or_else nil).(json.Object); ok {
 		for entry in json.object_entries(&facts) {
 			if entry.state != .Occupied { continue }
 			path := entry.key
 			o, _ := entry.value.(json.Object)
-			fact := Fact{
-				type = str(json.object_get(&o, "type") or_else nil),
+			fact := Fact {
+				type        = str(json.object_get(&o, "type") or_else nil),
 				description = str(json.object_get(&o, "description") or_else nil),
-				value = json.object_get(&o, "value") or_else nil,
-				default = json.object_get(&o, "default") or_else nil,
+				value       = json.object_get(&o, "value") or_else nil,
+				default     = json.object_get(&o, "default") or_else nil,
 			}
 			if enums, is := (json.object_get(&o, "enums") or_else nil).(json.Array); is {
 				list := collections.array_make(string, json.array_len(&enums), a)
+
 				for e in json.array_slice(&enums) { _ = collections.append(&list, str(e)) }
+
 				fact.enums = collections.to_slice(&list)
 			}
 			_ = collections.set(&info.facts, path, fact)
@@ -128,60 +133,69 @@ info_parse :: proc(text: string) -> (info: ^Info, why: string) {
 	if pages, ok := (json.object_get(&root, "pages") or_else nil).(json.Object); ok {
 		for entry in json.object_entries(&pages) {
 			if entry.state != .Occupied { continue }
-			id := entry.key
+			id   := entry.key
 			o, _ := entry.value.(json.Object)
-			def := Page_Def{
-				id = id,
+			def := Page_Def {
+				id    = id,
 				title = str(json.object_get(&o, "title") or_else nil),
-				icon = str(json.object_get(&o, "icon") or_else nil),
+				icon  = str(json.object_get(&o, "icon") or_else nil),
 				group = str(json.object_get(&o, "group") or_else nil),
 				order = int(num(json.object_get(&o, "order") or_else nil)),
 			}
 			if opts, is := (json.object_get(&o, "options") or_else nil).(json.Array); is {
 				list := collections.array_make(string, json.array_len(&opts), a)
+
 				for e in json.array_slice(&opts) { _ = collections.append(&list, str(e)) }
+
 				def.options = collections.to_slice(&list)
 			}
 			_ = collections.append(&info.pages, def)
 		}
+
 		slice.sort_by(collections.to_slice(&info.pages), proc(x, y: Page_Def) -> bool { return x.order < y.order })
 	}
 	pop_arr := arr(json.object_get(&root, "popular") or_else nil)
+
 	for p in json.array_slice(&pop_arr) {
 		o, _ := p.(json.Object)
 		u, _ := (json.object_get(&o, "unfree") or_else nil).(json.Boolean)
-		_ = collections.append(&info.popular, Popular{
-			attr = str(json.object_get(&o, "attr") or_else nil),
-			name = str(json.object_get(&o, "name") or_else nil),
-			about = str(json.object_get(&o, "about") or_else nil),
-			category = str(json.object_get(&o, "category") or_else nil),
-			version = str(json.object_get(&o, "version") or_else nil),
-			unfree = bool(u),
-		})
+		_ = collections.append(&info.popular, Popular {
+				attr     = str(json.object_get(&o, "attr") or_else nil),
+				name     = str(json.object_get(&o, "name") or_else nil),
+				about    = str(json.object_get(&o, "about") or_else nil),
+				category = str(json.object_get(&o, "category") or_else nil),
+				version  = str(json.object_get(&o, "version") or_else nil),
+				unfree   = bool(u),
+			})
 	}
+
 	gal_arr := arr(json.object_get(&root, "gallery") or_else nil)
+
 	for g in json.array_slice(&gal_arr) {
-		o, _ := g.(json.Object)
+		o, _    := g.(json.Object)
 		code, _ := (json.object_get(&o, "code") or_else nil).(json.Boolean)
-		_ = collections.append(&info.gallery, Gallery_Entry{
-			ref = str(json.object_get(&o, "ref") or_else nil),
-			title = str(json.object_get(&o, "title") or_else nil),
-			description = str(json.object_get(&o, "description") or_else nil),
-			parent = str(json.object_get(&o, "parent") or_else nil),
-			target = str(json.object_get(&o, "target") or_else nil),
-			code = bool(code),
-		})
+		_ = collections.append(&info.gallery, Gallery_Entry {
+				ref         = str(json.object_get(&o, "ref") or_else nil),
+				title       = str(json.object_get(&o, "title") or_else nil),
+				description = str(json.object_get(&o, "description") or_else nil),
+				parent      = str(json.object_get(&o, "parent") or_else nil),
+				target      = str(json.object_get(&o, "target") or_else nil),
+				code        = bool(code),
+			})
 	}
+
 	tpl_arr := arr(json.object_get(&root, "templates") or_else nil)
+
 	for t in json.array_slice(&tpl_arr) {
 		o, _ := t.(json.Object)
-		info.template_title = str(json.object_get(&o, "title") or_else nil)   // (the leaf: the last of the chain)
+		info.template_title = str(json.object_get(&o, "title") or_else nil) // (the leaf: the last of the chain)
 	}
+
 	if inputs, ok := (json.object_get(&root, "inputs") or_else nil).(json.Object); ok {
 		for entry in json.object_entries(&inputs) {
 			if entry.state != .Occupied { continue }
 			o, _ := entry.value.(json.Object)
-			_ = collections.set(&info.inputs, entry.key, i64(num(json.object_get(&o, "lastModified") or_else nil)))
+			_     = collections.set(&info.inputs, entry.key, i64(num(json.object_get(&o, "lastModified") or_else nil)))
 		}
 	}
 	info.ok = true
@@ -202,7 +216,7 @@ str :: proc(v: json.Value) -> string {
 num :: proc(v: json.Value) -> f64 {
 	#partial switch n in v {
 	case json.Integer: return f64(n)
-	case json.Float:   return f64(n)
+	case json.Float: return f64(n)
 	}
 	return 0
 }
@@ -215,6 +229,7 @@ arr :: proc(v: json.Value) -> json.Array {
 // The value at `path` under `v` (nil: none).
 at :: proc(v: json.Value, path: []string) -> json.Value {
 	cur := v
+
 	for p in path {
 		o, ok := cur.(json.Object)
 		if !ok { return nil }
@@ -222,6 +237,7 @@ at :: proc(v: json.Value, path: []string) -> json.Value {
 		if !has { return nil }
 		cur = next
 	}
+
 	return cur
 }
 
@@ -255,15 +271,15 @@ json_obj_delete :: proc(o: ^json.Object, key: string) {
 // The draft
 
 Layer :: struct {
-	tree: json.Value,   // the whole file: {"socle": 1, "template": ..., "values": {...}}; owned, the heap's
-	refs: ^int,         // nil until the first snapshot
+	tree: json.Value, // the whole file: {"socle": 1, "template": ..., "values": {...}}; owned, the heap's
+	refs: ^int, // nil until the first snapshot
 }
 
 layer_parse :: proc(text: string) -> Layer {
 	if text != "" {
 		v, err := json.parse(text)
 		if err.kind == .None && v != nil {
-			if _, is_obj := v.(json.Object); is_obj { return {tree = v} }
+			if _, is_obj := v.(json.Object); is_obj { return { tree = v } }
 			json.destroy(&v)
 		}
 	}
@@ -308,8 +324,8 @@ json_text :: proc(v: json.Value, allocator: Allocator = context.allocator) -> st
 }
 
 layer_text :: proc(l: Layer, allocator: Allocator = context.allocator) -> string {
-	body := (json.marshal_string(l.tree, {pretty = true, indent = 2, sort_keys = true}, context.temp_allocator) or_else "")
-	out, _ := strings.concatenate([]string{body, "\n"}, allocator)
+	body   := (json.marshal_string(l.tree, {pretty = true, indent = 2, sort_keys = true}, context.temp_allocator) or_else "")
+	out, _ := strings.concatenate([]string {body, "\n"}, allocator)
 	return out
 }
 
@@ -376,7 +392,7 @@ layer_unset :: proc(l: ^Layer, path: []string) {
 	values, is := slot^.(json.Object)
 	if !is { return }
 	remove_in(&values, path)
-	slot^ = values
+	slot^  = values
 	l.tree = root
 }
 
@@ -395,7 +411,7 @@ remove_in :: proc(o: ^json.Object, path: []string) {
 	}
 }
 
-layer_template :: proc(l: Layer) -> string { return str(at(l.tree, {"template"})) }
+layer_template :: proc(l: Layer) -> string { return str(at(l.tree, { "template" })) }
 
 layer_set_template :: proc(l: ^Layer, ref: string) {
 	layer_make_writable(l)
@@ -446,6 +462,7 @@ set_value :: proc(app: ^App, path: string, v: json.Value) {
 }
 
 set_bool :: proc(app: ^App, path: string, b: bool) { set_value(app, path, json.Boolean(b)) }
+
 set_text :: proc(app: ^App, path: string, s: string) { set_value(app, path, json.String(clone_str(s))) }
 
 reset_value :: proc(app: ^App, path: string) {
@@ -458,37 +475,41 @@ draft_sets :: proc(app: ^App, path: string) -> bool { return layer_get(app.draft
 
 json_equal :: proc(a, b: json.Value) -> bool {
 	#partial switch x in a {
-	case json.Null:    _, ok := b.(json.Null); return ok
+	case json.Null: _, ok := b.(json.Null); return ok
 	case json.Boolean: y, ok := b.(json.Boolean); return ok && x == y
-	case json.String:  y, ok := b.(json.String); return ok && x == y
+	case json.String: y, ok := b.(json.String); return ok && x == y
 	case json.Integer:
 		#partial switch y in b {
 		case json.Integer: return x == y
-		case json.Float:   return f64(x) == f64(y)
+		case json.Float: return f64(x) == f64(y)
 		}
 		return false
 	case json.Float:
 		#partial switch y in b {
 		case json.Integer: return f64(y) == f64(x)
-		case json.Float:   return f64(y) == f64(x)
+		case json.Float: return f64(y) == f64(x)
 		}
 		return false
 	case json.Array:
-		y, ok := b.(json.Array)
+		y, ok  := b.(json.Array)
 		xa, ya := x, y
 		if !ok || json.array_len(&xa) != json.array_len(&ya) { return false }
 		xs, ys := json.array_slice(&xa), json.array_slice(&ya)
+
 		for e, i in xs { if !json_equal(e, ys[i]) { return false } }
+
 		return true
 	case json.Object:
-		y, ok := b.(json.Object)
+		y, ok  := b.(json.Object)
 		xo, yo := x, y
 		if !ok || json.object_len(&xo) != json.object_len(&yo) { return false }
+
 		for entry in json.object_entries(&xo) {
 			if entry.state != .Occupied { continue }
 			f, has := json.object_get(&yo, entry.key)
 			if !has || !json_equal(entry.value, f) { return false }
 		}
+
 		return true
 	}
 	return a == nil && b == nil
@@ -496,7 +517,7 @@ json_equal :: proc(a, b: json.Value) -> bool {
 
 // The apps as they result: the evaluation's set, then the draft's own entries over it.
 app_on :: proc(app: ^App, attr: string) -> bool {
-	if v := layer_get(app.draft, {"socle", "packages", attr}); v != nil { b, _ := v.(json.Boolean); return bool(b) }
+	if v := layer_get(app.draft, { "socle", "packages", attr }); v != nil { b, _ := v.(json.Boolean); return bool(b) }
 	if app.info == nil { return false }
 	b, _ := at(app.info.effective, {"packages", attr}).(json.Boolean)
 	return bool(b)
@@ -526,19 +547,20 @@ set_app :: proc(app: ^App, p: Popular, on: bool) {
 Change :: struct {
 	page:    string,
 	text:    string,
-	restart: bool,   // the session restarts when it applies
+	restart: bool, // the session restarts when it applies
 }
 
 // The changes of the draft against the committed layer, made again at each change of the draft (never in a frame).
 changes_update :: proc(app: ^App) {
 	for c in collections.to_slice(&app.changes) { free_str(c.text); free_str(c.page) }
+
 	collections.clear(&app.changes)
 	if layer_template(app.draft) != layer_template(app.committed) {
-		_ = collections.append(&app.changes, Change{
-			clone_str("Templates"),
-			fmt.to_string("Start from {}", gallery_title(app, layer_template(app.draft))),
-			true,
-		})
+		_ = collections.append(&app.changes, Change {
+				clone_str("Templates"),
+				fmt.to_string("Start from {}", gallery_title(app, layer_template(app.draft))),
+				true,
+			})
 	}
 	leaves := collections.array_make(string, 0, context.temp_allocator)
 	collect_leaves(at(app.draft.tree, {"values"}), "", &leaves)
@@ -546,28 +568,30 @@ changes_update :: proc(app: ^App) {
 	leaf_slice := collections.to_slice(&leaves)
 	slice.sort(leaf_slice)
 	last := ""
+
 	for path in leaf_slice {
 		if path == last { continue }
-		last = path
-		p := steps(path)
+		last      = path
+		p        := steps(path)
 		now, was := layer_get(app.draft, p), layer_get(app.committed, p)
 		if now != nil && was != nil && json_equal(now, was) { continue }
-		if strings.has_prefix(path, "socle.unfree.") { continue }   // (said with its app)
+		if strings.has_prefix(path, "socle.unfree.") { continue } // (said with its app)
 		// (a session that opens by itself, and whose: one change in words)
-		if path == "socle.desktop.autoLogin.enable" && now != nil && bool_of(now) && layer_get(app.draft, {"socle", "desktop", "autoLogin", "user"}) != nil { continue }
+		if path == "socle.desktop.autoLogin.enable" && now != nil && bool_of(now) && layer_get(app.draft, { "socle", "desktop", "autoLogin", "user" }) != nil { continue }
 		page, text, restart := change_words(app, path, now)
-		_ = collections.append(&app.changes, Change{clone_str(page), text, restart})
+		_ = collections.append(&app.changes, Change {clone_str(page), text, restart})
 	}
+
 	// the update of a source: a newer lock than the committed one
 	for entry in app.lock_now.entries {
 		if entry.state != .Occupied { continue }
 		name, t := entry.key, entry.value
 		if was, ok := collections.get(&app.lock_committed, name); ok && was != t {
-			_ = collections.append(&app.changes, Change{
-				clone_str("Updates"),
-				fmt.to_string("{} of {}", input_title(name), date_words(t)),
-				false,
-			})
+			_ = collections.append(&app.changes, Change {
+					clone_str("Updates"),
+					fmt.to_string("{} of {}", input_title(name), date_words(t)),
+					false,
+				})
 		}
 	}
 }
@@ -579,9 +603,10 @@ collect_leaves :: proc(v: json.Value, prefix: string, out: ^collections.Array(st
 		if prefix != "" { _ = collections.append(out, prefix) }
 		return
 	}
+
 	for entry in json.object_entries(&o) {
 		if entry.state != .Occupied { continue }
-		next := prefix == "" ? entry.key : fmt.temp("{}.{}", prefix, entry.key)
+		next := prefix == "" ?entry.key: fmt.temp("{}.{}", prefix, entry.key)
 		collect_leaves(entry.value, next, out)
 	}
 }
@@ -589,12 +614,12 @@ collect_leaves :: proc(v: json.Value, prefix: string, out: ^collections.Array(st
 // A change in the person's words: the page it belongs to and what it does (`now` nil: the person's value goes, the
 // template's or the system's comes back).
 change_words :: proc(app: ^App, path: string, now: json.Value) -> (page: string, text: string, restart: bool) {
-	shown := now != nil ? now : value_at(app, path)
+	shown := now != nil ?now: value_at(app, path)
 	switch {
 	case strings.has_prefix(path, "socle.packages."):
 		attr := path[len("socle.packages."):]
 		name := app_name(app, attr)
-		on := app_on(app, attr)
+		on   := app_on(app, attr)
 		if now == nil { return "Apps", fmt.to_string("{} as the template has it", name), false }
 		if on { return "Apps", fmt.to_string("Add {} for everyone", name), false }
 		if app_from_template(app, attr) { return "Apps", fmt.to_string("Remove {}, which the template adds", name), false }
@@ -602,9 +627,9 @@ change_words :: proc(app: ^App, path: string, now: json.Value) -> (page: string,
 	case path == "socle.desktop.environment":
 		return "Desktop", fmt.to_string("Environment: {}", desktop_title(str(shown))), true
 	case path == "socle.desktop.dark":
-		return "Desktop", clone_str(bool_of(shown) ? "Dark look" : "Light look"), false
+		return "Desktop", clone_str(bool_of(shown) ?"Dark look": "Light look"), false
 	case path == "socle.desktop.autoLogin.enable":
-		return "Desktop", clone_str(bool_of(shown) ? "Log in by itself" : "Ask every person's password at start"), false
+		return "Desktop", clone_str(bool_of(shown) ?"Log in by itself": "Ask every person's password at start"), false
 	case path == "socle.desktop.autoLogin.user":
 		return "Desktop", fmt.to_string("Log in by itself as {}", person_title(app, str(shown))), false
 	case path == "socle.desktop.lockAfter":
@@ -613,18 +638,22 @@ change_words :: proc(app: ^App, path: string, now: json.Value) -> (page: string,
 		return "Region", fmt.to_string("Time zone: {}", str(shown)), false
 	case path == LOCALE_PATH:
 		name := str(shown)
+
 		for l in LANGUAGES { if l.locale == name { name = l.title } }
+
 		return "Region", fmt.to_string("Language: {}", name), false
 	case path == KEYBOARD_PATH:
 		name := str(shown)
+
 		for k in KEYBOARDS { if k[1] == name { name = k[0] } }
+
 		return "Region", fmt.to_string("Keyboard: {}", name), false
 	case strings.has_prefix(path, "socle.people."):
-		rest := path[len("socle.people."):]
-		dot := strings.index_byte(rest, '.')
-		login := rest[:dot >= 0 ? dot : len(rest)]
+		rest  := path[len("socle.people."):]
+		dot   := strings.index_byte(rest, '.')
+		login := rest[:dot >= 0 ?dot:len(rest)]
 		if strings.has_suffix(path, ".admin") {
-			return "People", fmt.to_string(bool_of(shown) ? "{} administers the machine" : "{} no longer administers the machine", person_title(app, login)), false
+			return "People", fmt.to_string(bool_of(shown) ?"{} administers the machine": "{} no longer administers the machine", person_title(app, login)), false
 		}
 		return "People", fmt.to_string("{}: {}", person_title(app, login), value_words(shown)), false
 	}
@@ -641,11 +670,11 @@ bool_of :: proc(v: json.Value) -> bool { b, _ := v.(json.Boolean); return bool(b
 
 value_words :: proc(v: json.Value) -> string {
 	#partial switch x in v {
-	case json.Boolean: return x ? "on" : "off"
-	case json.String:  return string(x)
+	case json.Boolean: return x ?"on": "off"
+	case json.String: return string(x)
 	case json.Integer: return fmt.temp("{}", x)
-	case json.Float:   return fmt.temp("{:g}", x)
-	case nil:          return "as the system decides"
+	case json.Float: return fmt.temp("{:g}", x)
+	case nil: return "as the system decides"
 	}
 	return "set"
 }
@@ -662,17 +691,21 @@ option_title :: proc(app: ^App, path: string) -> string {
 description_title :: proc(d: string) -> string {
 	s := strings.trim_space(d)
 	if dot := strings.index_any(s, ".\n"); dot > 0 { s = s[:dot] }
-	for prefix in ([8]string{"Whether to enable ", "Whether to use ", "Whether to run ", "Whether to allow ", "Whether to ", "Whether ", "Enable ", "Whether the "}) {
+
+	for prefix in ([8]string { "Whether to enable ", "Whether to use ", "Whether to run ", "Whether to allow ", "Whether to ", "Whether ", "Enable ", "Whether the " }) {
 		if strings.has_prefix(s, prefix) { s = s[len(prefix):]; break }
 	}
+
 	// (a title, not a paragraph: what comes after a comma or a parenthesis is the description's)
 	if len(s) > 48 {
 		if cut := strings.index_any(s, ",("); cut > 12 { s = strings.trim_space(s[:cut]) }
 	}
 	if len(s) > 0 && s[0] >= 'a' && s[0] <= 'z' {
 		buf, _ := memory.make_slice(u8, len(s), context.temp_allocator)
-		buf[0] = s[0] - 32
-		for i in 1 ..< len(s) { buf[i] = s[i] }
+		buf[0]  = s[0] - 32
+
+		for i in 1..<len(s) { buf[i] = s[i] }
+
 		return string(buf)
 	}
 	return s
@@ -681,9 +714,9 @@ description_title :: proc(d: string) -> string {
 desktop_title :: proc(id: string) -> string {
 	switch id {
 	case "plasma": return "Plasma"
-	case "gnome":  return "GNOME"
+	case "gnome": return "GNOME"
 	case "cosmic": return "COSMIC"
-	case "none":   return "None"
+	case "none": return "None"
 	}
 	return id
 }
@@ -705,7 +738,7 @@ app_name :: proc(app: ^App, attr: string) -> string {
 
 person_title :: proc(app: ^App, login: string) -> string {
 	d := text_at(app, fmt.temp("socle.people.{}.description", login))
-	return d != "" ? d : login
+	return d != "" ?d: login
 }
 
 gallery_title :: proc(app: ^App, ref: string) -> string {
@@ -718,12 +751,13 @@ gallery_title :: proc(app: ^App, ref: string) -> string {
 input_title :: proc(name: string) -> string {
 	switch name {
 	case "nixpkgs": return "Software catalogue"
-	case "socle":   return "socle"
+	case "socle": return "socle"
 	}
 	return name
 }
 
 changes_restart :: proc(app: ^App) -> bool {
 	for c in collections.to_slice(&app.changes) { if c.restart { return true } }
+
 	return false
 }

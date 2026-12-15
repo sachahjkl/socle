@@ -15,21 +15,21 @@ host :: #import "trame:host"
 // word above, the title, a line under it; each comes up in turn, the title on a spring, a stroke of the accent drawn under
 // it. Its time starts at its first frame after card_show.
 Card :: struct {
-	shared:              host.Shared,
-	host:                host.Host,
+	shared: host.Shared,
+	host:   host.Host,
 	kicker, title, line: string,
-	start:               f64,   // the clock at its first frame (< 0: not shown yet)
+	start: f64, // the clock at its first frame (< 0: not shown yet)
 }
 
 // (Nix's light blue, #7ebae4, on a night blue)
-CARD_ACCENT :: [3]f32{0.494, 0.729, 0.894}
-CARD_TOP    :: [3]f32{0.09, 0.14, 0.26}
-CARD_BOTTOM :: [3]f32{0.015, 0.02, 0.04}
+CARD_ACCENT :: [3]f32 {0.494, 0.729, 0.894}
+CARD_TOP :: [3]f32 {0.09, 0.14, 0.26}
+CARD_BOTTOM :: [3]f32 {0.015, 0.02, 0.04}
 
 card_open :: proc() -> ^Card {
-	c, _ := memory.new(Card)
+	c, _   := memory.new(Card)
 	c.start = -1
-	if !host.host_open(&c.host, &c.shared, {title = "film card", size = WINDOW_LOGICAL, headless = true, headless_gpu = true}, card_build, c) {
+	if !host.host_open(&c.host, &c.shared, { title = "film card", size = WINDOW_LOGICAL, headless = true, headless_gpu = true }, card_build, c) {
 		memory.free(c)
 		return nil
 	}
@@ -44,7 +44,7 @@ card_close :: proc(c: ^Card) {
 
 card_app :: proc(c: ^Card) -> film.App {
 	return {win = c.host.win, state = &c.host.state, renderer = &c.shared.r, user = &c.host,
-		frame = proc(user: rawptr) { host.host_frame((^host.Host)(user)) }}
+		frame = proc(user: rawptr) { host.host_frame((^host.Host)(user)) } }
 }
 
 card_show :: proc(c: ^Card, kicker, title, line: string) {
@@ -57,8 +57,8 @@ card_build :: proc(h: ^host.Host, size: host.Vec2) {
 	c := (^Card)(h.user)
 	if c.start < 0 { c.start = ui.now_ms() }
 	t := f32((ui.now_ms() - c.start) / 1000)
-	h.state.anim_busy = true   // (it moves the whole time it shows)
-	em := ui.font_size()
+	h.state.anim_busy = true // (it moves the whole time it shows)
+	em     := ui.font_size()
 	accent := draw.srgb(CARD_ACCENT[0], CARD_ACCENT[1], CARD_ACCENT[2])
 
 	ground := ui.frame_new(Ground)
@@ -91,7 +91,7 @@ card_build :: proc(h: ^host.Host, size: host.Vec2) {
 @(private = "file")
 rise_line :: proc(words, id: string, t, delay, size: f32, color: draw.Color, _: f32, spring: bool) {
 	k := clamp((t - delay) / 0.75, 0, 1)
-	e := spring ? film.ease_out_back(k, 1.2) : film.ease_in_out(k)
+	e := spring ?film.ease_out_back(k, 1.2): film.ease_in_out(k)
 	// (a box as tall as the line, the words in it lower while they rise: the lines below never move)
 	h := math.round(size * 1.35)
 	ui.next({width = ui.children_sum(), height = ui.px(h), axis = .Y})
@@ -111,16 +111,16 @@ Ground :: struct { t: f32 }
 // The ground: a gradient from deep blue to near black, a glow of the accent that breathes in its middle.
 @(private = "file")
 ground_draw :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
-	g := (^Ground)(user)
-	r := b.rect
+	g    := (^Ground)(user)
+	r    := b.rect
 	w, h := r.max.x - r.min.x, r.max.y - r.min.y
-	stops := [2]draw.Gradient_Stop{
+	stops := [2]draw.Gradient_Stop {
 		{color = draw.srgb(CARD_TOP[0], CARD_TOP[1], CARD_TOP[2]), pos = 0},
 		{color = draw.srgb(CARD_BOTTOM[0], CARD_BOTTOM[1], CARD_BOTTOM[2]), pos = 1},
 	}
 	draw.gradient(dc, r, {kind = .Linear, space = .Oklab, start = {0, 0}, end = {0, h}, stops = stops[:], dither = true})
 	breathe := 0.5 + 0.5 * math.sin(g.t * 1.3)
-	glow := [2]draw.Gradient_Stop{
+	glow := [2]draw.Gradient_Stop {
 		{color = draw.srgb(CARD_ACCENT[0], CARD_ACCENT[1], CARD_ACCENT[2], 0.16 + 0.06 * breathe), pos = 0},
 		{color = draw.srgb(CARD_ACCENT[0], CARD_ACCENT[1], CARD_ACCENT[2], 0), pos = 1},
 	}

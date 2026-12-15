@@ -21,12 +21,12 @@ time :: #import "std:temporal"
 #import "std:text/strconv"
 #import "trame:ui"
 
-DEMO_INFO      :: #load("demo/info.json", string)
-DEMO_LAYER     :: #load("demo/system.json", string)
-DEMO_MACHINE   :: #load("demo/host.json", string)
-DEMO_HOST      :: "house-laptop"
+DEMO_INFO :: #load("demo/info.json", string)
+DEMO_LAYER :: #load("demo/system.json", string)
+DEMO_MACHINE :: #load("demo/host.json", string)
+DEMO_HOST :: "house-laptop"
 DEFAULT_FOLDER :: "/etc/socle"
-PROFILES       :: "/nix/var/nix/profiles"
+PROFILES :: "/nix/var/nix/profiles"
 
 Source :: enum { Demo, Folder }
 
@@ -34,7 +34,7 @@ Source :: enum { Demo, Folder }
 Target :: enum { System, Home }
 
 // Where a target keeps its own layer, beside socle/system.json.
-target_dir :: proc(t: Target) -> string { return t == .Home ? "homes" : "hosts" }
+target_dir :: proc(t: Target) -> string { return t == .Home ?"homes": "hosts" }
 
 // A home's folder: the person's own.
 home_folder :: proc() -> string {
@@ -42,10 +42,10 @@ home_folder :: proc() -> string {
 }
 
 Load_State :: enum {
-	Loading,   // the first read is under way
+	Loading, // the first read is under way
 	Ready,
-	Absent,    // the folder holds no configuration of socle's: the setup page
-	Failed,    // read, but the evaluation failed (load_error says why)
+	Absent, // the folder holds no configuration of socle's: the setup page
+	Failed, // read, but the evaluation failed (load_error says why)
 }
 
 // A version of the system: a generation of the system profile, joined to the commit that made it by the layers' hash.
@@ -54,9 +54,9 @@ Generation :: struct {
 	path:     string,
 	date:     time.Instant,
 	revision: string,
-	title:    string,   // the commit's subject; "" when no commit of the folder made it
+	title:    string, // the commit's subject; "" when no commit of the folder made it
 	running:  bool,
-	default_: bool,     // the one the next start runs
+	default_: bool, // the one the next start runs
 }
 
 ////////////////////////////////
@@ -64,25 +64,25 @@ Generation :: struct {
 
 @(private = "file")
 Loaded :: struct {
-	app:                      ^App,
-	state:                    Load_State,
-	why:                      string,
-	folder:                   string,   // the folder read: the one named, else the default of what socle runs on
-	target:                   Target,
-	pick:                     bool,     // no folder named: the target comes from what socle runs on
-	host:                     string,
-	info:                     ^Info,
-	draft, committed:         string,
-	machine:                  string,   // the machine's layer (socle/hosts/<host>.json): read only, its values shown as "this machine"
+	app:    ^App,
+	state:  Load_State,
+	why:    string,
+	folder: string, // the folder read: the one named, else the default of what socle runs on
+	target: Target,
+	pick:   bool, // no folder named: the target comes from what socle runs on
+	host:   string,
+	info:   ^Info,
+	draft, committed: string,
+	machine: string, // the machine's layer (socle/hosts/<host>.json): read only, its values shown as "this machine"
 	lock_now, lock_committed: collections.Map(string, i64),
-	generations:              collections.Array(Generation),
+	generations: collections.Array(Generation),
 }
 
 // Reads the folder again (the whole of it: after an apply, an update, a start).
 load_start :: proc(app: ^App) {
 	if app.source == .Demo { demo_load(app); return }
 	app.loading = true
-	l := Loaded{app = app, host = clone_str(app.host), folder = clone_str(app.folder), target = app.target, pick = !app.folder_named}
+	l := Loaded {app = app, host = clone_str(app.host), folder = clone_str(app.folder), target = app.target, pick = !app.folder_named}
 	ui.task(&app.main.state, load_work, load_done, alloc_clone(l), load_lost)
 }
 
@@ -105,12 +105,12 @@ load_work :: proc(data: rawptr) {
 	if os.exists(join(folder, "socle", "hosts")) { l.target = .System }
 	if l.host == "" { l.host = pick_host(folder, l.target) }
 	if l.host == "" { l.state, l.why = .Failed, fmt.to_string("socle/{} holds nothing", target_dir(l.target)); return }
-	l.draft = read_text(join(folder, "socle", "system.json"))
+	l.draft     = read_text(join(folder, "socle", "system.json"))
 	l.committed = git_show(folder, "HEAD:socle/system.json")
-	l.machine = read_text(join(folder, "socle", target_dir(l.target), fmt.temp("{}.json", l.host)))
-	l.lock_now = lock_dates(read_text(join(folder, "flake.lock"), context.temp_allocator))
+	l.machine   = read_text(join(folder, "socle", target_dir(l.target), fmt.temp("{}.json", l.host)))
+	l.lock_now  = lock_dates(read_text(join(folder, "flake.lock"), context.temp_allocator))
 	l.lock_committed = lock_dates(git_show(folder, "HEAD:flake.lock"))
-	text, why := evaluate(folder, l.host)
+	text, why       := evaluate(folder, l.host)
 	if why != "" {
 		l.state, l.why = .Failed, why
 	} else {
@@ -123,7 +123,7 @@ load_work :: proc(data: rawptr) {
 
 @(private = "file")
 load_done :: proc(data: rawptr, _: u64) {
-	l := (^Loaded)(data)
+	l   := (^Loaded)(data)
 	app := l.app
 	app.loading = false
 	free_str(app.load_error)
@@ -145,7 +145,7 @@ load_done :: proc(data: rawptr, _: u64) {
 		layer_destroy(&app.draft)
 		layer_destroy(&app.committed)
 		comparison_cancel(&app.comparison)
-		app.draft = layer_parse(l.draft)
+		app.draft     = layer_parse(l.draft)
 		app.committed = layer_parse(l.committed)
 		layer_destroy(&app.machine)
 		app.machine = layer_parse(l.machine)
@@ -173,18 +173,21 @@ pick_host :: proc(folder: string, target: Target) -> string {
 	entries, err := os.read_directory(join(folder, "socle", target_dir(target)), context.temp_allocator)
 	if err != .None { return "" }
 	names := collections.array_make(string, 0, context.temp_allocator)
+
 	for e in entries { if strings.has_suffix(e.name, ".json") { _ = collections.append(&names, strings.trim_suffix(e.name, ".json")) } }
+
 	sl := collections.to_slice(&names)
 	slice.sort(sl)
 	host := machine_hostname()
 	user := os.get_env("USER", context.temp_allocator)
 	if target == .Home {
-		wanted := [2]string{fmt.temp("{}@{}", user, host), user}
+		wanted := [2]string {fmt.temp("{}@{}", user, host), user}
+
 		for w in wanted { for n in sl { if n == w { return clone_str(n) } } }
 	} else {
 		for n in sl { if n == host { return clone_str(n) } }
 	}
-	return len(sl) > 0 ? clone_str(sl[0]) : ""
+	return len(sl) > 0 ?clone_str(sl[0]): ""
 }
 
 // This machine's host name (/etc/hostname, else the kernel's).
@@ -219,7 +222,7 @@ nix_error :: proc(stderr: string) -> string {
 	if idx := strings.last_index_string(s, "error:"); idx >= 0 { s = s[idx:] } else { s = "" }
 	out := clone_str(strings.trim_space(s))
 	free_str(stderr)
-	return out == "" ? clone_str("nix failed") : out
+	return out == "" ?clone_str("nix failed"): out
 }
 
 // The lastModified of each input of a flake.lock (the root's inputs, by their names).
@@ -228,15 +231,17 @@ lock_dates :: proc(text: string) -> collections.Map(string, i64) {
 	if text == "" { return out }
 	v, err := json.parse(text, allocator = context.temp_allocator)
 	if err.kind != .None { return out }
-	nodes, _ := at(v, {"nodes"}).(json.Object)
+	nodes, _       := at(v, {"nodes"}).(json.Object)
 	root_inputs, _ := at(v, {"nodes", "root", "inputs"}).(json.Object)
+
 	for entry in json.object_entries(&root_inputs) {
 		if entry.state != .Occupied { continue }
 		key, is := entry.value.(json.String)
-		if !is { continue }   // (a follows: no lock of its own)
+		if !is { continue } // (a follows: no lock of its own)
 		node, _ := json.object_get(&nodes, string(key))
-		_ = collections.set(&out, clone_str(entry.key), i64(num(at(node, {"locked", "lastModified"}))))
+		_        = collections.set(&out, clone_str(entry.key), i64(num(at(node, {"locked", "lastModified"}))))
 	}
+
 	return out
 }
 
@@ -244,13 +249,14 @@ lock_dates_destroy :: proc(m: ^collections.Map(string, i64)) {
 	for entry in m.entries {
 		if entry.state == .Occupied { free_str(entry.key) }
 	}
+
 	collections.destroy(m)
 }
 
 date_words :: proc(t: i64) -> string {
 	if t == 0 { return "an unknown date" }
 	y, m, d := time.date(time.instant_from_unix_seconds(t))
-	MONTHS := [12]string{"January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"}
+	MONTHS  := [12]string {"January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"}
 	return fmt.temp("{} {} {}", d, MONTHS[int(m) - 1], y)
 }
 
@@ -262,43 +268,49 @@ date_words :: proc(t: i64) -> string {
 generations_read :: proc(folder, host: string, target: Target) -> collections.Array(Generation) {
 	out := collections.array_make(Generation)
 	profiles, name := profile_of(target)
-	entries, err := os.read_directory(profiles, context.temp_allocator)
+	entries, err   := os.read_directory(profiles, context.temp_allocator)
 	if err != .None { return out }
 	// (a home has no start of its own: the version that runs is its profile's)
 	default_ := link_target(join(profiles, name))
-	running := target == .Home ? default_ : link_target("/run/current-system")
-	prefix := fmt.temp("{}-", name)
+	running  := target == .Home ?default_: link_target("/run/current-system")
+	prefix   := fmt.temp("{}-", name)
+
 	for e in entries {
 		if !strings.has_prefix(e.name, prefix) || !strings.has_suffix(e.name, "-link") { continue }
 		n, ok := strconv.parse_int(e.name[len(prefix):len(e.name) - len("-link")])
 		if !ok { continue }
-		link := join(profiles, e.name)
-		path := link_target(link)
-		info, _ := os.lstat(link, context.temp_allocator)
-		g := Generation{number = n, path = clone_str(path), date = info.modification_time}
-		rev_raw := read_text(join(path, "socle-revision"), context.temp_allocator)
+		link      := join(profiles, e.name)
+		path      := link_target(link)
+		info, _   := os.lstat(link, context.temp_allocator)
+		g         := Generation {number = n, path = clone_str(path), date = info.modification_time}
+		rev_raw   := read_text(join(path, "socle-revision"), context.temp_allocator)
 		g.revision = clone_str(strings.trim_space(rev_raw))
-		g.running = path != "" && path == running
+		g.running  = path != "" && path == running
 		g.default_ = path != "" && path == default_
 		_ = collections.append(&out, g)
 	}
+
 	sl := collections.to_slice(&out)
 	slice.sort_by(sl, proc(a, b: Generation) -> bool { return a.number > b.number })
 	// the commits: their layers' hash, until each generation of socle's has its title
 	wanted := 0
+
 	for g in sl { if g.revision != "" { wanted += 1 } }
+
 	if wanted == 0 { return out }
 	r := run({"git", "-C", folder, "log", "-n", "60", "--format=%H%x1f%s"}, allocator = context.temp_allocator)
 	if !r.ok { return out }
 	rest := r.stdout
+
 	for line in strings.lines_iterator(&rest) {
 		if wanted == 0 { break }
 		parts, _ := strings.split(line, "\x1f", context.temp_allocator)
 		if len(parts) != 2 { continue }
-		system := git_show(folder, fmt.temp("{}:socle/system.json", parts[0]))
+		system    := git_show(folder, fmt.temp("{}:socle/system.json", parts[0]))
 		host_text := git_show(folder, fmt.temp("{}:socle/{}/{}.json", parts[0], target_dir(target), host))
-		h := layers_hash(system, host_text)
+		h         := layers_hash(system, host_text)
 		free_str(system); free_str(host_text)
+
 		for &g in sl {
 			if g.revision == h && g.title == "" {
 				g.title = clone_str(parts[1])
@@ -306,6 +318,7 @@ generations_read :: proc(folder, host: string, target: Target) -> collections.Ar
 			}
 		}
 	}
+
 	return out
 }
 
@@ -324,14 +337,15 @@ profile_of :: proc(target: Target) -> (folder, name: string) {
 
 generations_destroy :: proc(gs: ^collections.Array(Generation)) {
 	for g in collections.to_slice(gs) { free_str(g.path); free_str(g.revision); free_str(g.title) }
+
 	collections.destroy(gs)
 }
 
 // The layers' hash, as the library computes it (lib.nix: sha256 of the system layer's text then the host's).
 layers_hash :: proc(system, host: string) -> string {
-	combined, _ := strings.concatenate([]string{system, host}, context.temp_allocator)
-	digest := sha2.hash_bytes(transmute([]u8)combined)
-	out, err := hex.hex_encode(digest[:], allocator = context.temp_allocator)
+	combined, _ := strings.concatenate([]string {system, host}, context.temp_allocator)
+	digest      := sha2.hash_bytes(transmute([]u8) combined)
+	out, err    := hex.hex_encode(digest[:], allocator = context.temp_allocator)
 	if err != .None { return "" }
 	return out
 }
@@ -339,12 +353,14 @@ layers_hash :: proc(system, host: string) -> string {
 link_target :: proc(path: string) -> string {
 	// (a profile's link is relative: system-215-link; /run/current-system is absolute; both resolve to the store)
 	p := path
-	for _ in 0 ..< 8 {
+
+	for _ in 0..<8 {
 		t, err := os.read_link(p, context.temp_allocator)
 		if err != .None { break }
-		p = filepath.is_absolute(t) ? t : join(filepath.parent(p), t)
+		p = filepath.is_absolute(t) ?t: join(filepath.parent(p), t)
 	}
-	return p == path ? "" : p
+
+	return p == path ?"": p
 }
 
 ////////////////////////////////
@@ -357,7 +373,7 @@ draft_changed :: proc(app: ^App) {
 	changes_update(app)
 	if app.source != .Folder { return }
 	text := layer_text(app.draft)
-	ui.task(&app.main.state, save_work, nil, alloc_clone(Save{path = clone_str(join(app.folder, "socle", "system.json")), text = text}), save_lost)
+	ui.task(&app.main.state, save_work, nil, alloc_clone(Save {path = clone_str(join(app.folder, "socle", "system.json")), text = text}), save_lost)
 	app.eval_due_ms = ui.now_ms() + EVAL_DELAY_MS
 }
 
@@ -371,7 +387,7 @@ save_work :: proc(data: rawptr) {
 	s := (^Save)(data)
 	// (written beside, then renamed: an evaluation never reads half a file)
 	tmp := fmt.temp("{}.new", s.path)
-	if os.write_entire_file(tmp, transmute([]u8)s.text) == .None { _ = os.rename(tmp, s.path) }
+	if os.write_entire_file(tmp, transmute([]u8) s.text) == .None { _ = os.rename(tmp, s.path) }
 	free_str(s.path); free_str(s.text)
 	memory.free(s)
 }
@@ -389,21 +405,21 @@ evaluator_step :: proc(app: ^App) {
 	}
 	if app.evaluating { return }
 	app.eval_due_ms = 0
-	app.evaluating = true
-	ui.task(&app.main.state, eval_work, eval_done, alloc_clone(Evaluation{app = app, folder = app.folder, host = app.host}), eval_lost)
+	app.evaluating  = true
+	ui.task(&app.main.state, eval_work, eval_done, alloc_clone(Evaluation {app = app, folder = app.folder, host = app.host}), eval_lost)
 }
 
 @(private = "file")
 Evaluation :: struct {
-	app:          ^App,
+	app: ^App,
 	folder, host: string,
 	info:         ^Info,
-	why:          string,
+	why: string,
 }
 
 @(private = "file")
 eval_work :: proc(data: rawptr) {
-	e := (^Evaluation)(data)
+	e         := (^Evaluation)(data)
 	text, why := evaluate(e.folder, e.host)
 	if why != "" { e.why = why; return }
 	info, perr := info_parse(text)
@@ -413,7 +429,7 @@ eval_work :: proc(data: rawptr) {
 
 @(private = "file")
 eval_done :: proc(data: rawptr, _: u64) {
-	e := (^Evaluation)(data)
+	e   := (^Evaluation)(data)
 	app := e.app
 	app.evaluating = false
 	free_str(app.eval_error)
@@ -446,7 +462,7 @@ updates_start :: proc(app: ^App) {
 		return
 	}
 	app.updating = true
-	ui.task(&app.main.state, update_work, update_done, alloc_clone(Update{app = app, folder = app.folder}), update_lost)
+	ui.task(&app.main.state, update_work, update_done, alloc_clone(Update {app = app, folder = app.folder}), update_lost)
 }
 
 @(private = "file")
@@ -462,7 +478,7 @@ update_work :: proc(data: rawptr) {
 
 @(private = "file")
 update_done :: proc(data: rawptr, _: u64) {
-	u := (^Update)(data)
+	u   := (^Update)(data)
 	app := u.app
 	app.updating = false
 	if u.why != "" {
@@ -487,7 +503,7 @@ demo_load :: proc(app: ^App) {
 	layer_destroy(&app.draft)
 	layer_destroy(&app.committed)
 	comparison_cancel(&app.comparison)
-	app.draft = layer_parse(DEMO_LAYER)
+	app.draft     = layer_parse(DEMO_LAYER)
 	app.committed = layer_parse(DEMO_LAYER)
 	layer_destroy(&app.machine)
 	app.machine = layer_parse(DEMO_MACHINE)
@@ -509,9 +525,9 @@ demo_load :: proc(app: ^App) {
 demo_generations :: proc() -> collections.Array(Generation) {
 	out := collections.array_make(Generation, 6)
 	day :: i64(86400)
-	now :: i64(1795081920)   // (19 November 2026, 09:12: the demo's own clock)
+	now :: i64(1795081920) // (19 November 2026, 09:12: the demo's own clock)
 	Item :: struct { n: int, ago: i64, title: string }
-	items := [6]Item{
+	items := [6]Item {
 		{214, 0, "Added Krita"},
 		{213, 3 * day, "Noé's account: limits on school days"},
 		{212, 7 * day, "Software catalogue of 11 November"},
@@ -519,12 +535,14 @@ demo_generations :: proc() -> collections.Array(Generation) {
 		{210, 17 * day, "The printer in the living room"},
 		{209, 22 * day, "Template Family desktop 1.3"},
 	}
+
 	for it in items {
-		_ = collections.append(&out, Generation{
-			number = it.n, date = time.instant_from_unix_seconds(now - it.ago), title = clone_str(it.title),
-			revision = clone_str(it.title == "" ? "" : "demo"), running = it.n == 214, default_ = it.n == 214,
-			path = fmt.to_string("/nix/store/demo-{}", it.n),
-		})
+		_ = collections.append(&out, Generation {
+				number = it.n, date = time.instant_from_unix_seconds(now - it.ago), title = clone_str(it.title),
+				revision = clone_str(it.title == "" ?"": "demo"), running = it.n == 214, default_ = it.n == 214,
+				path = fmt.to_string("/nix/store/demo-{}", it.n),
+			})
 	}
+
 	return out
 }

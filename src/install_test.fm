@@ -21,7 +21,7 @@ install_plan :: proc() -> Plan {
 @(test)
 plan_writes_the_folder_that_the_install_test_installs :: proc(t: ^testing.T) {
 	tmp := os.get_env("TMPDIR", context.temp_allocator)
-	dir := fmt.temp("{}/socle-plan-test-{}", tmp != "" ? tmp : "/tmp", os.pid())
+	dir := fmt.temp("{}/socle-plan-test-{}", tmp != "" ?tmp: "/tmp", os.pid())
 	defer _ = os.remove_all(dir)
 	why := plan_write(dir, install_plan())
 	testing.expect(t, why == "", fmt.temp("plan_write: {}", why))
@@ -47,16 +47,16 @@ plan_writes_the_folder_that_the_install_test_installs :: proc(t: ^testing.T) {
 plan_check_refuses_what_cannot_install :: proc(t: ^testing.T) {
 	ok := install_plan()
 	testing.expect_value(t, plan_check(ok), "")
-	bad := ok
+	bad      := ok
 	bad.login = "Ada"
 	testing.expect(t, plan_check(bad) != "")
-	bad = ok
+	bad      = ok
 	bad.host = "my_laptop"
 	testing.expect(t, plan_check(bad) != "")
 	bad = ok
 	bad.encrypt, bad.passphrase = true, "short"
 	testing.expect(t, plan_check(bad) != "")
-	bad = ok
+	bad      = ok
 	bad.disk = "vda"
 	testing.expect(t, plan_check(bad) != "")
 }
