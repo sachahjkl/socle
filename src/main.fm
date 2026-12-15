@@ -63,6 +63,7 @@ App :: struct {
 	evaluating:  bool,
 	eval_error:  string,
 	updating:    bool,
+	store_installed: bool,
 
 	// the pages' own state
 	page:     Page,

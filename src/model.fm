@@ -22,7 +22,7 @@ Popular :: struct {
 }
 
 Gallery_Entry :: struct {
-	ref, title, description, parent, target, picture: string,
+	ref, title, description, parent, target, picture, desktop: string,
 	code: bool, // it carries Nix of its own, which runs as root (templates.md, "Trust")
 }
 
@@ -47,6 +47,7 @@ templates_of :: proc(target: Target, allocator: Allocator = context.allocator) -
 				parent      = clone_str(str(at(g, {"parent"})), allocator),
 				target      = clone_str(want, allocator),
 				picture     = clone_str(str(at(g, {"picture"})), allocator),
+				desktop     = clone_str(str(at(g, {"desktop"})), allocator),
 			})
 	}
 
@@ -55,7 +56,7 @@ templates_of :: proc(target: Target, allocator: Allocator = context.allocator) -
 
 gallery_destroy :: proc(g: ^collections.Array(Gallery_Entry)) {
 	for e in collections.to_slice(g) {
-		free_str(e.ref); free_str(e.title); free_str(e.description); free_str(e.parent); free_str(e.target); free_str(e.picture)
+		free_str(e.ref); free_str(e.title); free_str(e.description); free_str(e.parent); free_str(e.target); free_str(e.picture); free_str(e.desktop)
 	}
 
 	collections.destroy(g)
@@ -618,6 +619,8 @@ collect_leaves :: proc(v: json.Value, prefix: string, out: ^collections.Array(st
 change_words :: proc(app: ^App, path: string, now: json.Value) -> (page: string, text: string, restart: bool) {
 	shown := now != nil ?now: value_at(app, path)
 	switch {
+	case path == FLATHUB_OPTION:
+		return "Apps", clone_str(bool_of(shown) ?"Turn on the Flathub app store": "Turn off the Flathub app store"), false
 	case strings.has_prefix(path, "socle.atelier.programs."):
 		for p in app.atelier {
 			if path != atelier_path(p.id) { continue }

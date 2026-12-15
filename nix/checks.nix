@@ -76,6 +76,21 @@
     (expect "GNOME installs no Atelier programs by default" (lib.all (name: !c.socle.atelier.programs.${name} && atelierCount c name == 0) atelierNames))
     (expect "Papier can be added with GNOME" (gnomeWithPapier.services.desktopManager.gnome.enable && atelierCount gnomeWithPapier "papier" == 1))
   ];
+  flathubDefaults = [
+    (expect "GNOME leaves Flathub off in an existing system" (!c.socle.flathub.enable && !c.services.flatpak.enable && !(c.environment.etc ? "flatpak/remotes.d/flathub.flatpakrepo")))
+  ];
+  flathubDesktops = ["family-desktop" "gaming" "developer" "paravent"];
+  flathubChecks = map (name: let
+    desktop = desktopSample name {socle.flathub.enable = true;};
+    storeNames = lib.filter (p: builtins.elem p ["bazaar" "cosmic-store" "discover" "gnome-software"]) (map lib.getName desktop.environment.systemPackages);
+  in
+    expect "${name} uses only Bazaar and has Flatpak portals" (
+      desktop.services.flatpak.enable
+      && desktop.xdg.portal.enable
+      && desktop.environment.etc."flatpak/remotes.d/flathub.flatpakrepo".source == ./flathub.flatpakrepo
+      && storeNames == ["bazaar"]
+    ))
+  flathubDesktops;
   # (every check evaluated when the derivation is: its name holds them all)
   layers = [
     (expect "the person removes the template's VLC" (!(builtins.elem "vlc" names)))
@@ -133,7 +148,7 @@
     ))
   inputs.self.socleTemplates;
 in {
-  layers = pkgs.writeText "socle-layers" (lib.concatStringsSep "\n" (layers ++ exportedChecks ++ atelierChecks));
+  layers = pkgs.writeText "socle-layers" (lib.concatStringsSep "\n" (layers ++ exportedChecks ++ atelierChecks ++ flathubDefaults ++ flathubChecks));
   templates = pkgs.writeText "socle-templates" (lib.concatStringsSep "\n" templates);
   homes = pkgs.runCommand "socle-homes" {} ''
     p=${home}/home-path/bin

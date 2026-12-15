@@ -420,6 +420,7 @@ apps_page :: proc(app: ^App, em, width: f32) {
 	}
 	who := app.audience > 0 ?logins[app.audience - 1]: ""
 	ui.spacer(ui.px(em * 1.1))
+	if who == "" && ui.line_edit_string(&app.search) == "" { flathub_apps_card(app, em) }
 	ui.next({width = ui.px(min(em * 24, width)), height = ui.px(ui.control_height()), radius = em * 0.45})
 	if ui.input_frame("###apps_search") {
 		ui.next({width = ui.px(em * 2), height = ui.pct(1), font = ui.lucide_icons(), text_align = .Center})

@@ -11,7 +11,7 @@ lucide :: #import "trame:lucide"
 #import "trame:ui"
 
 Picture_Asset :: enum {
-	Socle, Paravent, Paravent_Kernel, Froment, Atelier, Atelier_Programs, Popular_Programs,
+	Socle, Paravent, Paravent_Kernel, Froment, Atelier, Atelier_Programs, Popular_Programs, Flathub,
 }
 
 PICTURE_FILES := [Picture_Asset][]u8 {
@@ -21,6 +21,7 @@ PICTURE_FILES := [Picture_Asset][]u8 {
 	.Atelier = #load("../assets/pictures/atelier.png"),
 	.Atelier_Programs = #load("../assets/pictures/atelier-programs.png"),
 	.Popular_Programs = #load("../assets/pictures/popular-apps.png"),
+	.Flathub = #load("../assets/pictures/flathub.png"),
 }
 
 Picture :: union { Picture_Asset, ^Picture_Cell, string }

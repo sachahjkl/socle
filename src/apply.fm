@@ -371,6 +371,7 @@ apply_finished :: proc(app: ^App, at_boot: bool, why: string) {
 		layer_destroy(&app.committed)
 		comparison_cancel(&app.comparison)
 		app.committed = layer_clone(app.draft)
+		if !at_boot { app.store_installed = bool_at(app, FLATHUB_OPTION) }
 
 		for entry in app.lock_now.entries {
 			if entry.state != .Occupied { continue }

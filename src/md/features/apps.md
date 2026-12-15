@@ -53,3 +53,25 @@ same entries. It reports an unavailable package before any build. The desktop mo
 
 - **A guess of the graphical packages** from names or dependencies: wrong too often.
 - **`nix-env -i` or `nix profile`**: imperative, outside the configuration, lost by the next template change.
+
+## Flathub
+
+The installer offers Flathub in the Apps step when a template has a desktop. The person's layer records the choice. The
+option's default is off so existing configurations do not change. The terminal installer uses the same
+template defaults.
+
+The installer presents the store with a few examples from the embedded app pictures. The examples describe what
+the store offers. They do not select apps to install.
+
+Bazaar manages Flatpak apps and has no NixOS update controls. Use the same store on every desktop. Exclude the
+stores that the GNOME, Plasma and COSMIC modules can add. Those stores do not give one set of instructions across
+the four desktops. Bazaar is in Nixpkgs and is cached, including its GTK and WebKit dependencies.
+
+Ship Flathub's signed repository description with the system. Flatpak adds the remote from that local file on
+first use, even offline. Do not fetch a key or register the remote in a boot service. A timer refreshes the
+system's Flatpak apps without blocking boot. Flatpak still applies its own system permissions.
+
+Store apps live in Flatpak's own state. They update separately and do not roll back with a NixOS generation.
+Turning off the option takes the store and managed Flatpak integration out of the system, leaving the installed
+apps and data on disk. Apps added on the socle page are Nix packages in the configuration.
+The store opens only when Bazaar is present in the running system. A draft can request the store before that.

@@ -17,6 +17,7 @@
     (import ./paravent.nix {inherit inputs;})
     (import ./atelier.nix {inherit inputs;})
     ./apps.nix
+    ./flathub.nix
     ./people.nix
     ./program.nix
   ];

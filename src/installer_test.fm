@@ -1,5 +1,6 @@
 #module socle
 
+#import "std:collections"
 #import "std:memory"
 #import "std:testing"
 #import "trame:testkit/session"
@@ -63,14 +64,33 @@ installer_navigation :: proc(t: ^testing.T) {
 	installer_reply(app, ui.wizard_next(&ins.wizard))
 	testing.expect_value(t, installer_page(ins), Install_Page.Template)
 	testing.expect_value(t, ins.gallery.data[ins.template].ref, "socle#developer")
+	developer := ins.template
+
+	for template, i in collections.to_slice(&ins.gallery) {
+		if template.ref == "socle#minimal" { ins.template = i; break }
+	}
+
+	installer_reply(app, ui.wizard_next(&ins.wizard))
+	testing.expect_value(t, installer_page(ins), Install_Page.Review)
+	testing.expect(t, installer_skips(ins, .Apps), "a template without a desktop skips Apps")
+	installer_back(ins)
+	testing.expect_value(t, installer_page(ins), Install_Page.Template)
+	ins.template = developer
 	session.frames(s, 2)
 	session.click(s, "install_paravent")
 	testing.expect_value(t, ins.gallery.data[ins.template].ref, PARAVENT_TEMPLATE)
+	installer_reply(app, ui.wizard_next(&ins.wizard))
+	testing.expect_value(t, installer_page(ins), Install_Page.Apps)
+	testing.expect(t, ins.flathub, "the installer proposes Flathub for a desktop")
+	session.frames(s, 2)
+	session.click(s, "install_flathub_switch")
+	testing.expect(t, !ins.flathub, "the installer keeps a person's opt-out")
 	installer_reply(app, ui.wizard_next(&ins.wizard))
 	testing.expect_value(t, installer_page(ins), Install_Page.Review)
 
 	old := ui.wizard_next(&ins.wizard)
 	installer_back(ins)
+	testing.expect_value(t, installer_page(ins), Install_Page.Apps)
 	installer_reply(app, ui.wizard_next(&ins.wizard))
 	current := ui.wizard_next(&ins.wizard)
 	installer_reply(app, old)

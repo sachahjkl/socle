@@ -1,0 +1,147 @@
+#module socle
+
+#import "std:collections"
+#import "std:memory"
+#import "std:os"
+lucide :: #import "trame:lucide"
+#import "trame:ui"
+
+FLATHUB_OPTION :: "socle.flathub.enable"
+FLATHUB_ABOUT :: "Find and install thousands of apps."
+FLATHUB_NOTE :: "Store apps update separately and stay when you return to an earlier system."
+
+template_has_desktop :: proc(t: Gallery_Entry) -> bool { return t.desktop != "" && t.desktop != "none" }
+
+flathub_install_default :: proc(ref: string) -> Maybe(bool) {
+	list := templates_of(.System, context.temp_allocator)
+
+	for t in collections.to_slice(&list) {
+		if t.ref == ref && template_has_desktop(t) { return true }
+	}
+
+	return nil
+}
+
+@(private = "file")
+flathub_identity :: proc(app: ^App, em: f32) {
+	ui.next({width = ui.fill(), height = ui.children_sum(), axis = .X, cross = .Center})
+	if ui.row(id = "###flathub_identity") {
+		picture(app, "flathub_logo", Picture_Asset.Flathub, em * FEATURE_LOGO_EM)
+		ui.spacer(ui.px(em * 0.85))
+		ui.next({width = ui.fill(), height = ui.children_sum(), axis = .Y})
+		if ui.column(id = "###flathub_words") {
+			ui.next({width = ui.fill(), height = ui.text_size(), text_pad = 0, font_size = em * 1.4})
+			ui.label("Flathub###flathub_title")
+			weak(FLATHUB_ABOUT, "flathub_about")
+		}
+	}
+	ui.spacer(ui.px(em * 0.85))
+}
+
+flathub_install_page :: proc(app: ^App, em, width, stacked_limit: f32) {
+	install_heading(app, "Apps", "", lucide.PACKAGE, em)
+	ui.spacer(ui.px(em * 1.2))
+	if ui.card("", id = "###install_flathub") {
+		if ui.parent(feature_parts("###flathub_parts", width < em * 42)) {
+			flathub_art(app, feature_art_width(em, width, stacked_limit, true), em)
+			ui.spacer(ui.px(em * FEATURE_GAP_EM))
+			ui.next({width = ui.fill(), height = ui.children_sum(), axis = .Y})
+			if ui.column(id = "###flathub_install_words") {
+				ui.next({width = ui.fill(), height = ui.text_size(), text_pad = 0, font_size = em * 1.65})
+				ui.label("Flathub###flathub_title")
+				ui.spacer(ui.px(em * 0.35))
+				weak(FLATHUB_ABOUT, "flathub_about")
+				ui.spacer(ui.px(em * 0.85))
+				flathub_install_switch(app.installer, em)
+				ui.spacer(ui.px(em * 0.55))
+				weak(FLATHUB_NOTE, "install_flathub_note")
+			}
+		}
+	}
+}
+
+@(private = "file")
+flathub_art :: proc(app: ^App, width, em: f32) {
+	if ui.parent(feature_art_frame("###flathub_art", width, em)) {
+		ui.spacer(ui.fill())
+		logo := (width >= em * 14 ?FEATURE_LOGO_EM: 2.8) * em
+		picture(app, "flathub_logo", Picture_Asset.Flathub, logo)
+		ui.spacer(ui.px(em * 0.6))
+		ui.next({width = ui.children_sum(), height = ui.children_sum(), axis = .X, cross = .Center})
+		if ui.row(id = "###flathub_examples") {
+			examples := [5]string {"firefox", "libreoffice", "gimp3", "inkscape", "blender"}
+
+			for attr, i in examples {
+				if icon := collections.get_ptr(&app.program_icons, attr); icon != nil {
+					if i > 0 { ui.spacer(ui.px(em * 0.45)) }
+					picture(app, attr, &icon.cell, em * 1.5)
+				}
+			}
+		}
+		ui.spacer(ui.fill())
+	}
+}
+
+@(private = "file")
+flathub_install_switch :: proc(ins: ^Installer, em: f32) {
+	ui.next({width = ui.fill(), height = ui.px(ui.control_height()), axis = .X, cross = .Center})
+	if ui.row(id = "###install_flathub_choice") {
+		ui.a11y({ignore = true})
+		ui.next({width = ui.fill(), height = ui.text_size(), text_pad = 0})
+		ui.label("Include the app store###flathub_switch_label")
+		ui.a11y({role = .Switch, name = "Include the app store", toggled = ins.flathub ? .True: .False})
+		ui.next({width = ui.px(em * 3.4), height = ui.pct(1)})
+		if ui.toggle("###install_flathub_switch", "", &ins.flathub) { ui.wizard_changed(&ins.wizard) }
+	}
+}
+
+flathub_apps_card :: proc(app: ^App, em: f32) {
+	if app.target == .Home || app.info == nil { return }
+	if ui.card("", id = "###apps_flathub") {
+		flathub_identity(app, em)
+		on := bool_at(app, FLATHUB_OPTION)
+		ui.next({width = ui.fill(), height = ui.children_sum(), axis = .X, cross = .Center})
+		if ui.row(id = "###app_store_actions") {
+			if on {
+				if app.store_installed && !apply_busy(app) {
+					if ui.button("flathub_open", "Open store", lucide.EXTERNAL_LINK, { intent = .Primary }).clicked { flathub_open(app) }
+					ui.spacer(ui.px(em * 0.45))
+				}
+				if ui.button("flathub_disable", "Turn off", lucide.MINUS).clicked { set_bool(app, FLATHUB_OPTION, false) }
+			} else if ui.button("flathub_enable", "Turn on", lucide.PLUS, { intent = .Primary }).clicked {
+				set_bool(app, FLATHUB_OPTION, true)
+			}
+		}
+		ui.spacer(ui.px(em * 0.5))
+		note := FLATHUB_NOTE
+		if on {
+			note = app.store_installed ?"Turning off the store keeps installed apps and their data on disk.": "Apply the change to open the store."
+		}
+		weak(note, "apps_flathub_note")
+	}
+	ui.spacer(ui.px(em * 0.8))
+}
+
+@(private = "file")
+Store_Launch :: struct { app: ^App, status: string }
+
+@(private = "file")
+flathub_open :: proc(app: ^App) {
+	if app.source == .Demo {
+		ui.announce(&app.announcer, .Info, "The demo does not open Bazaar", "")
+		return
+	}
+	ui.task(&app.main.state, proc(data: rawptr) {
+			job := (^Store_Launch)(data)
+			// The user manager starts Bazaar in the session and lets this chore finish at once.
+			if !os.exists(SW + "bazaar") {
+				job.status = "Apply the setting to install Bazaar."
+			} else if !run({ SW + "systemd-run", "--user", "--collect", "--quiet", SW + "bazaar" }, allocator = context.temp_allocator).ok {
+				job.status = "The session did not start Bazaar."
+			}
+		}, proc(data: rawptr, _: u64) {
+			job := (^Store_Launch)(data)
+			if job.status != "" { ui.announce(&job.app.announcer, .Bad, "The store could not open", job.status) }
+			memory.free(job)
+		}, alloc_clone(Store_Launch { app = app }), proc(data: rawptr) { memory.free((^Store_Launch)(data)) })
+}

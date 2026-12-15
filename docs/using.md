@@ -20,6 +20,11 @@ red, and the review shows Nix's words.
 
 ## Apps
 
+Open **Flathub** to install and update Flatpak apps through Bazaar. Those apps update separately and stay when
+you return to an earlier system version. System-wide installations can ask for an administrator's password.
+**Turn off** removes the store and Flatpak integration after the next apply. Apps and their data stay on disk.
+Turn it on again to use them. Apps you add below the store in socle belong to the system configuration.
+
 The **Atelier** section under **For everyone** offers nine Froment Software apps. Paravent adds all nine by
 default. Click **Remove** to exclude one from your system. You can add Atelier apps on other desktops too.
 

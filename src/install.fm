@@ -21,6 +21,7 @@ Plan :: struct {
 	hash:       string, // the password's yescrypt hash: the password itself is never written
 	disk:       string, // the whole disk, by its /dev/disk/by-id path when it has one
 	encrypt:    bool,
+	flathub:    Maybe(bool),
 	passphrase: string, // the disk's: written beside the folder for the helper, never in it
 	nixpkgs:    string, // the flake's inputs ("": NIXPKGS_URL, SOCLE_URL)
 	socle:      string,
@@ -87,6 +88,7 @@ plan_write :: proc(dir: string, p: Plan) -> string {
 	layer_set_template(&system, p.template)
 	layer_set(&system, {"socle", "people", p.login, "description"}, json.String(clone_str(p.name)))
 	layer_set(&system, {"socle", "people", p.login, "admin"}, json.Boolean(true))
+	if enabled, found := p.flathub.?; found { layer_set(&system, { "socle", "flathub", "enable" }, json.Boolean(enabled)) }
 	// (the region in the person's layer: the Region page changes it there, region.md)
 	layer_set(&system, {"i18n", "defaultLocale"}, json.String(clone_str(p.locale)))
 	layer_set(&system, {"time", "timeZone"}, json.String(clone_str(p.zone)))

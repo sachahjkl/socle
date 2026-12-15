@@ -75,7 +75,8 @@ Loaded :: struct {
 	draft, committed: string,
 	machine: string, // the machine's layer (socle/hosts/<host>.json): read only, its values shown as "this machine"
 	lock_now, lock_committed: collections.Map(string, i64),
-	generations: collections.Array(Generation),
+	generations:     collections.Array(Generation),
+	store_installed: bool,
 }
 
 // Reads the folder again (the whole of it: after an apply, an update, a start).
@@ -103,6 +104,7 @@ load_work :: proc(data: rawptr) {
 	// (a folder holds one target: its layers say which)
 	if os.exists(join(folder, "socle", "homes")) && !os.exists(join(folder, "socle", "hosts")) { l.target = .Home }
 	if os.exists(join(folder, "socle", "hosts")) { l.target = .System }
+	l.store_installed = l.target == .System && os.exists(SW + "bazaar")
 	if l.host == "" { l.host = pick_host(folder, l.target) }
 	if l.host == "" { l.state, l.why = .Failed, fmt.to_string("socle/{} holds nothing", target_dir(l.target)); return }
 	l.draft     = read_text(join(folder, "socle", "system.json"))
@@ -129,6 +131,7 @@ load_done :: proc(data: rawptr, _: u64) {
 	free_str(app.load_error)
 	app.load, app.load_error = l.state, l.why
 	app.target = l.target
+	app.store_installed = l.store_installed
 	free_str(app.folder)
 	app.folder = l.folder
 	// (the start page's templates, of the target found: read once, here, not in a frame)

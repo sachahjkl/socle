@@ -39,9 +39,10 @@ confirmation cannot start a second attempt.
    configuration: a 1 GiB boot partition, then btrfs with the subvolumes `/`, `/home` and `/nix` (LUKS around it when
    encrypted). A disk shared with another system is not in the first version.
 3. **Person.** Name, login, password. `mkpasswd` hashes the password (yescrypt), on its standard input.
-4. **Template.** The gallery.
-5. **Review.** The disk that will be erased (model, size), the template, the person.
-6. **Install.** The helper's steps, each said on its standard error as `@socle <Step>`, with nix's log between:
+4. **System.** Choose a template.
+5. **Apps.** Choose whether to include Flathub. A template with no desktop skips this step.
+6. **Review.** The disk that will be erased (model, size), the template, the person, and the store choice.
+7. **Install.** The helper's steps, each said on its standard error as `@socle <Step>`, with nix's log between:
    - Check: UEFI (the base starts with systemd-boot), a whole disk with nothing mounted, `/mnt` free.
    - Disk: disko's script, built from the folder as a `path:` flake, erases and mounts.
    - Folder: the folder copied to `/mnt/etc/socle`.
@@ -49,7 +50,7 @@ confirmation cannot start a second attempt.
    - The folder is recorded in git, its lock written once, by its git form, and committed with it.
    - Build: the folder's sources archived into the new disk's store, then the system built there.
    - Install: `nixos-install --system` writes the boot loader.
-7. **First start.** socle opens on the Overview, with the template's pages.
+8. **First start.** socle opens on the Overview, with the template's pages.
 
 The window uses a glyph next to each step title. Trame's stepper does not take step icons, so its status marks
 stay. The first step shows socle's logo. The network and disk pictures use the facts the installer already has.

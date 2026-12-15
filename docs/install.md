@@ -46,6 +46,12 @@ stick's UEFI entry. If the computer refuses the stick, turn **Secure Boot** off 
 
 The Desktop image opens the installer full screen.
 
+On **Apps**, leave **Flathub** on to install apps from Bazaar. Turn it off to use only the socle configuration for apps.
+Templates that have no desktop skip this step. Review shows your choice.
+
+In the terminal, a desktop template also selects Flathub by default. Pass `--no-flathub` to leave it off.
+Pass `--flathub` to enable it explicitly.
+
 ## 4. The installer's steps
 
 1. **Language.** The language, the keyboard and the time zone. The keyboard changes at once, so what you type next

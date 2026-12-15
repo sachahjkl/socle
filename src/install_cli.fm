@@ -5,7 +5,7 @@
 //
 //   socle install --disk=<path> --template=<ref> --host=<name> --login=<login> [--name=<full name>] [--encrypt]
 //                 [--locale=en_US.UTF-8] [--keyboard=us] [--zone=UTC] [--password-hash=<hash>] [--yes]
-//                 [--nixpkgs=<flake url>] [--socle=<flake url>] [--release=<stateVersion>]
+//                 [--flathub | --no-flathub] [--nixpkgs=<flake url>] [--socle=<flake url>] [--release=<stateVersion>]
 
 #import "std:collections"
 fmt :: #import "std:format"
@@ -75,6 +75,8 @@ install_cli :: proc(args: []string) -> int {
 		switch {
 		case a == "--yes": yes = true
 		case a == "--encrypt": p.encrypt = true
+		case a == "--flathub": p.flathub = true
+		case a == "--no-flathub": p.flathub = false
 		case:
 			if v, ok = value(a, "--disk="); ok { p.disk = v }
 			else if v, ok = value(a, "--template="); ok { p.template = v }
@@ -97,10 +99,14 @@ install_cli :: proc(args: []string) -> int {
 	probe := p
 	probe.hash, probe.passphrase = "$", "--------"
 	if why := plan_check(probe); why != "" { _ = os.write_standard_error(fmt.temp("socle install: {}\n", why)); return 2 }
+	if p.flathub == nil { p.flathub = flathub_install_default(p.template) }
 
 	about := run({"lsblk", "-dno", "MODEL,SIZE", p.disk}, allocator = context.temp_allocator)
 	_      = os.write_standard_output(fmt.temp("socle installs {} on {} as {}, for {} ({}).\n", p.template, p.host, p.disk, p.name, p.login))
-	_      = os.write_standard_output(fmt.temp("Everything on {} ({}) is erased.\n", p.disk, strings.trim_space(about.stdout)))
+	if enabled, found := p.flathub.?; found {
+		_ = os.write_standard_output(fmt.temp("Flathub app store: {}. Use --flathub or --no-flathub to change it.\n", enabled ?"on": "off"))
+	}
+	_ = os.write_standard_output(fmt.temp("Everything on {} ({}) is erased.\n", p.disk, strings.trim_space(about.stdout)))
 	if !yes { _ = os.write_standard_output("Add --yes to install.\n"); return 2 }
 
 	if p.hash == "" {

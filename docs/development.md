@@ -55,6 +55,11 @@ logos into one row of 64-pixel cells in the order of `logo` in `assets/atelier.j
 The Kernel preview comes from Paravent's public screenshots. The card draws it up to 320 × 200 pixels.
 Other desktops use Lucide glyphs.
 
+The Flathub mark is from the Flathub team's
+[mini logo](https://github.com/flathub/website/blob/main/frontend/public/img/logo/flathub-logo-mini.svg).
+Its SVG declares [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). The 128-pixel copy adds a
+neutral background under the same licence and identifies the Flathub service.
+
 ## Installer navigation
 
 Use Tab and Shift+Tab to select a button. Press Enter to activate it.
@@ -72,6 +77,7 @@ Opt-in: each boots a NixOS and takes minutes. They need KVM. None touches the ma
 nix build .#tests.switch    # a try that goes back by itself, a keep, a revert, Free space
 nix build .#tests.install   # a folder installed on an empty disk, the disk started, then a takeover of it
 nix build .#tests.image     # the Desktop ISO started on UEFI: the installer's window in sway
+nix build .#tests.flathub   # the Flatpak remote and key registered before any network access
 nix build .#iso-desktop .#iso-minimal   # the live images, as a release publishes them
 ```
 

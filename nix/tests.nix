@@ -261,6 +261,32 @@ in {
     '';
   };
 
+  flathub = pkgs.testers.runNixOSTest {
+    name = "socle-flathub-offline";
+    nodes.machine = {
+      imports = [self.nixosModules.socle];
+      socle = {
+        base.enable = false;
+        flathub.enable = true;
+        package = null;
+      };
+      networking.useDHCP = false;
+      virtualisation.vlans = [];
+      # Use the shipped key but a local URL so even an accidental fetch cannot leave this VM.
+      environment.etc."flatpak/remotes.d/flathub.flatpakrepo".source =
+        lib.mkForce (pkgs.writeText "flathub.flatpakrepo"
+          (lib.replaceStrings ["https://dl.flathub.org/repo/"] ["file:///tmp/flatpak-remote"] (builtins.readFile ./flathub.flatpakrepo)));
+    };
+    testScript = ''
+      machine.wait_for_unit("multi-user.target")
+      machine.succeed(
+          "flatpak remotes --system --columns=name | grep -qx flathub",
+          "test -s /var/lib/flatpak/repo/flathub.trustedkeys.gpg",
+          "systemctl list-timers socle-flatpak-update.timer | grep -q socle-flatpak-update.timer",
+      )
+    '';
+  };
+
   install = pkgs.testers.runNixOSTest {
     name = "socle-install";
     # (the installation profile sets Nixpkgs' options, which a read-only Nixpkgs refuses)

@@ -1,6 +1,7 @@
 #module socle
 
 fmt :: #import "std:format"
+#import "std:encoding/json"
 #import "std:os"
 #import "std:strings"
 #import "std:testing"
@@ -30,6 +31,7 @@ plan_writes_the_folder_that_the_install_test_installs :: proc(t: ^testing.T) {
 	system := layer_parse(read_text(join(dir, "socle", "system.json"), context.temp_allocator))
 	defer layer_destroy(&system)
 	testing.expect_value(t, layer_template(system), "socle#minimal")
+	testing.expect(t, layer_get(system, {"socle", "flathub", "enable"}) == nil)
 	testing.expect(t, bool_of(layer_get(system, {"socle", "people", "ada", "admin"})))
 	// (the region in the person's layer, where the Region page changes it: region.md)
 	testing.expect_value(t, str(layer_get(system, {"time", "timeZone"})), "Europe/Paris")
@@ -41,6 +43,29 @@ plan_writes_the_folder_that_the_install_test_installs :: proc(t: ^testing.T) {
 	testing.expect(t, strings.contains(flake, SOCLE_URL) && strings.contains(flake, NIXPKGS_URL))
 	// (a folder that holds a configuration is never written over)
 	testing.expect(t, plan_write(dir, install_plan()) != "")
+}
+
+@(test)
+plan_writes_the_store_choice :: proc(t: ^testing.T) {
+	enabled, desktop := flathub_install_default("socle#paravent").?
+	testing.expect(t, desktop && enabled, "Paravent proposes Flathub")
+	testing.expect(t, flathub_install_default("socle#gaming") != nil, "the gaming template has a desktop")
+	testing.expect(t, flathub_install_default("socle#minimal") == nil, "minimal does not propose Flathub")
+	tmp     := os.get_env("TMPDIR", context.temp_allocator)
+	choices := [2]bool {true, false}
+
+	for choice in choices {
+		dir := fmt.temp("{}/socle-plan-store-{}-{}", tmp != "" ?tmp: "/tmp", os.pid(), choice)
+		p   := install_plan()
+		p.template, p.flathub = "socle#paravent", choice
+		why := plan_write(dir, p)
+		testing.expect(t, why == "", why)
+		system       := layer_parse(read_text(join(dir, "socle", "system.json"), context.temp_allocator))
+		value, found := layer_get(system, {"socle", "flathub", "enable"}).(json.Boolean)
+		testing.expect(t, found && bool(value) == choice, "the system layer holds the store choice")
+		layer_destroy(&system)
+		_ = os.remove_all(dir)
+	}
 }
 
 @(test)

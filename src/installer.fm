@@ -18,11 +18,11 @@ lucide :: #import "trame:lucide"
 timefmt :: #import "trame:timefmt"
 #import "trame:ui"
 
-Install_Page :: enum { Language, Network, Disk, Person, Template, Review, Installing }
+Install_Page :: enum { Language, Network, Disk, Person, Template, Apps, Review, Installing }
 
 INSTALL_PAGE_TITLES := [Install_Page]string {
 	.Language = "Language", .Network = "Network", .Disk = "Disk", .Person = "You", .Template = "System",
-	.Review = "Review", .Installing = "Install",
+	.Apps = "Apps", .Review = "Review", .Installing = "Install",
 }
 
 // A language: its locale, and the keyboard and time zone it suggests.
@@ -88,6 +88,7 @@ Installer :: struct {
 	// the system
 	gallery:  collections.Array(Gallery_Entry), // socle's templates of a whole system
 	template: int,
+	flathub:  bool,
 	// the install
 	step:       Install_Step,
 	progress:   Progress,
@@ -103,10 +104,20 @@ installer_page :: proc(ins: ^Installer) -> Install_Page {
 	return Install_Page(ins.wizard.page)
 }
 
+installer_skips :: proc(ins: ^Installer, page: Install_Page) -> bool {
+	if page == .Network { return ins.online }
+	if page == .Apps {
+		gallery := collections.to_slice(&ins.gallery)
+		return ins.template >= len(gallery) || !template_has_desktop(gallery[ins.template])
+	}
+	return false
+}
+
 installer_open :: proc(app: ^App) {
 	ins, _       := memory.new(Installer)
 	app.installer = ins
 	ins.disk      = -1
+	ins.flathub   = true
 	ins.wifis     = collections.array_make(Wifi)
 	ins.disks     = collections.array_make(Disk_Info)
 	ins.gallery   = templates_of(.System)
@@ -313,7 +324,11 @@ installer_plan :: proc(ins: ^Installer) -> Plan {
 	disks   := collections.to_slice(&ins.disks)
 	gallery := collections.to_slice(&ins.gallery)
 	if ins.disk >= 0 && ins.disk < len(disks) { p.disk = disks[ins.disk].path }
-	if ins.template < len(gallery) { p.template = gallery[ins.template].ref }
+	if ins.template < len(gallery) {
+		t         := gallery[ins.template]
+		p.template = t.ref
+		if template_has_desktop(t) { p.flathub = ins.flathub }
+	}
 	if p.name == "" { p.name = p.login }
 	return p
 }
@@ -340,7 +355,7 @@ page_blocked :: proc(ins: ^Installer) -> string {
 		if why := plan_check(probe); why != "" { return why }
 		if len(ui.line_edit_string(&ins.password)) == 0 { return "Choose a password." }
 		if ui.line_edit_string(&ins.password) != ui.line_edit_string(&ins.password2) { return "The two passwords differ." }
-	case .Template, .Review, .Installing:
+	case .Template, .Apps, .Review, .Installing:
 	}
 	return ""
 }
@@ -557,6 +572,7 @@ installer_build :: proc(app: ^App, em: f32, window_width: f32 = 900, window_heig
 					case .Disk: disk_page(app, em)
 					case .Person: person_page(app, em)
 					case .Template: template_page(app, em, width, stacked_limit)
+					case .Apps: flathub_install_page(app, em, width, stacked_limit)
 					case .Review: review_page(app, em)
 					case .Installing: installing_page(app, em, width)
 					}
@@ -596,14 +612,14 @@ installer_bar :: proc(app: ^App, em: f32) {
 @(private = "file")
 wizard_steps :: proc(ins: ^Installer, em, width: f32) {
 	page  := installer_page(ins)
-	steps := collections.array_make(ui.Stepper_Step, 7, context.temp_allocator)
+	steps := collections.array_make(ui.Stepper_Step, len(INSTALL_PAGE_TITLES), context.temp_allocator)
 
 	for p in Install_Page {
 		state: ui.Stepper_State = .Pending
 		switch {
 		case p == .Installing && ins.done: state = .Done
 		case p == .Installing && ins.why != "": state = .Failed
-		case p == .Network && ins.online && p != page: state = .Skipped
+		case p != page && installer_skips(ins, p): state = .Skipped
 		case p == page: state = .Active
 		case p < page: state = .Done
 		}
@@ -653,7 +669,7 @@ wizard_buttons :: proc(app: ^App, em, width: f32) {
 
 installer_back :: proc(ins: ^Installer) {
 	event := ui.wizard_back(&ins.wizard)
-	if event.kind == .Back && event.page == int(Install_Page.Network) && ins.online {
+	if event.kind == .Back && installer_skips(ins, Install_Page(event.page)) {
 		ui.wizard_back(&ins.wizard)
 	}
 }
@@ -665,7 +681,7 @@ installer_reply :: proc(app: ^App, request: ui.Wizard_Event) {
 	event := ui.wizard_reply(w, request, page_blocked(ins) == "", pages)
 	if event.kind == .Finish {
 		installer_start(app)
-	} else if event.kind == .Advanced && event.page == int(Install_Page.Network) && ins.online {
+	} else if event.kind == .Advanced && installer_skips(ins, Install_Page(event.page)) {
 		ui.wizard_reply(w, ui.wizard_next(w), true, pages)
 	}
 }
@@ -681,7 +697,6 @@ field :: proc(ins: ^Installer, id, label: string, f: ^ui.Line_Edit, o: ui.Line_E
 	ui.spacer(ui.px(em * 0.9))
 }
 
-@(private = "file")
 install_heading :: proc(app: ^App, title, about: string, logo: Picture, em: f32) {
 	ui.next({width = ui.fill(), height = ui.children_sum(), axis = .X, cross = .Center})
 	if ui.row(id = "###install_heading") {
@@ -927,6 +942,16 @@ review_page :: proc(app: ^App, em: f32) {
 	ui.spacer(ui.px(em))
 	install_template_summary(app, em, em * 2.8)
 	ui.spacer(ui.px(em * 0.7))
+	if enabled, found := p.flathub.?; found {
+		if ui.list_card("###review_store") {
+			if ui.card_row("###review_store_row") {
+				picture(app, "review_flathub", Picture_Asset.Flathub, em * 1.65)
+				ui.spacer(ui.px(em * 0.55))
+				setting_words("review_store", "Flathub", enabled ?"On": "Off", false, em)
+			}
+		}
+		ui.spacer(ui.px(em * 0.7))
+	}
 	if ui.list_card("###review") {
 		rows := [5][3]string {
 			{lucide.CIRCLE_USER_ROUND, "Account", fmt.temp("{} ({}), administrator", p.name, p.login)},

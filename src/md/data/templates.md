@@ -7,6 +7,9 @@ The gallery and installer feature Paravent first with its logo and maker credit.
 embedded picture. A template without an embedded picture gets a glyph. The window does not fetch pictures while
 it draws. Featured position does not change the selected template.
 
+The library reads each built-in template's desktop from its layer and its parents. The graphical installer and
+the terminal use that metadata for the Flathub proposal before the new system evaluates.
+
 ## The form
 
 A template is a flake output:
