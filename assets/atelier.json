@@ -1,0 +1,11 @@
+[
+  {"name": "papier", "title": "Papier", "description": "Clipboard manager", "logo": 0},
+  {"name": "classeur", "title": "Classeur", "description": "File manager", "logo": 1},
+  {"name": "cliche", "title": "Cliche", "description": "Screenshots and screen recorder", "logo": 2},
+  {"name": "inspecteur", "title": "Inspecteur", "description": "System monitor", "logo": 3},
+  {"name": "feuille", "title": "Feuille", "description": "PDF viewer and editor", "logo": 4},
+  {"name": "plume", "title": "Plume", "description": "Text editor", "logo": 5},
+  {"name": "galerie", "title": "Galerie", "description": "Image viewer", "logo": 6},
+  {"name": "ardoise", "title": "Ardoise", "description": "Terminal", "logo": 7},
+  {"name": "tower", "title": "Tower", "description": "Coding agent client", "logo": 8}
+]

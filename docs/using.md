@@ -20,9 +20,19 @@ red, and the review shows Nix's words.
 
 ## Apps
 
-- The list shows the popular apps first. The search covers every package of Nixpkgs (more than 100,000).
+The **Atelier** section under **For everyone** offers nine Froment Software apps. Paravent adds all nine by
+default. Click **Remove** to exclude one from your system. You can add Atelier apps on other desktops too.
+
+- The search also covers every package of Nixpkgs (more than 100,000).
 - **For everyone** installs an app for every account. A person's name installs it for that person only.
 - An app whose licence is not free says **Not free**. You accept its licence when you add it.
+
+## Paravent
+
+Choose **Paravent** on the Desktop page to use it with your current template. Use **Dark GTK theme** to set the
+initial theme of its GTK apps. Change the shell appearance and screen saver in Paravent's Control Panel.
+Paravent's log-on screen does not support automatic login. When the system has several accounts, greetd asks
+for the login in a text prompt.
 
 ## People
 

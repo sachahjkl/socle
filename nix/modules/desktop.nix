@@ -6,11 +6,12 @@
 }: let
   cfg = config.socle.desktop;
   on = cfg.environment != "none";
-  seconds = cfg.lockAfter * 60;
 in {
+  imports = [./desktops/plasma.nix ./desktops/gnome.nix ./desktops/cosmic.nix];
+
   options.socle.desktop = {
     environment = lib.mkOption {
-      type = lib.types.enum ["plasma" "gnome" "cosmic" "none"];
+      type = lib.types.enum ["plasma" "gnome" "cosmic" "paravent" "none"];
       default = "none";
       description = "The desktop that people see after they log in.";
     };
@@ -53,50 +54,10 @@ in {
         pulse.enable = lib.mkDefault true;
       };
       hardware.graphics.enable = lib.mkDefault true;
-      services.displayManager.autoLogin = lib.mkIf (cfg.autoLogin.enable && cfg.autoLogin.user != "") {
+      services.displayManager.autoLogin = lib.mkIf (cfg.environment != "paravent" && cfg.autoLogin.enable && cfg.autoLogin.user != "") {
         enable = true;
         inherit (cfg.autoLogin) user;
       };
-    })
-    (lib.mkIf (cfg.environment == "plasma") {
-      services.desktopManager.plasma6.enable = true;
-      services.displayManager.sddm = {
-        enable = true;
-        wayland.enable = true;
-      };
-      environment.etc."xdg/kdeglobals".text = ''
-        [KDE]
-        LookAndFeelPackage=${
-          if cfg.dark
-          then "org.kde.breezedark.desktop"
-          else "org.kde.breeze.desktop"
-        }
-      '';
-      environment.etc."xdg/kscreenlockerrc".text = ''
-        [Daemon]
-        Autolock=${lib.boolToString (seconds > 0)}
-        Timeout=${toString (seconds / 60)}
-      '';
-    })
-    (lib.mkIf (cfg.environment == "gnome") {
-      services.desktopManager.gnome.enable = true;
-      services.displayManager.gdm.enable = true;
-      programs.dconf.profiles.user.databases = [
-        {
-          settings = {
-            "org/gnome/desktop/interface".color-scheme =
-              if cfg.dark
-              then "prefer-dark"
-              else "default";
-            "org/gnome/desktop/session".idle-delay = lib.gvariant.mkUint32 seconds;
-            "org/gnome/desktop/screensaver".lock-enabled = seconds > 0;
-          };
-        }
-      ];
-    })
-    (lib.mkIf (cfg.environment == "cosmic") {
-      services.desktopManager.cosmic.enable = true;
-      services.displayManager.cosmic-greeter.enable = true;
     })
   ];
 }

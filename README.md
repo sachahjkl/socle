@@ -12,7 +12,7 @@
 socle installs a computer from a template (a family desktop, a gaming machine, a developer's workstation, a home
 server), then runs it: apps, users, desktop, hardware, services and updates, each on a page of plain settings. Every
 change is reviewed before it applies, and every earlier state stays one click away. Make a template of your own
-system, extend someone else's, and share it.
+system, extend someone else's, and share it. The Paravent template includes Firefox and nine Atelier apps.
 
 Under the hood, socle owns a NixOS configuration, or a Home Manager configuration on any other system with Nix. It
 writes data, never Nix code, so the configuration stays a plain flake: you can read it, keep it in git, and build it

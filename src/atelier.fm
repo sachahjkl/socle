@@ -1,0 +1,110 @@
+#module socle
+
+#import "std:collections"
+#import "std:encoding/json"
+fmt :: #import "std:format"
+#import "std:math"
+#import "std:memory"
+lucide :: #import "trame:lucide"
+#import "trame:ui"
+
+Atelier_Program :: struct { id, title: string, logo: Picture_Cell }
+
+atelier_catalogue :: proc(texture: ^Picture_Texture, data: string = #load("../assets/atelier.json", string)) -> []Atelier_Program {
+	value, _    := json.parse(data, allocator = context.temp_allocator)
+	list        := arr(value)
+	programs, _ := memory.make_slice(Atelier_Program, json.array_len(&list))
+
+	for program, i in json.array_slice(&list) {
+		x := f32(num(at(program, {"logo"}))) * 64
+		programs[i] = {
+			id    = clone_str(str(at(program, {"name"}))),
+			title = clone_str(str(at(program, {"title"}))),
+			logo  = {texture = texture, region = {{x, 0}, {x + 64, 64}}},
+		}
+	}
+
+	return programs
+}
+
+atelier_catalogue_destroy :: proc(programs: []Atelier_Program) {
+	for p in programs { free_str(p.id); free_str(p.title) }
+
+	memory.free(programs)
+}
+
+atelier_path :: proc(id: string) -> string { return fmt.temp("socle.atelier.programs.{}", id) }
+
+atelier_on :: proc(app: ^App, id: string) -> bool {
+	path := atelier_path(id)
+	// Show the desktop's defaults while the new choice is waiting for evaluation.
+	env := text_at(app, "socle.desktop.environment")
+	if app.info != nil && env != str(at(app.info.effective, { "desktop", "environment" })) {
+		p := steps(path)
+		if v, ok := layer_get(app.machine, p).(json.Boolean); ok { return bool(v) }
+		if v, ok := layer_get(app.draft, p).(json.Boolean); ok { return bool(v) }
+		if v, ok := template_at(app, path).(json.Boolean); ok { return bool(v) }
+		return env == "paravent"
+	}
+	return bool_at(app, path)
+}
+
+atelier_page_section :: proc(app: ^App, query: string, em, width: f32) {
+	Match :: struct { program: ^Atelier_Program, description: string }
+	matches := collections.array_make(Match, len(app.atelier), ui.frame_allocator())
+
+	for &p in app.atelier {
+		fact, ok := collections.get(&app.info.facts, atelier_path(p.id))
+		if !ok { continue }
+		if query == "" || contains_fold(p.title, query) || contains_fold(fact.description, query) {
+			_ = collections.append(&matches, Match {&p, fact.description})
+		}
+	}
+
+	count := matches.count
+	if count == 0 { return }
+	if ui.card("", id = "###atelier_header") {
+		ui.next({width = ui.fill(), height = ui.children_sum(), axis = .X, cross = .Center})
+		if ui.row(id = "###atelier_title_row") {
+			picture(app, "atelier_logo", Picture_Asset.Atelier, em * 2.5)
+			ui.spacer(ui.px(em * 0.6))
+			if ui.button("atelier_site", "Atelier", o = { face = .Link }).clicked {
+				ui.open("https://atelier.froment.software/", .Url)
+			}
+			ui.spacer(ui.fill())
+			if width >= em * 23 { maker_credit(app, em) }
+		}
+		if width < em * 23 { maker_credit(app, em) }
+	}
+	ui.spacer(ui.px(em * 0.5))
+	columns := width >= em * 53 && count > 4 ?2: 1
+	rows    := (count + columns - 1) / columns
+	ui.next({width = ui.fill(), height = ui.children_sum(), axis = .X})
+	if ui.row(id = "###atelier_programs") {
+		for col in 0..<columns {
+			if col > 0 { ui.spacer(ui.px(em * 0.75)) }
+			if ui.list_card(fmt.temp("###atelier_apps{}", col)) {
+				for match in collections.to_slice(&matches)[col * rows:min(count, (col + 1) * rows)] {
+					atelier_program_row(app, match.program, match.description, em)
+				}
+			}
+		}
+	}
+	ui.spacer(ui.px(em * 0.8))
+}
+
+@(private = "file")
+atelier_program_row :: proc(app: ^App, p: ^Atelier_Program, description: string, em: f32) {
+	path := atelier_path(p.id)
+	if ui.card_row(fmt.temp("###atelier_{}", p.id)) {
+		picture(app, fmt.temp("atelier_logo_{}", p.id), &p.logo, math.round(em * 1.9))
+		ui.spacer(ui.px(em * 0.75))
+		setting_words(fmt.temp("atelier_words_{}", p.id), p.title, description, changed(app, path), em)
+		ui.spacer(ui.px(em * 0.6))
+		on := atelier_on(app, p.id)
+		ui.next({width = ui.px(em * 6.5)})
+		if ui.button(fmt.temp("atelier_act_{}", p.id), on ?"Remove": "Add", on ?lucide.TRASH_2: lucide.PLUS, { size = .Small }).clicked {
+			set_bool(app, path, !on)
+		}
+	}
+}

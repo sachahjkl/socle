@@ -57,7 +57,7 @@ build :: proc(h: ^host.Host, size: host.Vec2) {
 	app := (^App)(h.user)
 	em  := ui.font_size()
 	if app.installer != nil {
-		installer_build(app, em)
+		installer_build(app, em, size.x, size.y)
 		ui.set_toast_area({{0, ui.dense(em * 2.8)}, {size.x, size.y - ui.dense(em * 3.6)}})
 		return
 	}
@@ -72,7 +72,10 @@ build :: proc(h: ^host.Host, size: host.Vec2) {
 		top_bar(app, em)
 		ui.next({width = ui.fill(), height = ui.fill(), axis = .X})
 		if ui.row(id = "###body") {
-			ready := app.load == .Ready || (app.load == .Failed && app.info != nil)
+			ready         := app.load == .Ready || (app.load == .Failed && app.info != nil)
+			content_width := size.x - em * 17.1
+			capped        := ready && (app.page == .Desktop || app.page == .Templates) && content_width > em * 64
+			if capped { content_width = em * 64 }
 			if ready { sidebar(app, em) }
 			ui.next({width = ui.fill(), height = ui.fill(), axis = .Y})
 			if ui.column(id = "###main") {
@@ -81,7 +84,8 @@ build :: proc(h: ^host.Host, size: host.Vec2) {
 					ui.next({width = ui.fill(), height = ui.children_sum(), axis = .X})
 					if ui.row(id = "###page_margin") {
 						ui.spacer(ui.px(em * 1.8))
-						ui.next({width = ui.fill(), height = ui.children_sum(), axis = .Y})
+						if capped { ui.spacer(ui.fill()) }
+						ui.next({width = capped ?ui.px(content_width): ui.fill(), height = ui.children_sum(), axis = .Y})
 						if ui.column(id = "###page") {
 							ui.spacer(ui.px(em * 1.4))
 							switch {
@@ -91,10 +95,11 @@ build :: proc(h: ^host.Host, size: host.Vec2) {
 							case !ready: loading_page(app, em)
 							case:
 								if app.load == .Failed { failure_note(app, em) }
-								page_build(app, em)
+								page_build(app, em, content_width)
 							}
 							ui.spacer(ui.px(em * 1.6))
 						}
+						if capped { ui.spacer(ui.fill()) }
 						ui.spacer(ui.px(em * 1.8))
 					}
 				}
@@ -110,17 +115,17 @@ build :: proc(h: ^host.Host, size: host.Vec2) {
 }
 
 @(private = "file")
-page_build :: proc(app: ^App, em: f32) {
+page_build :: proc(app: ^App, em, width: f32) {
 	switch app.page {
 	case .Overview: overview_page(app, em)
-	case .Apps: apps_page(app, em)
+	case .Apps: apps_page(app, em, width)
 	case .People: people_page(app, em)
-	case .Desktop: desktop_page(app, em)
+	case .Desktop: desktop_page(app, em, width)
 	case .Region: region_page(app, em)
 	case .Feature: feature_page(app, em)
 	case .Updates: updates_page(app, em)
 	case .History: history_page(app, em)
-	case .Templates: templates_page(app, em)
+	case .Templates: templates_page(app, em, width)
 	case .All_Settings: settings_page(app, em)
 	case .Whats_New: whats_new_page(app, em, true)
 	}

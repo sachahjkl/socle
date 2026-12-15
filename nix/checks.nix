@@ -23,6 +23,59 @@
     if ok
     then what
     else throw "socle's layers test: ${what}";
+  desktopSample = template: values:
+    (sample {
+      socle = 1;
+      template = "socle#${template}";
+      inherit values;
+    }).config;
+  paravent = desktopSample "paravent" {socle.people.ada.admin = true;};
+  paraventFamily = desktopSample "paravent" {
+    socle.people = {
+      ada.admin = true;
+      grace.admin = false;
+    };
+  };
+  paraventTemplate = desktopSample "paravent" {};
+  withoutPapier = desktopSample "paravent" {
+    socle = {
+      people.ada.admin = true;
+      atelier.programs.papier = false;
+    };
+  };
+  gnomeWithPapier = desktopSample "family-desktop" {socle.atelier.programs.papier = true;};
+  atelier = import ./atelier.nix {inherit inputs lib;};
+  atelierNames = lib.attrNames atelier.programs;
+  atelierPackages = atelier.packagesFor pkgs.stdenv.hostPlatform.system;
+  atelierCount = c': name: let
+    expected = atelierPackages.${name}.outPath;
+  in
+    lib.count (package: package.outPath == expected) c'.environment.systemPackages;
+  fromentCache = import ./froment-cache.nix;
+  atelierChecks = [
+    (expect "Paravent installs each Atelier program once" (lib.all (name: atelierCount paravent name == 1) atelierNames))
+    (expect "Paravent runs its graphical greeter for one account" (paravent.services.paravent-greeter.enable && paravent.services.paravent-greeter.users == ["ada"]))
+    (expect "Paravent lists both accounts in its graphical greeter" (
+      paraventFamily.services.paravent-greeter.enable
+      && paraventFamily.services.greetd.enable
+      && paraventFamily.systemd.services ? paravent-login
+      && paraventFamily.services.paravent-greeter.users == ["ada" "grace"]
+    ))
+    (expect "A bare Paravent template has no greeter or per-user setup" (
+      !paraventTemplate.services.paravent-greeter.enable
+      && !paraventTemplate.services.greetd.enable
+      && !paraventTemplate.programs.shojiwm.initConfig.enable
+    ))
+    (expect "Paravent uses the upstream compositor build" (
+      paravent.programs.shojiwm.package.outPath == inputs.paravent.packages.${pkgs.stdenv.hostPlatform.system}.shojiwm.outPath
+    ))
+    (expect "Paravent defaults to its managed session" (paravent.services.displayManager.defaultSession == "shojiwm-uwsm"))
+    (expect "Paravent uses the Froment binary cache" (lib.all (url: lib.elem url paravent.nix.settings.extra-substituters) fromentCache.extra-substituters))
+    (expect "a person's layer removes Papier from Paravent" (!withoutPapier.socle.atelier.programs.papier && atelierCount withoutPapier "papier" == 0))
+    (expect "removing Papier also removes its service and command" (!(withoutPapier.systemd.user.services ? paravent-clipboard) && withoutPapier.services.paravent.environment.PARAVENT_CLIPBOARD == ""))
+    (expect "GNOME installs no Atelier programs by default" (lib.all (name: !c.socle.atelier.programs.${name} && atelierCount c name == 0) atelierNames))
+    (expect "Papier can be added with GNOME" (gnomeWithPapier.services.desktopManager.gnome.enable && atelierCount gnomeWithPapier "papier" == 1))
+  ];
   # (every check evaluated when the derivation is: its name holds them all)
   layers = [
     (expect "the person removes the template's VLC" (!(builtins.elem "vlc" names)))
@@ -80,7 +133,7 @@
     ))
   inputs.self.socleTemplates;
 in {
-  layers = pkgs.writeText "socle-layers" (lib.concatStringsSep "\n" (layers ++ exportedChecks));
+  layers = pkgs.writeText "socle-layers" (lib.concatStringsSep "\n" (layers ++ exportedChecks ++ atelierChecks));
   templates = pkgs.writeText "socle-templates" (lib.concatStringsSep "\n" templates);
   homes = pkgs.runCommand "socle-homes" {} ''
     p=${home}/home-path/bin

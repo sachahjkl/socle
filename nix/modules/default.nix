@@ -14,6 +14,8 @@
     ./pages.nix
     ./base.nix
     ./desktop.nix
+    (import ./paravent.nix {inherit inputs;})
+    (import ./atelier.nix {inherit inputs;})
     ./apps.nix
     ./people.nix
     ./program.nix

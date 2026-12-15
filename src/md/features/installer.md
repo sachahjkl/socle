@@ -51,6 +51,10 @@ confirmation cannot start a second attempt.
    - Install: `nixos-install --system` writes the boot loader.
 7. **First start.** socle opens on the Overview, with the template's pages.
 
+The window uses a glyph next to each step title. Trame's stepper does not take step icons, so its status marks
+stay. The first step shows socle's logo. The network and disk pictures use the facts the installer already has.
+The template's picture follows the choice into Review, Installing and completion. The terminal has no pictures.
+
 ## The point of no return
 
 Every step can go back until "Install" erases the disk. The button names the disk ("Erase Samsung SSD 990, 2 TB, and

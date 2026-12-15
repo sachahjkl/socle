@@ -36,7 +36,7 @@ demo_run :: proc(_: []string) -> cli.Exit {
 	}
 	_ = os.write_standard_output("wrote src/demo/host.json\n")
 	// (every template, of both targets: the installer and the start of a home list them before any folder evaluates)
-	gallery := `let f = builtins.getFlake (toString ./.); in builtins.attrValues (builtins.mapAttrs (n: t: { ref = "socle#${n}"; inherit (t) title description target; parent = t.parent or null; }) f.socleTemplates)`
+	gallery := `let f = builtins.getFlake (toString ./.); in builtins.attrValues (builtins.mapAttrs (n: t: { ref = "socle#${n}"; inherit (t) title description target; parent = t.parent or null; picture = t.picture or ""; }) f.socleTemplates)`
 	g       := process.run({"nix", "eval", "--json", "--impure", "--no-warn-dirty", "--expr", gallery}, allocator = context.temp_allocator)
 	if !g.ok {
 		_ = os.write_standard_error(g.stderr)

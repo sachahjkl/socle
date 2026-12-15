@@ -325,7 +325,7 @@ page_blocked :: proc(ins: ^Installer) -> string {
 	case .Language:
 		// (the language always gives a time zone: nothing to choose before going on)
 	case .Network:
-		if !ins.online { return "socle downloads the system: connect to a network." }
+		if !ins.online { return "Connect to a network." }
 	case .Disk:
 		if ins.disk < 0 { return "Choose the disk." }
 		if ins.encrypt {
@@ -532,10 +532,12 @@ installer_step :: proc(app: ^App) {
 ////////////////////////////////
 // The window
 
-installer_build :: proc(app: ^App, em: f32) {
+installer_build :: proc(app: ^App, em: f32, window_width: f32 = 900, window_height: f32 = 800) {
 	ins := app.installer
 	installer_step(app)
-	page := installer_page(ins)
+	page  := installer_page(ins)
+	width := min(em * 44, window_width - em * 2)
+	stacked_limit := max(em * 10, window_height * 0.32)
 	ui.next({width = ui.fill(), height = ui.fill(), axis = .Y})
 	if ui.column(id = "###installer") {
 		installer_bar(app, em)
@@ -544,26 +546,26 @@ installer_build :: proc(app: ^App, em: f32) {
 			ui.next({width = ui.fill(), height = ui.children_sum(), axis = .X})
 			if ui.row(id = "###install_margin") {
 				ui.spacer(ui.fill())
-				ui.next({width = ui.px(math.round(em * 44)), height = ui.children_sum(), axis = .Y})
+				ui.next({width = ui.px(math.round(width)), height = ui.children_sum(), axis = .Y})
 				if ui.column(id = "###install_page") {
 					ui.spacer(ui.px(em * 1.6))
-					wizard_steps(ins, em)
+					wizard_steps(ins, em, width)
 					ui.spacer(ui.px(em * 2))
 					switch page {
 					case .Language: language_page(app, em)
 					case .Network: network_page(app, em)
 					case .Disk: disk_page(app, em)
 					case .Person: person_page(app, em)
-					case .Template: template_page(app, em)
+					case .Template: template_page(app, em, width, stacked_limit)
 					case .Review: review_page(app, em)
-					case .Installing: installing_page(app, em)
+					case .Installing: installing_page(app, em, width)
 					}
 					ui.spacer(ui.px(em * 1.6))
 				}
 				ui.spacer(ui.fill())
 			}
 		}
-		if page != .Installing { wizard_buttons(app, em) }
+		if page != .Installing { wizard_buttons(app, em, width) }
 	}
 }
 
@@ -592,7 +594,7 @@ installer_bar :: proc(app: ^App, em: f32) {
 
 // Where the person is: the steps before the install, done, under way, to come.
 @(private = "file")
-wizard_steps :: proc(ins: ^Installer, _: f32) {
+wizard_steps :: proc(ins: ^Installer, em, width: f32) {
 	page  := installer_page(ins)
 	steps := collections.array_make(ui.Stepper_Step, 7, context.temp_allocator)
 
@@ -609,17 +611,17 @@ wizard_steps :: proc(ins: ^Installer, _: f32) {
 	}
 
 	ui.next({width = ui.fill()})
-	ui.stepper("###wizard_steps", collections.to_slice(&steps))
+	ui.stepper("###wizard_steps", collections.to_slice(&steps), {compact = width < em * 42, numbers = true})
 }
 
-wizard_buttons :: proc(app: ^App, em: f32) {
+wizard_buttons :: proc(app: ^App, em, width: f32) {
 	ins  := app.installer
 	page := installer_page(ins)
 	if ui.tags("bar") {
 		ui.next({width = ui.fill(), height = ui.px(ui.dense(em * 3.6)), axis = .X, cross = .Center, radius = 0})
 		if ui.row(flags = { .Draw_Background, .Draw_Side_Top }, id = "###wizard_bar") {
 			ui.spacer(ui.fill())
-			ui.next({width = ui.px(math.round(em * 44)), height = ui.pct(1), axis = .X, cross = .Center})
+			ui.next({width = ui.px(math.round(width)), height = ui.pct(1), axis = .X, cross = .Center})
 			if ui.row(id = "###wizard_bar_inner") {
 				blocked := page_blocked(ins)
 				if ui.tags("weak") {
@@ -680,9 +682,29 @@ field :: proc(ins: ^Installer, id, label: string, f: ^ui.Line_Edit, o: ui.Line_E
 }
 
 @(private = "file")
+install_heading :: proc(app: ^App, title, about: string, logo: Picture, em: f32) {
+	ui.next({width = ui.fill(), height = ui.children_sum(), axis = .X, cross = .Center})
+	if ui.row(id = "###install_heading") {
+		if logo != nil {
+			asset, is_asset := logo.(Picture_Asset)
+			side := (is_asset && asset == .Socle ?2.8: 2) * em
+			picture(app, "heading_icon", logo, side)
+			ui.spacer(ui.px(em * 0.6))
+		}
+		ui.next({width = ui.fill(), height = ui.children_sum(), axis = .Y})
+		if ui.column(id = "###install_heading_words") {
+			ui.next({width = ui.fill(), height = ui.text_size(), font_size = math.round(em * 1.55), text_pad = 0})
+			ui.label(fmt.temp("{}###heading_title", title))
+			if about != "" { weak(about, "heading_about") }
+		}
+	}
+}
+
+@(private = "file")
 language_page :: proc(app: ^App, em: f32) {
 	ins := app.installer
-	page_head("Welcome", "socle installs a whole system on this computer.", em)
+	install_heading(app, "Welcome", "Choose your language, keyboard and time zone.", Picture_Asset.Socle, em)
+	ui.spacer(ui.px(em))
 	section("Language", em)
 	titles := collections.array_make(string, len(LANGUAGES), context.temp_allocator)
 
@@ -732,10 +754,10 @@ keyboard_apply :: proc(app: ^App) {
 @(private = "file")
 network_page :: proc(app: ^App, em: f32) {
 	ins := app.installer
-	page_head("Network", "socle downloads the system you choose.", em)
+	install_heading(app, "Network", "socle downloads the system you choose.", lucide.NETWORK, em)
 	ui.spacer(ui.px(em * 1.2))
 	if ins.online {
-		note_well("online", lucide.WIFI, .Green, "Connected", "", em)
+		note_well("online", lucide.CHECK_CIRCLE, .Green, "Connected", "", em)
 		return
 	}
 	wifis := collections.to_slice(&ins.wifis)
@@ -744,8 +766,11 @@ network_page :: proc(app: ^App, em: f32) {
 	} else if ui.list_card("###wifis") {
 		for w, i in wifis {
 			if ui.card_row(fmt.temp("###wifi{}", i)) {
-				if ui.radio(fmt.temp("###wifi_pick{}", i), w.ssid, &ins.wifi, i) { ui.wizard_changed(&ins.wizard) }
-				ui.spacer(ui.fill())
+				installer_radio(ins, fmt.temp("wifi_pick{}", i), w.ssid, &ins.wifi, i, em)
+				picture(app, fmt.temp("wifi_icon{}", i), lucide.WIFI, em * 1.65)
+				ui.spacer(ui.px(em * 0.55))
+				ui.next({width = ui.fill(), height = ui.text_size(), text_pad = 0})
+				ui.label(fmt.temp("{}###wifi_ssid{}", w.ssid, i))
 				if ui.tags("weak") {
 					ui.next({width = ui.text_size(0, 0), height = ui.text_size(), text_pad = 0})
 					ui.label(fmt.temp("{} %{}###wifi_signal{}", w.signal, w.secured ?", locked": "", i))
@@ -758,7 +783,7 @@ network_page :: proc(app: ^App, em: f32) {
 		field(ins, "wifi_key", "Password", &ins.wifi_key, {kind = .Secret, reveal = &ins.show_secret}, em)
 	}
 	if ins.net_error != "" { note_well("net_error", lucide.ALERT_TRIANGLE, .Red, "No connection", ins.net_error, em); ui.spacer(ui.px(em * 0.8)) }
-	if ui.button("wifi_connect", "Connect", lucide.WIFI, { busy = ins.connecting, disabled = len(wifis) == 0 }).clicked { wifi_connect(app) }
+	if ui.button("wifi_connect", "Connect", o = { busy = ins.connecting, disabled = len(wifis) == 0 }).clicked { wifi_connect(app) }
 	ui.spacer(ui.px(em * 0.5))
 	if ui.button("network_again", "Look again", lucide.REFRESH_CW, { face = ui.Button_Face.Ghost }).clicked {
 		ui.task(&app.main.state, machine_work, machine_done, alloc_clone(Machine_Read { app = app }), proc(d: rawptr) { memory.free((^Machine_Read)(d)) })
@@ -800,9 +825,28 @@ wifi_connect :: proc(app: ^App) {
 }
 
 @(private = "file")
+disk_picture :: proc(d: Disk_Info) -> Picture {
+	if strings.has_prefix(d.path, "/dev/disk/by-id/usb-") { return lucide.USB }
+	if strings.has_prefix(d.path, "/dev/nvme") || strings.has_prefix(d.path, "/dev/disk/by-id/nvme-") || strings.contains(d.model, "SSD") {
+		return lucide.MICROCHIP
+	}
+	return lucide.HARD_DRIVE
+}
+
+@(private = "file")
+installer_radio :: proc(ins: ^Installer, id, label: string, value: ^int, index: int, em: f32) {
+	ui.next({width = ui.px(em * 3.2), height = ui.children_sum(), axis = .X, cross = .Center})
+	if ui.row(id = fmt.temp("###{}_slot", id)) {
+		if value == nil { return }
+		ui.a11y({name = label})
+		if ui.radio(fmt.temp("###{}", id), "", value, index) { ui.wizard_changed(&ins.wizard) }
+	}
+}
+
+@(private = "file")
 disk_page :: proc(app: ^App, em: f32) {
 	ins := app.installer
-	page_head("Disk", "The whole disk goes to the new system.", em)
+	install_heading(app, "Disk", "The whole disk goes to the new system.", lucide.DATABASE, em)
 	ui.spacer(ui.px(em * 1.2))
 	if !ins.disks_read {
 		ui.button("###disks_busy", "Reading the disks", o = {face = ui.Button_Face.Ghost, busy = true})
@@ -811,12 +855,10 @@ disk_page :: proc(app: ^App, em: f32) {
 	if ui.list_card("###disks") {
 		for d, i in collections.to_slice(&ins.disks) {
 			if ui.card_row(fmt.temp("###disk{}", i)) {
-				if d.in_use == "" {
-					if ui.radio(fmt.temp("###disk_pick{}", i), "", &ins.disk, i) { ui.wizard_changed(&ins.wizard) }
-					ui.spacer(ui.px(em * 0.4))
-				} else {
-					ui.spacer(ui.px(em * 1.6))
-				}
+				picker := d.in_use == "" ? & ins.disk: nil
+				installer_radio(ins, fmt.temp("disk_pick{}", i), d.model, picker, i, em)
+				picture(app, fmt.temp("disk_icon{}", i), disk_picture(d), em * 1.65)
+				ui.spacer(ui.px(em * 0.55))
 				setting_words(fmt.temp("disk_{}", i), fmt.temp("{}, {}", d.model, timefmt.size(d.size, {decimal = true})), d.in_use, false, em)
 			}
 		}
@@ -837,7 +879,7 @@ disk_page :: proc(app: ^App, em: f32) {
 @(private = "file")
 person_page :: proc(app: ^App, em: f32) {
 	ins := app.installer
-	page_head("You", "The first account; it administers the computer.", em)
+	install_heading(app, "You", "The first account; it administers the computer.", lucide.CIRCLE_USER_ROUND, em)
 	ui.spacer(ui.px(em * 1.2))
 	field(ins, "full_name", "Your name", &ins.name, {placeholder = "Ada Lovelace"}, em)
 	field(ins, "login", "Login", &ins.login, {placeholder = "ada"}, em)
@@ -847,15 +889,27 @@ person_page :: proc(app: ^App, em: f32) {
 }
 
 @(private = "file")
-template_page :: proc(app: ^App, em: f32) {
+template_page :: proc(app: ^App, em, width, stacked_limit: f32) {
 	ins := app.installer
-	page_head("System", "What the computer is for. Every setting can change later.", em)
+	install_heading(app, "System", "Choose a template. Every setting can change later.", lucide.LAYOUT_GRID, em)
 	ui.spacer(ui.px(em * 1.2))
+	gallery  := collections.to_slice(&ins.gallery)
+	featured := featured_template(gallery)
+	if featured >= 0 {
+		t := gallery[featured]
+		if paravent_card(app, "install_paravent", t.title, PARAVENT_ABOUT, template_picture(t), featured == ins.template, em, width, stacked_limit) {
+			ins.template = featured
+			ui.wizard_changed(&ins.wizard)
+		}
+		ui.spacer(ui.px(em * FEATURE_GAP_EM))
+	}
 	if ui.list_card("###templates") {
-		for t, i in collections.to_slice(&ins.gallery) {
+		for t, i in gallery {
+			if i == featured { continue }
 			if ui.card_row(fmt.temp("###template_row{}", i)) {
-				if ui.radio(fmt.temp("###template_pick{}", i), "", &ins.template, i) { ui.wizard_changed(&ins.wizard) }
-				ui.spacer(ui.px(em * 0.4))
+				installer_radio(ins, fmt.temp("template_pick{}", i), t.title, &ins.template, i, em)
+				picture(app, fmt.temp("template_logo{}", i), template_picture(t), em * 1.65)
+				ui.spacer(ui.px(em * 0.55))
 				setting_words(fmt.temp("template_{}", i), t.title, t.description, false, em)
 			}
 		}
@@ -866,44 +920,83 @@ template_page :: proc(app: ^App, em: f32) {
 review_page :: proc(app: ^App, em: f32) {
 	ins := app.installer
 	p   := installer_plan(ins)
-	d   := collections.to_slice(&ins.disks)[ins.disk]
-	page_head("Review", "Nothing has changed yet.", em)
+	install_heading(app, "Review", "", lucide.LIST_CHECKS, em)
 	ui.spacer(ui.px(em * 1.2))
-	note_well("erase", lucide.ALERT_TRIANGLE, .Red, fmt.temp("Everything on {}, {}, is erased", d.model, timefmt.size(d.size, {decimal = true})),
+	note_well("erase", lucide.ALERT_TRIANGLE, .Red, "All data on the disk will be lost.",
 		ins.encrypt ?"Then the disk is encrypted: its passphrase is asked at each start.": "", em)
 	ui.spacer(ui.px(em))
+	install_template_summary(app, em, em * 2.8)
+	ui.spacer(ui.px(em * 0.7))
 	if ui.list_card("###review") {
-		rows := [6][2]string {
-			{"System", collections.to_slice(&ins.gallery)[ins.template].title},
-			{"Account", fmt.temp("{} ({}), administrator", p.name, p.login)},
-			{"Computer", p.host},
-			{"Language", LANGUAGES[ins.language].title},
-			{"Keyboard", KEYBOARDS[ins.keyboard][0]},
-			{"Time zone", p.zone},
+		rows := [5][3]string {
+			{lucide.CIRCLE_USER_ROUND, "Account", fmt.temp("{} ({}), administrator", p.name, p.login)},
+			{lucide.MONITOR, "Computer", p.host},
+			{lucide.LANGUAGES, "Language", LANGUAGES[ins.language].title},
+			{lucide.KEYBOARD, "Keyboard", KEYBOARDS[ins.keyboard][0]},
+			{lucide.MAP_PIN, "Time zone", p.zone},
 		}
 
 		for r, i in rows {
 			if ui.card_row(fmt.temp("###review{}", i)) {
+				picture(app, fmt.temp("review_icon{}", i), r[0], em * 1.65)
+				ui.spacer(ui.px(em * 0.55))
 				if ui.tags("weak") {
-					ui.next({width = ui.px(em * 9), height = ui.text_size(), text_pad = 0})
-					ui.label(fmt.temp("{}###review_key{}", r[0], i))
+					ui.next({width = ui.px(em * 6), height = ui.text_size(), text_pad = 0})
+					ui.label(fmt.temp("{}###review_key{}", r[1], i))
 				}
 				ui.next({width = ui.fill(), height = ui.text_size(), text_pad = 0})
-				ui.label(fmt.temp("{}###review_value{}", r[1], i))
+				ui.label(fmt.temp("{}###review_value{}", r[2], i))
 			}
 		}
 	}
 }
 
 @(private = "file")
-installing_page :: proc(app: ^App, em: f32) {
+install_template_summary :: proc(app: ^App, em, side: f32, apps_width: f32 = 0) {
+	ins     := app.installer
+	gallery := collections.to_slice(&ins.gallery)
+	if ins.template >= len(gallery) { return }
+	t         := gallery[ins.template]
+	show_apps := t.ref == PARAVENT_TEMPLATE && apps_width > 0
+	apps_inline := show_apps && apps_width >= em * 36
+	if ui.card("", id = "###install_template_summary") {
+		ui.next({width = ui.fill(), height = ui.children_sum(), axis = .X, cross = .Center})
+		if ui.row(id = "###install_template_identity") {
+			picture(app, "install_template_logo", template_picture(t), side)
+			ui.spacer(ui.px(em * 0.6))
+			ui.next({width = ui.fill(), height = ui.text_size(), font_size = math.round(em * 1.15), text_pad = 0})
+			ui.label(fmt.temp("{}###install_template_name", t.title))
+			if apps_inline { install_program_pictures(app, em) }
+		}
+		if show_apps && !apps_inline {
+			ui.spacer(ui.px(em * 0.6))
+			install_program_pictures(app, em)
+		}
+	}
+}
+
+@(private = "file")
+install_program_pictures :: proc(app: ^App, em: f32) {
+	ui.next({width = ui.children_sum(), height = ui.children_sum(), axis = .X, cross = .Center})
+	if ui.row(id = "###installed_atelier") {
+		for &p, i in app.atelier {
+			if i > 0 { ui.spacer(ui.px(em * 0.4)) }
+			picture(app, p.id, &p.logo, em * 1.45)
+		}
+	}
+}
+
+@(private = "file")
+installing_page :: proc(app: ^App, em, width: f32) {
 	ins := app.installer
 	switch {
-	case ins.done: page_head("socle is installed", "Remove the install medium, then restart.", em)
-	case ins.why != "": page_head("The install stopped", "", em)
-	case: page_head("Installing", "The computer can be left alone: it takes a few minutes.", em)
+	case ins.done: install_heading(app, "socle is installed", "Remove the install medium, then restart.", lucide.CHECK_CIRCLE, em)
+	case ins.why != "": install_heading(app, "The install stopped", "", lucide.ALERT_TRIANGLE, em)
+	case: install_heading(app, "Installing", "The computer can be left alone: it takes a few minutes.", lucide.DOWNLOAD, em)
 	}
 	ui.spacer(ui.px(em * 1.2))
+	install_template_summary(app, em, em * 3.7, apps_width = width)
+	ui.spacer(ui.px(em * 0.9))
 	steps := collections.array_make(ui.Stepper_Step, 6, context.temp_allocator)
 
 	for s in Install_Step {

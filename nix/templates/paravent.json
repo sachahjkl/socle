@@ -1,0 +1,9 @@
+{
+  "socle": 1,
+  "values": {
+    "socle": {
+      "desktop": {"environment": "paravent", "dark": true},
+      "packages": {"firefox": true}
+    }
+  }
+}

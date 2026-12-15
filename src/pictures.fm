@@ -1,0 +1,275 @@
+#module socle
+
+fmt :: #import "std:format"
+#import "std:math"
+#import "std:memory"
+#import "std:os"
+#import "trame:draw"
+image :: #import "trame:image"
+lucide :: #import "trame:lucide"
+#import "trame:render"
+#import "trame:ui"
+
+Picture_Asset :: enum {
+	Socle, Paravent, Paravent_Kernel, Froment, Atelier, Atelier_Programs,
+}
+
+PICTURE_FILES := [Picture_Asset][]u8 {
+	.Socle = APP_LOGO_128,
+	.Paravent = #load("../assets/pictures/paravent.png"), .Froment = #load("../assets/pictures/froment.png"),
+	.Paravent_Kernel = #load("../assets/pictures/paravent-kernel.jpg"),
+	.Atelier = #load("../assets/pictures/atelier.png"),
+	.Atelier_Programs = #load("../assets/pictures/atelier-programs.png"),
+}
+
+Picture :: union { Picture_Asset, ^Picture_Cell, string }
+
+Picture_Cell :: struct {
+	texture: ^Picture_Texture,
+	region:  draw.Rect,
+}
+
+Picture_Texture :: struct {
+	pixels:        []u8,
+	width, height: int,
+	texture:       render.Kept_Texture,
+}
+
+Pictures :: [Picture_Asset]Picture_Texture
+
+pictures_init :: proc(app: ^App) {
+	// Ownership moves to the window only after the chore finishes.
+	ui.task(&app.main.state, proc(data: rawptr) {
+			job := (^Picture_Job)(data)
+
+			for i in Picture_Asset {
+				pic, _, ok := image.decode(PICTURE_FILES[i], os.heap_allocator())
+				if ok { job.pictures[i] = { pixels = pic.pixels, width = pic.width, height = pic.height } }
+			}
+
+			job.atelier = atelier_catalogue(&job.app.pictures[.Atelier_Programs])
+		}, proc(data: rawptr, _: u64) {
+			job := (^Picture_Job)(data)
+			job.app.pictures = job.pictures
+			job.app.atelier  = job.atelier
+			memory.free(job)
+		}, alloc_clone(Picture_Job { app = app }), proc(data: rawptr) {
+			job := (^Picture_Job)(data)
+			pictures_destroy(&job.pictures)
+			atelier_catalogue_destroy(job.atelier)
+			memory.free(job)
+		})
+}
+
+@(private = "file")
+Picture_Job :: struct { app: ^App, pictures: Pictures, atelier: []Atelier_Program }
+
+pictures_destroy :: proc(pictures: ^Pictures) {
+	for &pic in pictures^ {
+		render.kept_release(&pic.texture)
+		memory.free(pic.pixels, os.heap_allocator())
+	}
+}
+
+picture :: proc(app: ^App, id: string, value: Picture, side: f32, ink: Maybe(ui.Color) = nil) {
+	ui.a11y({ignore = true})
+	switch p in value {
+	case Picture_Asset:
+		picture_asset(app, id, p, side, side)
+	case ^Picture_Cell:
+		ui.next({width = ui.px(side), height = ui.px(side)})
+		ui.custom(id, picture_cell_draw, p)
+	case string, nil:
+		glyph, _ := value.(string)
+		ui.next({
+				width = ui.px(side), height = ui.px(side), fg = ink,
+				font = ui.lucide_icons(), font_size = math.round(side * 0.75), text_align = .Center,
+			})
+		ui.build_box({.Draw_Text, .No_Text_Trunc}, fmt.temp("{}###{}", glyph, id))
+	}
+}
+
+picture_asset :: proc(app: ^App, id: string, asset: Picture_Asset, width, height: f32) {
+	ui.a11y({ignore = true})
+	ui.next({width = ui.px(width), height = ui.px(height)})
+	ui.custom(id, picture_draw, &app.pictures[asset])
+}
+
+@(private = "file")
+picture_draw :: proc(b: ^ui.Box, data: rawptr, dc: ^draw.Context) {
+	p := (^Picture_Texture)(data)
+	picture_draw_region(b, dc, p, {})
+}
+
+@(private = "file")
+picture_cell_draw :: proc(b: ^ui.Box, data: rawptr, dc: ^draw.Context) {
+	p := (^Picture_Cell)(data)
+	picture_draw_region(b, dc, p.texture, p.region)
+}
+
+@(private = "file")
+picture_draw_region :: proc(b: ^ui.Box, dc: ^draw.Context, p: ^Picture_Texture, region: draw.Rect) {
+	if len(p.pixels) == 0 { return }
+	texture := render.kept_texture(dc.renderer, &p.texture, p.pixels, p.width, p.height)
+	if texture != 0 { draw.image(dc, texture, b.rect, src = region, radius = 4) }
+}
+
+PARAVENT_TEMPLATE :: "socle#paravent"
+PARAVENT_SITE :: "https://paravent.froment.software"
+
+template_picture :: proc(t: Gallery_Entry) -> Picture {
+	if t.picture == "paravent" { return Picture_Asset.Paravent }
+	if glyph, ok := lucide.glyph_of(t.picture); ok { return glyph }
+	return lucide.PACKAGE
+}
+
+featured_template :: proc(templates: []Gallery_Entry) -> int {
+	for t, i in templates { if t.ref == PARAVENT_TEMPLATE { return i } }
+
+	return -1
+}
+
+maker_credit :: proc(app: ^App, em: f32, url: string = "https://froment.software") {
+	ui.next({width = ui.children_sum(), height = ui.children_sum(), axis = .X, cross = .Center})
+	if ui.row(id = "###maker") {
+		if ui.tags("weak") {
+			ui.next({width = ui.text_size(), height = ui.text_size(), text_pad = 0})
+			ui.label("By###maker_by")
+		}
+		ui.spacer(ui.px(em * 0.35))
+		picture(app, "maker_logo", Picture_Asset.Froment, 18)
+		ui.spacer(ui.px(em * 0.35))
+		if ui.button("maker_site", "Froment Software", o = { face = .Link, size = .Small }).clicked {
+			ui.open(url, .Url)
+		}
+	}
+}
+
+FEATURE_LOGO_EM :: 3.75
+FEATURE_PAD_EM :: 1.15
+FEATURE_GAP_EM :: 1.15
+
+feature_art_width :: proc(em, width, stacked_limit: f32, installer: bool) -> f32 {
+	inner := width - 2 * em * FEATURE_PAD_EM
+	if width < em * 42 {
+		return min(inner, stacked_limit > 0 ?stacked_limit: em * 17)
+	}
+	return min(em * 24, (inner - em * FEATURE_GAP_EM) * (installer ?0.45: 0.5))
+}
+
+feature_parts :: proc(id: string, stacked: bool) -> ^ui.Box {
+	ui.next({width = ui.fill(), height = ui.children_sum(), axis = stacked ? .Y: .X, cross = stacked ? .Center: .Start})
+	return ui.build_box({}, id)
+}
+
+feature_art_frame :: proc(id: string, width, em: f32, aspect: f32 = 16.0 / 9.0) -> ^ui.Box {
+	ui.next({width = ui.px(width), height = ui.px(width / aspect), axis = .Y, cross = .Center, radius = em * 0.45})
+	return ui.build_box({.Draw_Background, .Draw_Border}, id)
+}
+
+PARAVENT_ABOUT :: "A desktop with a taskbar, a Start menu and windows you can group in tabs. Includes nine Atelier apps."
+
+paravent_card :: proc(app: ^App, id, title, about: string, logo: Picture, selected: bool, em, width: f32,
+	stacked_limit: f32 = 0, gallery: bool = false, status: string = "") -> bool {
+	pad       := em * FEATURE_PAD_EM
+	stacked   := width < em * 42
+	art_width := feature_art_width(em, width, stacked_limit, app.installer != nil)
+	accent: Maybe(ui.Color)
+	if selected { accent = ui.hue_color(.Accent) }
+
+	start := false
+	if ui.tags("button") {
+		ui.a11y({role = .Button, name = title, description = about, selected = selected})
+		ui.next({width = ui.fill(), height = ui.children_sum(), axis = .Y, radius = em * 0.65, border = accent})
+		box := ui.build_box({.Clickable, .Focusable, .Draw_Background, .Draw_Border, .Draw_Hot_Effects, .Draw_Focus_Ring}, fmt.temp("###{}", id))
+		if ui.parent(box) {
+			ui.spacer(ui.px(pad))
+			ui.next({width = ui.fill(), height = ui.children_sum(), axis = .X})
+			if ui.row(id = "###paravent_inset") {
+				ui.spacer(ui.px(pad))
+				if ui.parent(feature_parts("###paravent_parts", stacked)) {
+					if ui.parent(feature_art_frame("###kernel_frame", art_width, em, aspect = 16.0 / 10.0)) {
+						ui.clip_inside_open()
+						ui.next({width = ui.pct(1), height = ui.pct(1)})
+						ui.a11y({ignore = true})
+						ui.custom("kernel_preview", paravent_preview_draw, &app.pictures[.Paravent_Kernel])
+						ui.clip_inside_close()
+					}
+					ui.spacer(ui.px(em * FEATURE_GAP_EM))
+					ui.next({width = ui.fill(), height = ui.children_sum(), axis = .Y})
+					if ui.column(id = "###paravent_words") {
+						ui.next({width = ui.fill(), height = ui.children_sum(), axis = .X, cross = .Center})
+						if ui.row(id = "###paravent_title_row") {
+							picture(app, "paravent_logo", logo, em * FEATURE_LOGO_EM)
+							ui.spacer(ui.px(em * 0.75))
+							ui.next({width = ui.text_size(), height = ui.text_size(), text_pad = 0, font_size = math.round(em * 1.65)})
+							ui.label(fmt.temp("{}###choice_title", title))
+							if selected && !gallery {
+								ui.spacer(ui.px(em * 0.4))
+								picture(app, "choice_mark", lucide.CHECK, em * 1.5, accent)
+							}
+						}
+						ui.spacer(ui.px(em * 0.55))
+						ui.next({width = ui.fill(), height = ui.text_size(), text_pad = 0, flags = {.Text_Wrap}})
+						ui.label(fmt.temp("{}###choice_about", about))
+						if gallery {
+							ui.spacer(ui.px(em * 0.65))
+							if status != "" {
+								ui.pill("paravent_status", status, "", ui.hue(.Green))
+							} else {
+								start = template_start_button("template_use_paravent")
+							}
+						}
+						ui.spacer(ui.px(em * 0.85))
+						maker_credit(app, em, PARAVENT_SITE)
+					}
+				}
+				ui.spacer(ui.px(pad))
+			}
+			ui.spacer(ui.px(pad))
+			if selected {
+				ui.next({fixed_x = 0, fixed_y = 0, width = ui.pct(1), height = ui.pct(1)})
+				ui.a11y({ignore = true})
+				ui.custom("paravent_selected_border", paravent_selected_draw, ui.current_state())
+			}
+		}
+		return ui.signal(box).clicked || start
+	}
+	return false
+}
+
+@(private = "file")
+paravent_preview_draw :: proc(b: ^ui.Box, data: rawptr, dc: ^draw.Context) {
+	p := (^Picture_Texture)(data)
+	if len(p.pixels) == 0 { return }
+	texture := render.kept_texture(dc.renderer, &p.texture, p.pixels, p.width, p.height)
+	if texture != 0 { draw.image(dc, texture, b.parent.rect) }
+}
+
+@(private = "file")
+paravent_selected_draw :: proc(b: ^ui.Box, data: rawptr, dc: ^draw.Context) {
+	state  := (^ui.State)(data)
+	radius := ui.box_drawn_radius(state, b.parent)
+	draw.rect(dc, b.parent.rect, ui.hue_color(.Accent), radius, border = 2)
+}
+
+picture_choice :: proc(app: ^App, id, title: string, logo: Picture, selected: bool, em, side: f32) -> bool {
+	accent: Maybe(ui.Color)
+	if selected { accent = ui.hue_color(.Accent) }
+	if ui.tags("button") {
+		ui.a11y({role = .Button, name = title, selected = selected})
+		ui.next({width = ui.fill(), height = ui.children_sum(), axis = .X, cross = .Center, radius = em * 0.65, border = accent})
+		box := ui.build_box({.Clickable, .Focusable, .Draw_Background, .Draw_Border, .Draw_Hot_Effects, .Draw_Focus_Ring}, fmt.temp("###{}", id))
+		if ui.parent(box) {
+			ui.spacer(ui.px(em * 0.65))
+			picture(app, "choice_picture", logo, side, accent)
+			ui.spacer(ui.px(em * 0.55))
+			ui.next({width = ui.fill(), height = ui.px(em * 2.4), text_pad = 0})
+			ui.label(fmt.temp("{}###choice_title", title))
+			if selected { picture(app, "choice_mark", lucide.CHECK, em * 1.35, accent) }
+			ui.spacer(ui.px(em * 0.65))
+		}
+		return ui.signal(box).clicked
+	}
+	return false
+}

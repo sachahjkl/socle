@@ -18,7 +18,7 @@ installer_navigation :: proc(t: ^testing.T) {
 				if installer_page(app.installer) != .Language {
 					installer_build(app, 16)
 				} else {
-					wizard_buttons(app, 16)
+					wizard_buttons(app, 16, 704)
 				}
 			}})
 	session.frames(s, 2)
@@ -62,6 +62,10 @@ installer_navigation :: proc(t: ^testing.T) {
 	ui.line_edit_set(&ins.password2, "analytical")
 	installer_reply(app, ui.wizard_next(&ins.wizard))
 	testing.expect_value(t, installer_page(ins), Install_Page.Template)
+	testing.expect_value(t, ins.gallery.data[ins.template].ref, "socle#developer")
+	session.frames(s, 2)
+	session.click(s, "install_paravent")
+	testing.expect_value(t, ins.gallery.data[ins.template].ref, PARAVENT_TEMPLATE)
 	installer_reply(app, ui.wizard_next(&ins.wizard))
 	testing.expect_value(t, installer_page(ins), Install_Page.Review)
 

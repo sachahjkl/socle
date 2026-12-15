@@ -12,6 +12,17 @@ A sidebar, as in classeur and inspecteur, with three groups:
 
 The palette (Ctrl+K, the toolkit's) finds a page, an app, any option, any action.
 
+Desktop choices are cards. Paravent appears first. Its preview shows the entire Kernel desktop at its original ratio.
+Wide cards put the preview to the left of the text and align their top edges. Narrow cards stack the preview above
+the text. Desktop and Templates limit their content width so the preview does not dominate wider windows.
+The installer limits the stacked preview's height so the other choices stay in view.
+Desktop, Templates and the installer share the card.
+The credit sits inside the card and has its own click target. The other desktops use Lucide glyphs and share a size.
+The Overview uses the same desktop logo.
+
+The window resolves a picture name to an embedded PNG or a glyph. The toolkit decodes PNGs on its workers.
+Atelier uses one picture for the group and one per program. The credit appears once in the group header.
+
 ## Title bar
 
 socle draws its own title bar (`integrated_title`): the logo, the search, where it runs, About, and the window

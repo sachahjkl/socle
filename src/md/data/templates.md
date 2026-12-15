@@ -1,7 +1,11 @@
 # Templates
 
-A template is a ready-made system: a layer of values, a title, a description and pictures. "Family desktop", "Gaming
-machine", "Developer workstation", "Home server" and "Minimal" ship with socle's library.
+A template is a ready-made system: a layer of values, a title, a description and pictures. "Paravent",
+"Family desktop", "Gaming machine", "Developer workstation", "Home server" and "Minimal" ship with socle's library.
+
+The gallery and installer feature Paravent first with its logo and maker credit. A built-in template names its
+embedded picture. A template without an embedded picture gets a glyph. The window does not fetch pictures while
+it draws. Featured position does not change the selected template.
 
 ## The form
 

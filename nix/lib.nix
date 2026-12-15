@@ -283,6 +283,7 @@
             inherit (t) title description;
             target = t.target or "system";
             parent = t.parent or null;
+            picture = t.picture or "";
             # (a template's own Nix runs as root: the gallery says so, templates.md "Trust")
             code = (t.modules or []) != [];
           })

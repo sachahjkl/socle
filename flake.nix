@@ -35,6 +35,28 @@
       url = "https://flakehub.com/f/nix-community/disko/1";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    # Atelier programs. Each input keeps its Nixpkgs pin to use its published packages.
+    # Terminal
+    ardoise.url = "github:sachahjkl/ardoise";
+    # Screen capture
+    cliche.url = "github:sachahjkl/cliche";
+    # File manager
+    classeur.url = "github:sachahjkl/classeur";
+    # PDF editor
+    feuille.url = "github:sachahjkl/feuille";
+    # Image viewer
+    galerie.url = "github:sachahjkl/galerie";
+    # System monitor
+    inspecteur.url = "github:sachahjkl/inspecteur";
+    # Clipboard history
+    papier.url = "github:sachahjkl/papier";
+    # Text editor
+    plume.url = "github:sachahjkl/plume";
+    # Coding agent client
+    tower.url = "github:sachahjkl/tower";
+
+    # Keep Paravent's inputs so its packages match the builds published upstream.
+    paravent.url = "github:sachahjkl/paravent";
   };
 
   outputs = inputs @ {

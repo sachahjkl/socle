@@ -6,7 +6,7 @@ sets the right NixOS options together.
 
 ```nix
 options.socle.desktop.environment = lib.mkOption {
-  type = lib.types.enum ["plasma" "gnome" "cosmic" "none"];
+  type = lib.types.enum ["plasma" "gnome" "cosmic" "paravent" "none"];
   default = "none";
   description = "The desktop that people see after they log in.";
 };
@@ -60,3 +60,22 @@ the result. A template can add pages: its modules declare options and pages the 
 Desktop, people, sound, network, Wi-Fi and Bluetooth, printing and scanning, graphics (including NVIDIA), gaming,
 sharing (files, remote access), language and time, start and power, automatic updates, firewall, virtual machines and
 containers, Flatpak.
+
+## Paravent
+
+The shared desktop module owns the choice and the session settings. Each desktop has a module for its own
+settings. Upstream names stay in the integration module.
+
+Paravent uses the upstream NixOS module with the accounts declared in `socle.people`. Its graphical greeter
+lists the same accounts. A template with no accounts evaluates without a greeter or per-account setup. The
+installer supplies the first account before it builds the system. Keep Paravent's own compositor package and
+Nixpkgs pin so the installed package matches the upstream build.
+
+The dark setting chooses Paravent's initial Kernel GTK theme. Paravent keeps its shell appearance and idle settings in
+each person's Control Panel. No system option sets those preferences, and the greeter has no automatic login.
+The Desktop page shows the GTK control and omits the unsupported controls when Paravent is selected.
+
+Give each enabled desktop role the same package as the Atelier list and install it through the desktop module
+only. Remove its background service with the package. When no supported upstream setting removes a shortcut or
+menu item, give that role a working fallback or an inert command. Use Ardoise for the terminal, with a fallback
+when it is off. Do not copy the author's account, monitors, or shortcuts.

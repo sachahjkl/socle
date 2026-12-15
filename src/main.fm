@@ -83,6 +83,8 @@ App :: struct {
 	about_open:    bool,
 	about_return:  Page,
 	changelog_doc: markdown.Doc,
+	pictures:      Pictures,
+	atelier:       []Atelier_Program,
 	devtools:      ^devtools.Server,
 
 	// the installer's window, in place of the system's: nil unless `socle install`
@@ -180,6 +182,7 @@ open :: proc(o: Open_Options) -> ^App {
 	app.option_asked   = collections.map_make(string, bool, 16)
 	views_register_all(app)
 	about_init(app)
+	pictures_init(app)
 	debug_panels_register(&h.state, app)
 	if o.install {
 		installer_open(app)
@@ -213,6 +216,8 @@ close :: proc(app: ^App) {
 	comparison_cancel(&app.comparison)
 	ui.chores_stop()
 	about_destroy(app)
+	pictures_destroy(&app.pictures)
+	atelier_catalogue_destroy(app.atelier)
 	devtools.stop(app.devtools)
 	host.host_close(&app.main)
 	the_app = nil

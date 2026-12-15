@@ -70,6 +70,7 @@
     '';
   in {
     socle.image = "desktop";
+    nix.settings = import ./froment-cache.nix;
     programs.sway = {
       enable = true;
       extraPackages = [];

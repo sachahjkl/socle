@@ -84,6 +84,9 @@ options (wrap each one).
 
 ## The eject
 
+The managed flake gets Paravent and Atelier from socle's locked inputs. It does not declare them again or rewrite
+their Nixpkgs pins. Their packages need those pins to match the Froment binary cache.
+
 The folder builds with `nixos-rebuild switch --flake /etc/socle#<host>`, with no socle program. The library stays an
 input. A person who leaves socle keeps a working flake and can move the values to Nix at their own pace.
 

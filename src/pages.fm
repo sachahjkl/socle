@@ -217,16 +217,16 @@ overview_page :: proc(app: ^App, em: f32) {
 		ui.spacer(ui.px(em * 0.75))
 		status_card("space", fmt.temp("{} versions kept", app.generations.count), "Each one can run again from the history.", lucide.HISTORY, .Blue, "", em)
 	}
-	tiles := collections.array_make([3]string, 8, context.temp_allocator) // page, title, text
+	tiles := collections.array_make([4]string, 8, context.temp_allocator) // page, title, text, glyph
 	if app.target == .Home {
 		section("Your home", em)
 		cnt := apps_count(app)
-		_    = collections.append(&tiles, [3]string {"apps", "Apps", fmt.temp("{} {}", cnt, cnt == 1 ?"app": "apps")})
+		_    = collections.append(&tiles, [4]string {"apps", "Apps", fmt.temp("{} {}", cnt, cnt == 1 ?"app": "apps"), PAGE_ICONS[.Apps]})
 	} else {
 		section("Your system", em)
-		_ = collections.append(&tiles, [3]string {"desktop", "Desktop", fmt.temp("{}, {}", desktop_title(text_at(app, "socle.desktop.environment")), bool_at(app, "socle.desktop.dark") ?"dark": "light")})
-		_ = collections.append(&tiles, [3]string {"apps", "Apps", fmt.temp("{} for everyone", apps_count(app))})
-		_ = collections.append(&tiles, [3]string {"people", "People", people_words(app)})
+		_ = collections.append(&tiles, [4]string {"desktop", "Desktop", fmt.temp("{}, {}", desktop_title(text_at(app, "socle.desktop.environment")), bool_at(app, "socle.desktop.dark") ?"dark": "light"), PAGE_ICONS[.Desktop]})
+		_ = collections.append(&tiles, [4]string {"apps", "Apps", fmt.temp("{} for everyone", apps_count(app)), PAGE_ICONS[.Apps]})
+		_ = collections.append(&tiles, [4]string {"people", "People", people_words(app), PAGE_ICONS[.People]})
 	}
 	if app.info != nil {
 		own_pages := OWN_PAGES
@@ -241,7 +241,7 @@ overview_page :: proc(app: ^App, em: f32) {
 
 			for path in def.options { if bool_of(value_at(app, path)) { on += 1 } }
 
-			_ = collections.append(&tiles, [3]string {def.id, def.title, fmt.temp("{} of {} on", on, len(def.options))})
+			_ = collections.append(&tiles, [4]string {def.id, def.title, fmt.temp("{} of {} on", on, len(def.options)), icon_named(def.icon)})
 		}
 	}
 	tile_sl := collections.to_slice(&tiles)
@@ -255,9 +255,19 @@ overview_page :: proc(app: ^App, em: f32) {
 				if k > 0 { ui.spacer(ui.px(em * 0.75)) }
 				ui.next({width = ui.fill(), height = ui.children_sum()})
 				if i >= len(tile_sl) { ui.spacer(ui.fill()); continue }
-				t    := tile_sl[i]
-				icon := icon_named(t[0])
-				if ui.card(t[1], icon, fmt.temp("###tile_{}", t[0])) {
+				t := tile_sl[i]
+				if t[0] == "desktop" && text_at(app, "socle.desktop.environment") == "paravent" {
+					if ui.card("", id = "###tile_desktop") {
+						ui.next({width = ui.fill(), height = ui.px(ui.dense(em * 2.2)), axis = .X, cross = .Center})
+						if ui.row(id = "###tile_desktop_title") {
+							picture(app, "tile_desktop_logo", desktop_picture("paravent"), em * 1.6)
+							ui.spacer(ui.px(em * 0.35))
+							ui.next({width = ui.fill(), height = ui.pct(1)})
+							ui.label("Desktop###tile_desktop_label")
+						}
+						weak(t[2], "tile_text_desktop")
+					}
+				} else if ui.card(t[1], t[3], fmt.temp("###tile_{}", t[0])) {
 					weak(t[2], fmt.temp("tile_text_{}", t[0]))
 				}
 			}
@@ -345,6 +355,9 @@ apps_count :: proc(app: ^App) -> (n: int) {
 
 	for e in seen.entries { if e.state == .Occupied && app_on(app, e.key) { n += 1 } }
 
+	if app.target == .System {
+		for p in app.atelier { if atelier_on(app, p.id) { n += 1 } }
+	}
 	return
 }
 
@@ -381,28 +394,33 @@ people_words :: proc(app: ^App) -> string {
 ////////////////////////////////
 // Apps
 
-apps_page :: proc(app: ^App, em: f32) {
-	logins := people_logins(app)
+apps_page :: proc(app: ^App, em, width: f32) {
+	logins    := people_logins(app)
+	audiences := collections.array_make(string, 1 + len(logins), context.temp_allocator)
+	if app.target == .System {
+		_ = collections.append(&audiences, "For everyone")
+
+		for l in logins { _ = collections.append(&audiences, person_title(app, l)) }
+	}
+	if app.audience >= audiences.count { app.audience = 0 }
 	ui.next({width = ui.fill(), height = ui.children_sum(), axis = .X, cross = .Center})
 	if ui.row(id = "###apps_head") {
 		ui.next({width = ui.fill(), height = ui.text_size(), font_size = math.round(em * 1.55), text_pad = 0})
 		ui.label("Apps###apps_title")
 		// (a home's apps are its person's own: no one else to choose)
-		if app.target == .System {
-			audiences := collections.array_make(string, 1 + len(logins), context.temp_allocator)
-			_ = collections.append(&audiences, "For everyone")
-
-			for l in logins { _ = collections.append(&audiences, person_title(app, l)) }
-
-			if app.audience >= audiences.count { app.audience = 0 }
-			ui.segmented("###audience", collections.to_slice(&audiences), &app.audience)
-		} else {
-			app.audience = 0
+		if audiences.count > 1 {
+			names := collections.to_slice(&audiences)
+			if width < em * (6 + f32(len(names)) * 8) {
+				ui.next({width = ui.px(min(em * 14, width * 0.6))})
+				ui.dropdown("###audience", names, &app.audience)
+			} else {
+				ui.segmented("###audience", names, &app.audience)
+			}
 		}
 	}
 	who := app.audience > 0 ?logins[app.audience - 1]: ""
 	ui.spacer(ui.px(em * 1.1))
-	ui.next({width = ui.px(em * 24), height = ui.px(ui.control_height()), radius = em * 0.45})
+	ui.next({width = ui.px(min(em * 24, width)), height = ui.px(ui.control_height()), radius = em * 0.45})
 	if ui.input_frame("###apps_search") {
 		ui.next({width = ui.px(em * 2), height = ui.pct(1), font = ui.lucide_icons(), text_align = .Center})
 		ui.build_box({.Draw_Text, .No_Text_Trunc}, lucide.SEARCH + "###apps_search_icon")
@@ -412,6 +430,7 @@ apps_page :: proc(app: ^App, em: f32) {
 	ui.spacer(ui.px(em * 0.9))
 	if app.info == nil { return }
 	query, _ := strings.to_lower(ui.line_edit_string(&app.search), context.temp_allocator)
+	if app.target == .System && who == "" { atelier_page_section(app, query, em, width) }
 	populars := collections.to_slice(&app.info.popular)
 	if ui.list_card("###apps_list") {
 		// (thirty apps: the whole catalogue is searched on its worker, apps.md)
@@ -525,48 +544,57 @@ app_row :: proc(app: ^App, p: Popular, i: int, who: string, em: f32) {
 ////////////////////////////////
 // Desktop
 
-DESKTOP_IDS   := [4]string {"plasma", "gnome", "cosmic", "none"}
-DESKTOP_NAMES := [4]string {"Plasma", "GNOME", "COSMIC", "None"}
-DESKTOP_ABOUT := [4]string {
-	"KDE's desktop: a panel at the bottom, windows as on most computers, every detail can be changed.",
-	"A calm desktop: one bar at the top, the apps and the windows in one overview.",
-	"System76's desktop: windows that tile by themselves, or float.",
-	"No desktop: a console, for a server.",
+DESKTOP_IDS := [4]string {"plasma", "gnome", "cosmic", "none"}
+
+desktop_picture :: proc(id: string) -> Picture {
+	switch id {
+	case "paravent": return Picture_Asset.Paravent
+	case "plasma": return lucide.PANEL_BOTTOM
+	case "gnome": return lucide.PANEL_TOP
+	case "cosmic": return lucide.LAYOUT_GRID
+	}
+	return lucide.TERMINAL
 }
 // The screen lock's delay when it is turned on and neither the draft nor the template has one (minutes).
 LOCK_MINUTES :: 5
 
-desktop_page :: proc(app: ^App, em: f32) {
-	page_head("Desktop", "What people see after they log in.", em)
-	section("Environment", em)
-	env := text_at(app, "socle.desktop.environment")
-	if ui.card("", id = "###environment") {
+desktop_page :: proc(app: ^App, em, width: f32) {
+	page_head("Desktop", "", em)
+	ui.spacer(ui.px(em))
+	path := "socle.desktop.environment"
+	env  := text_at(app, path)
+	if paravent_card(app, "desktop_paravent", "Paravent", PARAVENT_ABOUT, desktop_picture("paravent"), env == "paravent", em, width) {
+		set_text(app, path, "paravent")
+	}
+	columns := width >= em * 39 ?4: 2
+
+	for line in 0..<len(DESKTOP_IDS) / columns {
+		ui.spacer(ui.px(em * (line == 0 ?FEATURE_GAP_EM: 0.55)))
 		ui.next({width = ui.fill(), height = ui.children_sum(), axis = .X, cross = .Center})
-		if ui.row(id = "###env_row") {
-			chosen := 0
-
-			for id, i in DESKTOP_IDS { if id == env { chosen = i } }
-
-			if ui.segmented("###desktop", DESKTOP_NAMES[:], &chosen) { set_text(app, "socle.desktop.environment", DESKTOP_IDS[chosen]) }
-			changed_dot("env_dot", changed(app, "socle.desktop.environment"), em)
-			ui.spacer(ui.fill())
-			if draft_sets(app, "socle.desktop.environment") && template_at(app, "socle.desktop.environment") != nil {
-				if ui.button("env_template", "Back to the template", lucide.ROTATE_CCW, { face = ui.Button_Face.Link }).clicked { reset_value(app, "socle.desktop.environment") }
+		if ui.row(id = fmt.temp("###desktop_row{}", line)) {
+			for i in 0..<columns {
+				if i > 0 { ui.spacer(ui.px(em * 0.55)) }
+				id := DESKTOP_IDS[line * columns + i]
+				if picture_choice(app, fmt.temp("desktop_{}", id), desktop_title(id), desktop_picture(id), env == id, em, em * 1.65) {
+					set_text(app, path, id)
+				}
 			}
 		}
-		ui.spacer(ui.px(em * 0.7))
+	}
 
-		for id, i in DESKTOP_IDS { if id == env { weak(DESKTOP_ABOUT[i], "env_about") } }
-
-		if !draft_sets(app, "socle.desktop.environment") && template_at(app, "socle.desktop.environment") != nil { weak("The template's choice.", "env_template_note") }
+	if draft_sets(app, path) && template_at(app, path) != nil {
+		ui.spacer(ui.px(em * FEATURE_GAP_EM))
+		if ui.button("env_template", "Back to the template", lucide.ROTATE_CCW, { face = .Link }).clicked { reset_value(app, path) }
 	}
 	section("Session", em)
 	if ui.list_card("###session") {
 		if ui.card_row("###dark") {
-			setting_words("dark", "Dark look", "Windows, menus and panels in dark colours.", changed(app, "socle.desktop.dark"), em)
+			about := env == "paravent" ?"Apps start in dark colours. Change it later in Paravent.": "Windows, menus and panels in dark colours."
+			setting_words("dark", "Dark look", about, changed(app, "socle.desktop.dark"), em)
 			v := bool_at(app, "socle.desktop.dark")
 			if ui.toggle("###dark_toggle", "", &v) { set_bool(app, "socle.desktop.dark", v) }
 		}
+		if env == "paravent" { return }
 		if ui.card_row("###login") {
 			changed_login := changed(app, "socle.desktop.autoLogin.enable") || changed(app, "socle.desktop.autoLogin.user")
 			setting_words("login", "Log in by itself", "Opens one person's session at start, with no password.", changed_login, em)
@@ -802,22 +830,38 @@ history_page :: proc(app: ^App, em: f32) {
 ////////////////////////////////
 // Templates
 
-templates_page :: proc(app: ^App, em: f32) {
-	page_head("Templates", app.target == .Home ?"What your home starts from. Your own settings stay over it.": "The system you start from. Your own settings stay over it.", em)
+templates_page :: proc(app: ^App, em, width: f32) {
+	about := app.target == .Home ?"What your home starts from. Your own settings stay over it.": "The system you start from. Your own settings stay over it."
+	page_head("Templates", width >= em * 36 ?about: "", em)
 	ui.spacer(ui.px(em * 1.2))
 	if app.info == nil { return }
-	current := layer_template(app.draft)
-	gallery := collections.to_slice(&app.info.gallery)
+	current  := layer_template(app.draft)
+	gallery  := collections.to_slice(&app.info.gallery)
+	featured := featured_template(gallery)
+	if featured >= 0 {
+		t      := gallery[featured]
+		status := ""
+		if t.ref == current { status = t.ref == layer_template(app.committed) ?"In use": "Chosen" }
+		if paravent_card(app, "gallery_paravent", t.title, PARAVENT_ABOUT, template_picture(t), t.ref == current, em, width,
+			gallery = true, status = status) && t.ref != current {
+			layer_set_template(&app.draft, t.ref)
+			draft_changed(app)
+		}
+		ui.spacer(ui.px(em * 0.9))
+	}
+	count   := len(gallery) - (featured >= 0 ?1: 0)
+	columns := width >= em * 44 ?3: (width >= em * 27 ?2: 1)
 
-	for line in 0..<(len(gallery) + 2) / 3 {
+	for line in 0..<(count + columns - 1) / columns {
 		if line > 0 { ui.spacer(ui.px(em * 0.9)) }
 		ui.next({width = ui.fill(), height = ui.children_sum(), axis = .X})
 		if ui.row(id = fmt.temp("###gallery{}", line)) {
-			for k in 0..<3 {
-				i := line * 3 + k
+			for k in 0..<columns {
+				i := line * columns + k
 				if k > 0 { ui.spacer(ui.px(em * 0.9)) }
 				ui.next({width = ui.fill(), height = ui.children_sum()})
-				if i >= len(gallery) { ui.spacer(ui.fill()); continue }
+				if i >= count { ui.spacer(ui.fill()); continue }
+				if featured >= 0 && i >= featured { i += 1 }
 				template_card(app, gallery[i], i, current, em)
 			}
 		}
@@ -829,12 +873,8 @@ templates_page :: proc(app: ^App, em: f32) {
 @(private = "file")
 template_card :: proc(app: ^App, t: Gallery_Entry, i: int, current: string, em: f32) {
 	if ui.card("", id = fmt.temp("###template{}", i)) {
-		// (the blues and violets of the mark, one per template)
-		h   := fnv32a(transmute([]u8) t.ref)
-		hue := (200 + f32(h % 80)) / 360
-		ui.next({width = ui.fill(), height = ui.px(em * 5.5), radius = em * 0.45, bg = draw.hsv(hue, 0.45, 0.42), border = draw.hsv(hue, 0.45, 0.28)})
-		ui.build_box({.Draw_Background, .Draw_Border}, fmt.temp("###template_preview{}", i))
-		ui.spacer(ui.px(em * 0.8))
+		picture(app, "template_preview", template_picture(t), em * 2.5)
+		ui.spacer(ui.px(em * 0.45))
 		ui.next({width = ui.fill(), height = ui.children_sum(), axis = .X, cross = .Center})
 		if ui.row(id = fmt.temp("###template_title_row{}", i)) {
 			ui.next({width = ui.text_size(), height = ui.text_size(), text_pad = 0})
@@ -853,12 +893,16 @@ template_card :: proc(app: ^App, t: Gallery_Entry, i: int, current: string, em: 
 		if t.parent != "" { weak(fmt.temp("Extends {}.", gallery_title(app, t.parent)), fmt.temp("template_parent{}", i)) }
 		ui.spacer(ui.px(em * 0.6))
 		if t.ref != current {
-			if ui.button(fmt.temp("template_use{}", i), "Start from this one", o = { size = .Small }).clicked {
+			if template_start_button(fmt.temp("template_use{}", i)) {
 				layer_set_template(&app.draft, t.ref)
 				draft_changed(app)
 			}
 		}
 	}
+}
+
+template_start_button :: proc(id: string) -> bool {
+	return ui.button(id, "Start from this one", o = {size = .Small}).clicked
 }
 
 ////////////////////////////////

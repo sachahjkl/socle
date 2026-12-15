@@ -32,6 +32,17 @@ Nixpkgs configuration can leave a declared option without a value.
 The index does not say which package has a window. The first view is a list of popular apps that socle's library
 keeps, with icons and categories ("Internet", "Office", "Graphics", "Games"). The search covers every package.
 
+## Atelier
+
+Atelier is a group of nine system apps, each with its own flake package and boolean option. Paravent enables the
+options by default. A person's layer can turn any of them off, and another desktop can turn any of them on.
+Atelier is the name of the group and links to the showcase. There is no separate Atelier package or private
+package catalogue.
+
+`assets/atelier.json` is the list for Nix and the window. A name identifies the option and its flake input.
+Each logo selects a cell of one embedded image. The Nix module declares options and resolves packages from the
+same entries. It reports an unavailable package before any build. The desktop module alone assigns session roles.
+
 ## Refused
 
 - **A guess of the graphical packages** from names or dependencies: wrong too often.

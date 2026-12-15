@@ -47,6 +47,13 @@ build/trame cdp --port 9333 wait-for socle , click --name about , idle , shot ab
 
 On a machine with no graphics card, point `VK_DRIVER_FILES` at Mesa's software driver (`lvp_icd.x86_64.json`).
 
+The Paravent mark in `assets/pictures/paravent.png` comes from `assets/logo.svg` in the upstream Paravent
+repository (MIT). Render it to 256 × 256 pixels with `rsvg-convert`. The Atelier and program marks come from the
+64-pixel PNGs in their repositories, and the Froment Software mark comes from Atelier's assets. Pack the program
+logos into one row of 64-pixel cells in the order of `logo` in `assets/atelier.json`.
+The Kernel preview comes from Paravent's public screenshots. The card draws it up to 320 × 200 pixels.
+Other desktops use Lucide glyphs.
+
 ## Installer navigation
 
 Use Tab and Shift+Tab to select a button. Press Enter to activate it.

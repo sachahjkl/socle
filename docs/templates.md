@@ -7,6 +7,7 @@ the template's: change the template, and what you set is kept.
 
 | Template | What it gives |
 |---|---|
+| Paravent | The Paravent desktop, Firefox and nine Atelier apps |
 | Family desktop | A browser, an office suite, games and printing, on GNOME |
 | Gaming machine | Family desktop, with Steam, controllers and the Plasma desktop |
 | Developer workstation | Editors, containers, Git and the usual tools, on COSMIC |
@@ -15,8 +16,8 @@ the template's: change the template, and what you set is kept.
 | A developer's terminal (home) | Git, a prompt, direnv and the searching tools |
 | Just my apps (home) | Your apps and Socle |
 
-To change template, open **Templates** and click **Start from this one**. The review shows the change. A template can
-extend another one: Gaming machine extends Family desktop.
+To change template, open **Templates** and select Paravent or click **Start from this one** on another template.
+The review shows the change. A template can extend another one: Gaming machine extends Family desktop.
 
 ## Save your own
 

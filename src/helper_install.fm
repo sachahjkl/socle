@@ -179,7 +179,14 @@ install_build :: proc(target, store: string, extra: ..string) -> string {
 	// and "local" open a local store as the new disk's is, and nix takes nothing from them: everything was built again)
 	// (and all of it: NixOS's small derivations say allowSubstitutes = false, and building them needs a whole stdenv)
 	if store != "" {
-		_ = collections.append_slice(&cmd, []string {"--store", store, "--extra-substituters", "daemon?trusted=1", "--option", "always-allow-substitutes", "true"})
+		// The build runs before the installed system's daemon can read its Nix settings.
+		cache, _ := json.parse(#load("../assets/froment-cache.json", string), allocator = context.temp_allocator)
+		_ = collections.append_slice(&cmd, []string {
+				"--store", store,
+				"--extra-substituters", fmt.temp("daemon?trusted=1 {}", str(at(cache, {"url"}))),
+				"--extra-trusted-public-keys", str(at(cache, {"key"})),
+				"--option", "always-allow-substitutes", "true",
+			})
 	}
 	_ = collections.append(&cmd, target)
 	log: Nix_Log
