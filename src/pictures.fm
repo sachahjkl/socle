@@ -11,14 +11,14 @@ lucide :: #import "trame:lucide"
 #import "trame:ui"
 
 Picture_Asset :: enum {
-	Socle, Paravent, Paravent_Kernel, Froment, Atelier, Atelier_Programs, Popular_Programs, Flathub,
+	Socle, Paravent, Paravent_Modus, Froment, Atelier, Atelier_Programs, Popular_Programs, Flathub,
 	Plasma, KDE, COSMIC_Dark, COSMIC_Light, Plasma_Desktop, GNOME_Desktop, COSMIC_Desktop,
 }
 
 PICTURE_FILES := [Picture_Asset][]u8 {
 	.Socle = APP_LOGO_128,
 	.Paravent = #load("../assets/pictures/paravent.png"), .Froment = #load("../assets/pictures/froment.png"),
-	.Paravent_Kernel = #load("../assets/pictures/paravent-kernel.jpg"),
+	.Paravent_Modus = #load("../assets/pictures/paravent-modus.jpg"),
 	.Atelier = #load("../assets/pictures/atelier.png"),
 	.Atelier_Programs = #load("../assets/pictures/atelier-programs.png"),
 	.Popular_Programs = #load("../assets/pictures/popular-apps.png"),
@@ -176,7 +176,7 @@ Desktop_Choice :: struct {
 }
 
 DESKTOP_CHOICES := [5]Desktop_Choice {
-	{"paravent", "Paravent", "A taskbar, a Start menu and windows you can group in tabs.", Picture_Asset.Paravent, nil, .Paravent_Kernel, FROMENT_MAKER},
+	{"paravent", "Paravent", "A taskbar, a Start menu and windows you can group in tabs.", Picture_Asset.Paravent, nil, .Paravent_Modus, FROMENT_MAKER},
 	{"plasma", "Plasma", "A panel, an app menu and controls to customise the desktop.", Picture_Asset.Plasma, nil, .Plasma_Desktop, {"KDE", "https://kde.org", Picture_Asset.KDE}},
 	{"gnome", "GNOME", "An Activities overview for apps and windows, with dynamic workspaces.", lucide.PANEL_TOP, nil, .GNOME_Desktop, {"The GNOME Project", "https://gnome.org", nil}},
 	{"cosmic", "COSMIC", "A dock and app launcher, with optional automatic window tiling.", Picture_Asset.COSMIC_Dark, .COSMIC_Light, .COSMIC_Desktop, {"System76", "https://system76.com", nil}},

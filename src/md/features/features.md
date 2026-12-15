@@ -71,7 +71,7 @@ lists the same accounts. A template with no accounts evaluates without a greeter
 installer supplies the first account before it builds the system. Keep Paravent's own compositor package and
 Nixpkgs pin so the installed package matches the upstream build.
 
-The dark setting chooses Paravent's initial Kernel GTK theme. Paravent keeps its shell appearance and idle settings in
+The dark setting chooses Paravent's initial Modus GTK theme. Paravent keeps its shell appearance and idle settings in
 each person's Control Panel. No system option sets those preferences, and the greeter has no automatic login.
 The Desktop page shows the GTK control and omits the unsupported controls when Paravent is selected.
 

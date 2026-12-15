@@ -66,7 +66,7 @@ Each output contains `desktop.png`. Resize it for the app without cropping:
 magick desktop.png -resize 400x -sampling-factor 4:4:4 -quality 86 -strip desktop.jpg
 ```
 
-Use the full Kernel frame from Paravent, then apply the same resize. The app decodes the pictures on a worker.
+Use the full Modus frame from Paravent, then apply the same resize. The app decodes the pictures on a worker.
 
 The Flathub mark is from the Flathub team's
 [mini logo](https://github.com/flathub/website/blob/main/frontend/public/img/logo/flathub-logo-mini.svg).

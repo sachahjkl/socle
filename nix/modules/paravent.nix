@@ -41,8 +41,8 @@ in {
         users = accounts;
         gtkTheme.name =
           if desktop.dark
-          then "Kernel-dark"
-          else "Kernel";
+          then "Modus-dark"
+          else "Modus";
         environment.PARAVENT_TERMINAL = terminal;
         fileManagerEntry = lib.mkIf (!(atelierPackages ? classeur)) "thunar.desktop";
         programs = lib.mkMerge [
