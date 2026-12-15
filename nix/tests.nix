@@ -296,13 +296,12 @@ in {
         imports = [
           installDisk
           (modulesPath + "/profiles/installation-device.nix")
-          (modulesPath + "/../tests/common/auto-format-root-device.nix")
         ];
         # (the installer runs from a small second disk: the target's disk is /dev/vda while it installs and after)
         virtualisation = {
           emptyDiskImages = [2048];
           rootDevice = "/dev/vdb";
-          # (made at the first start, by systemd's stage 1 or by the common module's script)
+          # (made at the first start, by systemd's stage 1)
           fileSystems."/".autoFormat = true;
           additionalPaths =
             sources
