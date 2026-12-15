@@ -91,8 +91,11 @@ nix build .#tests.switch    # a try that goes back by itself, a keep, a revert, 
 nix build .#tests.install   # a folder installed on an empty disk, the disk started, then a takeover of it
 nix build .#tests.image     # the Desktop ISO started on UEFI: the installer's window in sway
 nix build .#tests.flathub   # the Flatpak remote and key registered before any network access
+nix build .#tests.paravent  # sign in through the graphical greeter and open an Atelier app
 nix build .#iso-desktop .#iso-minimal   # the live images, as a release publishes them
 ```
+
+`tests.paravent` writes `greeter.png` and `desktop.png` to its Nix output.
 
 ## A change
 

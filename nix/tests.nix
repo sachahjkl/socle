@@ -129,6 +129,88 @@
 in {
   desktop-pictures = import ./desktop-pictures.nix {inherit pkgs lib;};
 
+  paravent = pkgs.testers.runNixOSTest {
+    name = "socle-paravent";
+    enableOCR = true;
+    node.pkgsReadOnly = false;
+    nodes.machine = {
+      imports =
+        (socleLib.configuration {
+          inputs = inputs // {socle = self;};
+          root = ../tests/bare;
+          system = {
+            socle = 1;
+            template = "socle#paravent";
+            values = {
+              socle = {
+                people.ada = {
+                  description = "Ada Lovelace";
+                  admin = true;
+                };
+                flathub.enable = true;
+              };
+              system.stateVersion = "26.11";
+              users.users.ada.initialPassword = "secret1";
+            };
+          };
+        })
+        .socleModules
+        .test;
+      networking.hostName = lib.mkForce "machine";
+      virtualisation = {
+        memorySize = 4096;
+        cores = 4;
+        qemu.options = ["-vga none" "-device virtio-vga,xres=1280,yres=800"];
+      };
+    };
+    testScript = ''
+      from datetime import timedelta
+      from shlex import quote
+
+      def user(command: str) -> str:
+          return (
+              "runuser -u ada -- env XDG_RUNTIME_DIR=/run/user/$(id -u ada) "
+              "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u ada)/bus " + command
+          )
+
+      machine.wait_for_unit("greetd.service", timeout=timedelta(minutes=2))
+      greeter = "pgrep -u greeter -f 'paravent-shell greeter'"
+      machine.wait_until_succeeds(greeter + " || pgrep -u greeter -x agreety", timeout=timedelta(minutes=2))
+      if machine.execute(greeter)[0] != 0:
+          machine.screenshot("greeter-fallback")
+          print(machine.succeed("journalctl -b -t paravent-greeter --no-pager"))
+          raise AssertionError("Paravent fell back to the text greeter")
+      machine.wait_for_text("Ada Lovelace", timeout=timedelta(minutes=2))
+      machine.screenshot("greeter")
+      machine.send_chars("secret1")
+      machine.send_key("ret")
+
+      machine.wait_until_succeeds("pgrep -u ada -f '^([^ ]*/)?(shoji_wm|[.]shoji_wm-unwrapped)( |$)'",
+                                  timeout=timedelta(minutes=2))
+      machine.wait_until_succeeds("pgrep -u ada -f '^([^ ]*/)?(paravent-shell|[.]paravent-shell-wrapped)( |$)'",
+                                  timeout=timedelta(minutes=2))
+      machine.wait_until_succeeds(user("systemctl --user is-active graphical-session.target"),
+                                  timeout=timedelta(minutes=2))
+      machine.succeed("flatpak remotes --system --columns=name | grep -qx flathub")
+
+      # Use the graphical session's environment rather than a new login shell.
+      shell = "/run/current-system/sw/bin/bash --noprofile --norc -c "
+      programs = "papier classeur cliche inspecteur feuille plume galerie ardoise tower"
+      check_path = f"for app in {programs}; do command -v \"$app\" || exit 1; done"
+      machine.succeed(user("systemd-run --user --wait --pipe --collect -- " + shell + quote(check_path)))
+
+      machine.succeed(user("sh -c 'printf \"Atelier test window\\n\" >/tmp/socle-vm.txt'"))
+      machine.succeed(user("systemd-run --user --collect -- " + shell + quote("exec plume /tmp/socle-vm.txt")))
+      machine.wait_for_text("Atelier test window", timeout=timedelta(minutes=2))
+      machine.screenshot("desktop")
+
+      failed = "list-units --failed --no-legend --plain --no-pager"
+      system_failed = machine.succeed("systemctl " + failed).strip()
+      session_failed = machine.succeed(user("systemctl --user " + failed)).strip()
+      assert not system_failed and not session_failed, f"Failed system units: {system_failed}\nFailed user units: {session_failed}"
+    '';
+  };
+
   switch = pkgs.testers.runNixOSTest {
     name = "socle-switch";
     # (the machine's Nixpkgs is its own, as on a real system: its apps accept their licences one by one)

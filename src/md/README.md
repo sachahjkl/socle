@@ -80,6 +80,8 @@ These tests come before any window, because each one can break the design:
   `toplevel` with `nix build`, without the socle program.
 - **The revert.** In a virtual machine (opt-in): a try that breaks the network, no "Keep", and the machine runs the
   previous version after the countdown.
+- **The Paravent session.** The opt-in VM boots the shipped template with a person and Flathub.
+  It types the password into the greeter and checks the programs and failed units in the resulting session.
 
 ## File Index
 

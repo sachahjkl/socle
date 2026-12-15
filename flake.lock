@@ -2317,11 +2317,11 @@
         "shojiwm": "shojiwm"
       },
       "locked": {
-        "lastModified": 1797324153,
-        "narHash": "sha256-RuCgfW9f1+F5J98FU02I/niRnLCXptVm38YEHbNBabo=",
+        "lastModified": 1797330841,
+        "narHash": "sha256-ujgp/KhM29hLBwDBJ7f1Pk3wHTEiQzy37i3NCF5O+2M=",
         "owner": "sachahjkl",
         "repo": "paravent",
-        "rev": "61e826b2eb7954df3ce52ca3a2580462f527ed28",
+        "rev": "4dc804e47586ad51476c348d48db10aff8b39a81",
         "type": "github"
       },
       "original": {
