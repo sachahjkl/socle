@@ -3,6 +3,21 @@
 All notable changes to socle are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the versions follow [semantic versioning](https://semver.org/).
 
+## [0.15.0] - 2026-12-15 10:50
+
+### Added
+- **Flathub app store.** New desktop installs offer Bazaar. Turn off the store at setup or from Apps.
+- **Paravent and desktop previews.** Compare Paravent, Plasma, GNOME and COSMIC in compact cards with previews and maker links. Open Session from the Desktop header.
+- **Atelier apps.** Add or remove each Froment Software app from the Apps page on any desktop.
+
+### Changed
+- **New systems and homes use 26.11.** Socle now starts them with matching Nixpkgs and Home Manager releases.
+- **App icons.** Recognise popular apps by their icons in Apps and the installer, even when offline.
+- **Template and Overview cards.** Compare templates in one list in the installer and one grid in Templates. Overview cards align in equal columns.
+
+### Fixed
+- **socle can install and apply changes on NixOS 26.11 again.** Version 0.14.0 could not get administrator rights, so the installer and "Apply" failed. A system installed with 0.14.0 needs one command in a terminal, the last time: `cd /etc/socle && nix flake update socle && sudo nixos-rebuild switch --flake .`
+
 ## [0.14.0] - 2026-12-12 23:11
 
 ### Added
@@ -159,6 +174,7 @@ and the versions follow [semantic versioning](https://semver.org/).
 - **The site and the film**: socle.froment.software presents socle with a film of its window, driven as a person uses it.
 - **The design of socle**: what it does and how, in the intent (src/md), with ten mockups of its screens and its mark.
 
+[0.15.0]: https://github.com/sachahjkl/socle/releases/tag/v0.15.0
 [0.14.0]: https://github.com/sachahjkl/socle/releases/tag/v0.14.0
 [0.13.0]: https://github.com/sachahjkl/socle/releases/tag/v0.13.0
 [0.12.6]: https://github.com/sachahjkl/socle/releases/tag/v0.12.6
