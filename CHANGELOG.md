@@ -3,6 +3,17 @@
 All notable changes to socle are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the versions follow [semantic versioning](https://semver.org/).
 
+## [0.15.1] - 2026-12-16 23:17
+
+### Changed
+- **Formula diagnostics.** Builds now report all Formula diagnostics as errors in the project’s sources and tools.
+- **Paravent's newest version.** New installs get its Wi-Fi panel, tiling, ten workspaces, battery charge and the i3 look. Its default theme is now called Modus.
+
+### Fixed
+- **Window size on Wayland**: the window contents keep the correct size when you switch between tiled and floating layouts.
+- **Build with current Formula syntax.** Socle and its build tool use Trame 0.427.2 and a Formula compiler that fixes incorrect floating-point results on AMD64.
+- **Updates download instead of compiling.** Every system that socle manages now uses cache.froment.software. Before, only systems with Paravent or an Atelier app did, and the others compiled each new version of socle.
+
 ## [0.15.0] - 2026-12-15 10:50
 
 ### Added
@@ -174,6 +185,7 @@ and the versions follow [semantic versioning](https://semver.org/).
 - **The site and the film**: socle.froment.software presents socle with a film of its window, driven as a person uses it.
 - **The design of socle**: what it does and how, in the intent (src/md), with ten mockups of its screens and its mark.
 
+[0.15.1]: https://github.com/sachahjkl/socle/releases/tag/v0.15.1
 [0.15.0]: https://github.com/sachahjkl/socle/releases/tag/v0.15.0
 [0.14.0]: https://github.com/sachahjkl/socle/releases/tag/v0.14.0
 [0.13.0]: https://github.com/sachahjkl/socle/releases/tag/v0.13.0
