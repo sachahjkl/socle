@@ -69,7 +69,7 @@ draft_debug :: proc(app: ^App) {
 	// (sections last: an unindented item after a section looks like a misaligned child of it)
 	if debug.section("Changes", open = false) {
 		for c, i in collections.to_slice(&app.changes) {
-			if i >= LIST_MAX { break }
+			if i >= LIST_MAX do break
 			watch_val(fmt.temp("{}", i), fmt.temp("{}: {}", c.page, c.text))
 		}
 	}

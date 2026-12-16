@@ -22,7 +22,7 @@ export_of_committed :: proc() -> Template_Export {
 	committed := layer_parse(COMMITTED)
 	defer layer_destroy(&committed)
 	values, parent := export_of(committed, nil)
-	return {name = "my-desktop", title = "My desktop", description = "The family's desktop, with Krita and no printer.", target = .System, parent = clone_str(parent, context.temp_allocator), values = values}
+	return {name = "my-desktop", title = "My desktop", description = "The family's desktop, with Krita and no printer.", target = .System, parent = clone_str(parent, context.temp_allocator), .values}
 }
 
 // The export writes tests/template to the byte: the folder that the Nix check `exported` starts a system from.
@@ -72,10 +72,10 @@ export_leaves_no_empty_object :: proc(t: ^testing.T) {
 	tree := json_obj_make(context.temp_allocator)
 	json_obj_set(&tree, "socle", json.Integer(1))
 	json_obj_set(&tree, "values", values)
-	testing.expect_value(t, layer_text(Layer {tree = tree}, context.temp_allocator), "{\n  \"socle\": 1,\n  \"values\": {}\n}\n")
+	testing.expect_value(t, layer_text(Layer {.tree}, context.temp_allocator), "{\n  \"socle\": 1,\n  \"values\": {}\n}\n")
 	// (a text that holds braces keeps them)
 	json_obj_set(&tree, "values", json.String(`a { } "and" b`))
-	testing.expect(t, strings.contains(layer_text(Layer {tree = tree}, context.temp_allocator), `"a { } \"and\" b"`))
+	testing.expect(t, strings.contains(layer_text(Layer {.tree}, context.temp_allocator), `"a { } \"and\" b"`))
 }
 
 @(test)
@@ -89,7 +89,7 @@ a_template_link_is_checked_and_becomes_an_input :: proc(t: ^testing.T) {
 	_, _, why = template_link("ftp://x#y")
 	testing.expect(t, why != "", "a link is a flake's address")
 	inputs := [3]Input {{"nixpkgs", NIXPKGS_URL}, {"socle", SOCLE_URL}, {template_input("my-desktop"), "github:ada/desktops"}}
-	flake  := flake_text(inputs[:], context.temp_allocator)
+	flake  := flake_text(inputs, context.temp_allocator)
 	testing.expect(t, strings.contains(flake, `template-my-desktop.url = "github:ada/desktops";`))
 	// (a new folder's flake: its two inputs, socle's Nixpkgs followed)
 	testing.expect(t, strings.contains(flake_text(inputs[:2], context.temp_allocator), `inputs.nixpkgs.follows = "nixpkgs";`))

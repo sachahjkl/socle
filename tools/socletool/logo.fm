@@ -16,7 +16,7 @@ toolbox :: #import "trame:toolbox"
 
 LOGO_DIR :: "assets"
 LOGO_MASTER :: 1024
-LOGO_SIZES := [5]int {16, 32, 64, 128, 256}
+LOGO_SIZES := [16, 32, 64, 128, 256]
 LOGO_ICO :: "assets/socle.ico"
 // The drawing's own units: a square of LOGO_UNITS, scaled to the canvas.
 LOGO_UNITS :: f32(512.0)
@@ -130,9 +130,9 @@ raised :: proc(c: ^paint.Canvas, foot: [][2]f32, look: Lambda_Look) {
 		dx, dy  := b[0] - a[0], b[1] - a[1]
 		outward := area > 0 ? [2]f32 {dy, -dx}: [2]f32 {-dy, dx}
 		// (a wall whose outside points up the screen is behind its lambda: the top covers it)
-		if outward[1] <= 0 { continue }
+		if outward[1] <= 0 do continue
 		quad := [4][2]f32 {a, b, {b[0] + up[0], b[1] + up[1]}, {a[0] + up[0], a[1] + up[1]}}
-		face(c, quad[:], outward[0] < 0 ?look.lit: look.shade)
+		face(c, quad, outward[0] < 0 ?look.lit: look.shade)
 	}
 
 	top, _ := memory.make_slice([2]f32, len(foot), context.temp_allocator)
@@ -160,9 +160,9 @@ logo_draw :: proc(pixels, _: int) -> paint.Canvas {
 		left_q  := [4][2]f32 {{x - w, y}, {x, y + h}, {x, y + h + t}, {x - w, y + t}}
 		right_q := [4][2]f32 {{x, y + h}, {x + w, y}, {x + w, y + t}, {x, y + h + t}}
 		top_q   := [4][2]f32 {{x, y - h}, {x + w, y}, {x, y + h}, {x - w, y}}
-		face(&c, left_q[:], s.left)
-		face(&c, right_q[:], s.right)
-		face(&c, top_q[:], s.top)
+		face(&c, left_q, s.left)
+		face(&c, right_q, s.right)
+		face(&c, top_q, s.top)
 	}
 
 	// (the top face is a square of half side half/sqrt(2) before the projection: its inscribed circle holds the flake)
@@ -193,7 +193,7 @@ logo_draw :: proc(pixels, _: int) -> paint.Canvas {
 	// overlapping on the platform, so a high one's walls cover its low neighbours, and a low one never rises in front
 	// of a high one's top)
 	slice.sort_by(items, proc(a, b: Placed) -> bool {
-			if a.look.height != b.look.height { return a.look.height < b.look.height }
+			if a.look.height != b.look.height do return a.look.height < b.look.height
 			return a.front < b.front
 		})
 

@@ -9,7 +9,6 @@
 fmt :: #import "std:format"
 #import "std:memory"
 #import "std:os"
-#import "std:strings"
 #import "trame:ui"
 
 // The folder of a home, written in `dir`: "" or what went wrong.
@@ -17,7 +16,7 @@ home_write :: proc(dir, template, user, home_dir, host, socle_url: string) -> st
 	if os.exists(join(dir, "flake.nix")) { return fmt.temp("{} holds a configuration already", dir) }
 
 	for d in ([2]string { join(dir, "socle", "homes"), join(dir, "custom") }) {
-		if os.make_directory_all(d) != .None { return fmt.temp("{} cannot be made", d) }
+		if os.make_directory_all(d) != .None do return fmt.temp("{} cannot be made", d)
 	}
 
 	person := layer_parse("")
@@ -59,7 +58,7 @@ Home_Start :: struct { app: ^App, folder, template, why: string }
 
 // The person's home started from `ref`: its folder written, then read as any folder.
 home_setup_start :: proc(app: ^App, ref: string) {
-	if app.loading { return }
+	if app.loading do return
 	app.loading = true
 	ui.task(&app.main.state, proc(d: rawptr) {
 			h        := (^Home_Start)(d)
@@ -75,5 +74,5 @@ home_setup_start :: proc(app: ^App, ref: string) {
 			else { load_start(app) }
 			free_str(h.folder); free_str(h.template); free_str(h.why)
 			memory.free(h)
-		}, alloc_clone(Home_Start { app = app, folder = clone_str(app.folder), template = clone_str(ref) }), proc(d: rawptr) { memory.free((^Home_Start)(d)) })
+		}, alloc_clone(Home_Start { .app, folder = clone_str(app.folder), template = clone_str(ref) }), proc(d: rawptr) { memory.free((^Home_Start)(d)) })
 }

@@ -5,7 +5,6 @@
 
 #import "std:collections"
 fmt :: #import "std:format"
-#import "std:slice"
 #import "std:strings"
 time :: #import "std:temporal"
 lucide :: #import "trame:lucide"
@@ -89,7 +88,7 @@ zone_picker :: proc(app: ^App, current: string, changed_mark: bool, em: f32) -> 
 @(private = "file")
 zone_line :: proc(app: ^App, zone: string) -> string {
 	e, ok := zone_entry(app, zone != "" ?zone: "UTC")
-	if !ok { return "" }
+	if !ok do return ""
 	now     := time.instant_now()
 	t       := time.instant_add(now, time.from_seconds(i64(e.offset)))
 	h, m, s := time.clock(t)
@@ -101,7 +100,7 @@ zone_line :: proc(app: ^App, zone: string) -> string {
 // A zone of the index by its name: the entries are in the order of their names.
 @(private = "file")
 zone_entry :: proc(app: ^App, name: string) -> (Entry, bool) {
-	if app.zones.state != .Ready { return {}, false }
+	if app.zones.state != .Ready do return {}, false
 	entries := collections.to_slice(&app.zones.entries)
 	lo, hi  := 0, len(entries)
 
@@ -121,7 +120,7 @@ zone_hits :: proc(app: ^App, current: string, em: f32) -> (picked: string, ok: b
 	query, _ := strings.to_lower(strings.trim_space(ui.line_edit_string(&app.zone_search)), context.temp_allocator)
 	// (an empty query too: its answer empties the hits, so a new query never shows the hits of one before it)
 	index_search(app, &app.zones, query)
-	if query == "" { return "", false }
+	if query == "" do return "", false
 	ui.spacer(ui.px(em * 0.6))
 	switch app.zones.state {
 	case .Absent, .Building:
@@ -137,7 +136,7 @@ zone_hits :: proc(app: ^App, current: string, em: f32) -> (picked: string, ok: b
 		}
 		if ui.list_card("###zone_hits") {
 			for e, i in hits {
-				if i >= ZONE_HITS { break }
+				if i >= ZONE_HITS do break
 				on := e.key == current
 				if ui.button(fmt.temp("zone_hit{}", i), fmt.temp("{}  ·  {}", e.key, e.name), o = { face = ui.Button_Face.Row, selected = on, width = ui.fill(), left = true }).clicked && !on {
 					picked, ok = e.key, true

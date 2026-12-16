@@ -72,7 +72,7 @@ inputs_read :: proc(folder: string) -> []Input {
 	rank :: proc(n: string) -> int { return n == "nixpkgs" ?0: n == "socle" ?1: 2 }
 	sl := collections.to_slice(&out)
 	slice.sort_by(sl, proc(a, b: Input) -> bool {
-			if rank(a.name) != rank(b.name) { return rank(a.name) < rank(b.name) }
+			if rank(a.name) != rank(b.name) do return rank(a.name) < rank(b.name)
 			return a.name < b.name
 		})
 	return sl
@@ -111,7 +111,7 @@ template_input :: proc(name: string) -> string {
 // person's layer names, or why it failed.
 template_add :: proc(folder, link: string) -> (ref, why: string) {
 	url, name, bad := template_link(link)
-	if bad != "" { return "", bad }
+	if bad != "" do return "", bad
 	input  := template_input(name)
 	inputs := collections.array_make(Input, 0, context.temp_allocator)
 
@@ -162,11 +162,11 @@ export_of :: proc(committed: Layer, template: json.Value) -> (values: json.Value
 // `v` without the objects left empty (socle with no more people in it): a layer says only what it sets.
 json_prune :: proc(v: json.Value) -> json.Value {
 	o, ok := v.(json.Object)
-	if !ok { return v }
+	if !ok do return v
 	empty := collections.array_make(string, 0, context.temp_allocator)
 
 	for &entry in json.object_entries(&o) {
-		if entry.state != .Occupied { continue }
+		if entry.state != .Occupied do continue
 		entry.value = json_prune(entry.value)
 		if c, is := entry.value.(json.Object); is && json.object_len(&c) == 0 { _ = collections.append(&empty, entry.key) }
 	}
@@ -180,10 +180,10 @@ json_prune :: proc(v: json.Value) -> json.Value {
 json_merge :: proc(base, over: json.Value) -> json.Value {
 	b, bo := base.(json.Object)
 	v, vo := over.(json.Object)
-	if !bo || !vo { return over }
+	if !bo || !vo do return over
 
 	for entry in json.object_entries(&v) {
-		if entry.state != .Occupied { continue }
+		if entry.state != .Occupied do continue
 		if existing, has := json.object_get(&b, entry.key); has {
 			merged := json_merge(existing, entry.value)
 			slot   := json_obj_get_ptr(&b, entry.key)
@@ -210,7 +210,7 @@ template_export :: proc(dir: string, e: Template_Export) -> string {
 	tree         := json_obj_make(context.temp_allocator)
 	json_obj_set(&tree, "socle", json.Integer(1))
 	json_obj_set(&tree, "values", e.values)
-	layer := Layer {tree = tree}
+	layer := Layer {.tree}
 	writes := [4][2]string {
 		{join(dir, "flake.nix"), fmt.temp(TEMPLATE_FLAKE, e.name, e.name)},
 		{join(dir, "template.json"), meta_text},

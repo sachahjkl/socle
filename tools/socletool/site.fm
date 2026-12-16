@@ -36,7 +36,7 @@ site_run :: proc(args: []string, user: rawptr) -> cli.Exit {
 	what    := len(args) > 0 ?args[0]: ""
 	switch what {
 	case "build":
-		if len(args) != 3 { break }
+		if len(args) != 3 do break
 		if made := toolkit.run_with(args, toolkit.user); made != .Done { return made }
 		return toolbox.done(docs_build("docs", args[2]))
 	case "check":

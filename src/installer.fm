@@ -100,12 +100,12 @@ Installer :: struct {
 }
 
 installer_page :: proc(ins: ^Installer) -> Install_Page {
-	if ins.wizard.finished { return .Installing }
+	if ins.wizard.finished do return .Installing
 	return Install_Page(ins.wizard.page)
 }
 
 installer_skips :: proc(ins: ^Installer, page: Install_Page) -> bool {
-	if page == .Network { return ins.online }
+	if page == .Network do return ins.online
 	if page == .Apps {
 		gallery := collections.to_slice(&ins.gallery)
 		return ins.template >= len(gallery) || !template_has_desktop(gallery[ins.template])
@@ -126,12 +126,12 @@ installer_open :: proc(app: ^App) {
 		installer_demo_machine(ins)
 		return
 	}
-	ui.task(&app.main.state, machine_work, machine_done, alloc_clone(Machine_Read { app = app }), proc(d: rawptr) { memory.free((^Machine_Read)(d)) })
+	ui.task(&app.main.state, machine_work, machine_done, alloc_clone(Machine_Read { .app }), proc(d: rawptr) { memory.free((^Machine_Read)(d)) })
 }
 
 installer_close :: proc(app: ^App) {
 	ins := app.installer
-	if ins == nil { return }
+	if ins == nil do return
 	free_str(ins.zone)
 	wifis_clear(&ins.wifis)
 	collections.destroy(&ins.wifis)
@@ -208,15 +208,15 @@ machine_done :: proc(data: rawptr, _: u64) {
 disks_read :: proc() -> collections.Array(Disk_Info) {
 	out := collections.array_make(Disk_Info)
 	r   := run({"lsblk", "-J", "-b", "-o", "PATH,SIZE,MODEL,TYPE,MOUNTPOINTS,ID-LINK"}, allocator = context.temp_allocator)
-	if !r.ok { return out }
+	if !r.ok do return out
 	v, err := json.parse(r.stdout, allocator = context.temp_allocator)
-	if err.kind != .None { return out }
+	if err.kind != .None do return out
 	devs := arr(at(v, {"blockdevices"}))
 
 	for d in json.array_slice(&devs) {
-		if str(at(d, { "type" })) != "disk" { continue }
+		if str(at(d, { "type" })) != "disk" do continue
 		path := str(at(d, {"path"}))
-		if strings.contains(path, "zram") { continue }
+		if strings.contains(path, "zram") do continue
 		info     := Disk_Info {model = clone_str(strings.trim_space(str(at(d, {"model"})))), size = i64(num(at(d, {"size"})))}
 		link     := str(at(d, {"id-link"}))
 		info.path = link != "" ?fmt.to_string("/dev/disk/by-id/{}", link): clone_str(path)
@@ -236,11 +236,11 @@ disks_read :: proc() -> collections.Array(Disk_Info) {
 mounted_in :: proc(d: json.Value) -> bool {
 	mps := arr(at(d, {"mountpoints"}))
 
-	for m in json.array_slice(&mps) { if str(m) != "" { return true } }
+	for m in json.array_slice(&mps) { if str(m) != "" do return true }
 
 	ch := arr(at(d, {"children"}))
 
-	for c in json.array_slice(&ch) { if mounted_in(c) { return true } }
+	for c in json.array_slice(&ch) { if mounted_in(c) do return true }
 
 	return false
 }
@@ -250,7 +250,7 @@ network_read :: proc() -> (online: bool, wifis: collections.Array(Wifi)) {
 	wifis = collections.array_make(Wifi)
 	c    := run({"nmcli", "-t", "-f", "CONNECTIVITY", "general"}, allocator = context.temp_allocator)
 	// (no NetworkManager: a wired machine set up by hand, or a test's; the install says if the network is missing)
-	if !c.ok { return true, wifis }
+	if !c.ok do return true, wifis
 	online = strings.trim_space(c.stdout) == "full"
 	l     := run({"nmcli", "-t", "-f", "SSID,SIGNAL,SECURITY", "device", "wifi", "list"}, allocator = context.temp_allocator)
 	rest  := l.stdout
@@ -272,13 +272,13 @@ network_read :: proc() -> (online: bool, wifis: collections.Array(Wifi)) {
 
 		_   = collections.append(&fields, strings.to_string(&b))
 		fs := collections.to_slice(&fields)
-		if len(fs) < 3 || fs[0] == "" { continue }
+		if len(fs) < 3 || fs[0] == "" do continue
 		signal, _ := strconv.parse_int(fs[1])
 		seen      := false
 
 		for w in collections.to_slice(&wifis) { seen ||= w.ssid == fs[0] }
 
-		if !seen { _ = collections.append(&wifis, Wifi { ssid = clone_str(fs[0]), signal = signal, secured = fs[2] != "" && fs[2] != "--" }) }
+		if !seen { _ = collections.append(&wifis, Wifi { ssid = clone_str(fs[0]), .signal, secured = fs[2] != "" && fs[2] != "--" }) }
 	}
 
 	return
@@ -306,7 +306,7 @@ zone_suggest :: proc(ins: ^Installer) {
 @(private = "file")
 machine_name :: proc(ins: ^Installer) -> string {
 	typed := strings.trim_space(ui.line_edit_string(&ins.machine))
-	if typed != "" { return typed }
+	if typed != "" do return typed
 	login := strings.trim_space(ui.line_edit_string(&ins.login))
 	return fmt.temp("{}-computer", login != "" ?login: "my")
 }
@@ -340,9 +340,9 @@ page_blocked :: proc(ins: ^Installer) -> string {
 	case .Language:
 		// (the language always gives a time zone: nothing to choose before going on)
 	case .Network:
-		if !ins.online { return "Connect to a network." }
+		if !ins.online do return "Connect to a network."
 	case .Disk:
-		if ins.disk < 0 { return "Choose the disk." }
+		if ins.disk < 0 do return "Choose the disk."
 		if ins.encrypt {
 			p := ui.line_edit_string(&ins.passphrase)
 			if len(p) < 8 { return "The passphrase needs 8 characters or more." }
@@ -353,7 +353,7 @@ page_blocked :: proc(ins: ^Installer) -> string {
 		probe := p
 		probe.disk, probe.template, probe.passphrase = "/dev/x", "socle#x", "--------"
 		if why := plan_check(probe); why != "" { return why }
-		if len(ui.line_edit_string(&ins.password)) == 0 { return "Choose a password." }
+		if len(ui.line_edit_string(&ins.password)) == 0 do return "Choose a password."
 		if ui.line_edit_string(&ins.password) != ui.line_edit_string(&ins.password2) { return "The two passwords differ." }
 	case .Template, .Apps, .Review, .Installing:
 	}
@@ -383,14 +383,14 @@ Install_Post :: struct { step: Install_Step, has_step: bool, progress: Progress 
 @(private = "file")
 installer_start :: proc(app: ^App) {
 	ins := app.installer
-	if ins.running { return }
+	if ins.running do return
 	ins.running, ins.done = true, false
 	ins.step = .Check
 	free_str(ins.why); ins.why = ""
 	free_str(ins.progress.doing); ins.progress = {}
 	ins.started_ms = ui.now_ms()
 	ins.attempt   += 1
-	if app.source == .Demo { return }
+	if app.source == .Demo do return
 	job, _      := memory.new(Install_Job)
 	job.app      = app
 	job.plan     = plan_clone(installer_plan(ins))
@@ -455,7 +455,7 @@ install_line :: proc(user: rawptr, text: string) {
 	j := (^Install_Job)(user)
 	if step, ok := install_step_of(text); ok {
 		post, _ := memory.new(Install_Post)
-		post^    = {step = step, has_step = true}
+		post^    = {.step, has_step = true}
 		if !ui.post(&j.app.main.state, install_post, post) { memory.free(post) }
 
 		for t in collections.to_slice(&j.tail) { free_str(t) }
@@ -465,7 +465,7 @@ install_line :: proc(user: rawptr, text: string) {
 	}
 	if nix_log_line(&j.log, text) {
 		now := f64(i64(time.monotonic_now())) / 1e6
-		if now - j.posted < 100 { return }
+		if now - j.posted < 100 do return
 		j.posted      = now
 		post, _      := memory.new(Install_Post)
 		post.progress = j.log.progress
@@ -523,7 +523,7 @@ DEMO_STEP_MS := [Install_Step]f64 {.Check = 900, .Disk = 1800, .Folder = 600, .H
 
 installer_step :: proc(app: ^App) {
 	ins := app.installer
-	if ins == nil || !ins.running || app.source != .Demo { return }
+	if ins == nil || !ins.running || app.source != .Demo do return
 	ui.keep_animating()
 	elapsed := ui.now_ms() - ins.started_ms
 	pos     := 0.0
@@ -623,7 +623,7 @@ wizard_steps :: proc(ins: ^Installer, em, width: f32) {
 		case p == page: state = .Active
 		case p < page: state = .Done
 		}
-		_ = collections.append(&steps, ui.Stepper_Step {label = INSTALL_PAGE_TITLES[p], state = state})
+		_ = collections.append(&steps, ui.Stepper_Step {label = INSTALL_PAGE_TITLES[p], .state})
 	}
 
 	ui.next({width = ui.fill()})
@@ -758,7 +758,7 @@ language_page :: proc(app: ^App, em: f32) {
 // installed machine reads.
 @(private = "file")
 keyboard_apply :: proc(app: ^App) {
-	if app.source == .Demo { return }
+	if app.source == .Demo do return
 	layout := clone_str(KEYBOARDS[app.installer.keyboard][1])
 	ui.task(&app.main.state, proc(d: rawptr) {
 			l := (^string)(d)
@@ -801,7 +801,7 @@ network_page :: proc(app: ^App, em: f32) {
 	if ui.button("wifi_connect", "Connect", o = { busy = ins.connecting, disabled = len(wifis) == 0 }).clicked { wifi_connect(app) }
 	ui.spacer(ui.px(em * 0.5))
 	if ui.button("network_again", "Look again", lucide.REFRESH_CW, { face = ui.Button_Face.Ghost }).clicked {
-		ui.task(&app.main.state, machine_work, machine_done, alloc_clone(Machine_Read { app = app }), proc(d: rawptr) { memory.free((^Machine_Read)(d)) })
+		ui.task(&app.main.state, machine_work, machine_done, alloc_clone(Machine_Read { .app }), proc(d: rawptr) { memory.free((^Machine_Read)(d)) })
 	}
 }
 
@@ -812,10 +812,10 @@ Wifi_Join :: struct { app: ^App, ssid, key, why: string }
 wifi_connect :: proc(app: ^App) {
 	ins   := app.installer
 	wifis := collections.to_slice(&ins.wifis)
-	if ins.connecting || ins.wifi >= len(wifis) { return }
+	if ins.connecting || ins.wifi >= len(wifis) do return
 	ins.connecting = true
 	j, _ := memory.new(Wifi_Join)
-	j^    = {app = app, ssid = clone_str(wifis[ins.wifi].ssid), key = clone_str(ui.line_edit_string(&ins.wifi_key))}
+	j^    = {.app, ssid = clone_str(wifis[ins.wifi].ssid), key = clone_str(ui.line_edit_string(&ins.wifi_key))}
 	ui.task(&app.main.state, proc(d: rawptr) {
 			j   := (^Wifi_Join)(d)
 			cmd := collections.array_make(string, 7, context.temp_allocator)
@@ -841,7 +841,7 @@ wifi_connect :: proc(app: ^App) {
 
 @(private = "file")
 disk_picture :: proc(d: Disk_Info) -> Picture {
-	if strings.has_prefix(d.path, "/dev/disk/by-id/usb-") { return lucide.USB }
+	if strings.has_prefix(d.path, "/dev/disk/by-id/usb-") do return lucide.USB
 	if strings.has_prefix(d.path, "/dev/nvme") || strings.has_prefix(d.path, "/dev/disk/by-id/nvme-") || strings.contains(d.model, "SSD") {
 		return lucide.MICROCHIP
 	}
@@ -852,7 +852,7 @@ disk_picture :: proc(d: Disk_Info) -> Picture {
 installer_radio :: proc(ins: ^Installer, id, label: string, value: ^int, index: int, em: f32) {
 	ui.next({width = ui.px(em * 3.2), height = ui.children_sum(), axis = .X, cross = .Center})
 	if ui.row(id = fmt.temp("###{}_slot", id)) {
-		if value == nil { return }
+		if value == nil do return
 		ui.a11y({name = label})
 		if ui.radio(fmt.temp("###{}", id), "", value, index) { ui.wizard_changed(&ins.wizard) }
 	}
@@ -983,7 +983,7 @@ review_page :: proc(app: ^App, em: f32) {
 install_template_summary :: proc(app: ^App, em, side: f32, apps_width: f32 = 0) {
 	ins     := app.installer
 	gallery := collections.to_slice(&ins.gallery)
-	if ins.template >= len(gallery) { return }
+	if ins.template >= len(gallery) do return
 	t         := gallery[ins.template]
 	show_apps := t.ref == PARAVENT_TEMPLATE && apps_width > 0
 	apps_inline := show_apps && apps_width >= em * 36
@@ -1033,7 +1033,7 @@ installing_page :: proc(app: ^App, em, width: f32) {
 	steps := collections.array_make(ui.Stepper_Step, 6, context.temp_allocator)
 
 	for s in Install_Step {
-		if s == .Done { continue }
+		if s == .Done do continue
 		state: ui.Stepper_State = .Pending
 		switch {
 		case ins.done || s < ins.step: state = .Done
@@ -1042,7 +1042,7 @@ installing_page :: proc(app: ^App, em, width: f32) {
 		}
 		detail := ""
 		if s == .Build && state == .Active { detail = install_progress_words(ins) }
-		_ = collections.append(&steps, ui.Stepper_Step {label = install_step_words(s), detail = detail, state = state})
+		_ = collections.append(&steps, ui.Stepper_Step {label = install_step_words(s), .detail, .state})
 	}
 
 	ui.next({width = ui.fill()})

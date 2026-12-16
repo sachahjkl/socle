@@ -6,8 +6,8 @@ time :: #import "std:temporal"
 @(private = "file")
 utc_time :: proc(year: i32, month, day, hour, minute, second: u8) -> time.Instant {
 	inst, _ := time.plain_date_time_to_instant_utc({
-			date = {year = year, month = month, day = day},
-			time = {hour = hour, minute = minute, second = second},
+			date = {.year, .month, .day},
+			time = {.hour, .minute, .second},
 		})
 	return inst
 }

@@ -53,8 +53,8 @@ review_compares_without_applying :: proc(t: ^testing.T) {
 	testing.expect(t, session.find(s, "settings_diff").size.y > 100, "the comparison has room for several lines")
 	session.click_text(s, "Side by side")
 
-	for i in 0..<10 {
-		if session.focused(s) == session.find(s, "settings_diff") { break }
+	for _ in 0..<10 {
+		if session.focused(s) == session.find(s, "settings_diff") do break
 		session.key(s, .Tab)
 	}
 

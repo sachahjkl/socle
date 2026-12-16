@@ -20,7 +20,7 @@ atelier_catalogue :: proc(texture: ^Picture_Texture, data: string = #load("../as
 		programs[i] = {
 			id    = clone_str(str(at(program, {"name"}))),
 			title = clone_str(str(at(program, {"title"}))),
-			logo  = {texture = texture, region = {{x, 0}, {x + 64, 64}}},
+			logo  = {.texture, region = {{x, 0}, {x + 64, 64}}},
 		}
 	}
 
@@ -41,9 +41,9 @@ atelier_on :: proc(app: ^App, id: string) -> bool {
 	env := text_at(app, "socle.desktop.environment")
 	if app.info != nil && env != str(at(app.info.effective, { "desktop", "environment" })) {
 		p := steps(path)
-		if v, ok := layer_get(app.machine, p).(json.Boolean); ok { return bool(v) }
-		if v, ok := layer_get(app.draft, p).(json.Boolean); ok { return bool(v) }
-		if v, ok := template_at(app, path).(json.Boolean); ok { return bool(v) }
+		if v, ok := layer_get(app.machine, p).(json.Boolean); ok { return v }
+		if v, ok := layer_get(app.draft, p).(json.Boolean); ok { return v }
+		if v, ok := template_at(app, path).(json.Boolean); ok { return v }
 		return env == "paravent"
 	}
 	return bool_at(app, path)
@@ -54,15 +54,14 @@ atelier_page_section :: proc(app: ^App, query: string, em, width: f32) {
 	matches := collections.array_make(Match, len(app.atelier), ui.frame_allocator())
 
 	for &p in app.atelier {
-		fact, ok := collections.get(&app.info.facts, atelier_path(p.id))
-		if !ok { continue }
+		fact := collections.get(&app.info.facts, atelier_path(p.id)) or_continue
 		if query == "" || contains_fold(p.title, query) || contains_fold(fact.description, query) {
 			_ = collections.append(&matches, Match {&p, fact.description})
 		}
 	}
 
 	count := matches.count
-	if count == 0 { return }
+	if count == 0 do return
 	if ui.card("", id = "###atelier_header") {
 		ui.next({width = ui.fill(), height = ui.children_sum(), axis = .X, cross = .Center})
 		if ui.row(id = "###atelier_title_row") {

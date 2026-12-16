@@ -18,10 +18,10 @@ program_icon_catalogue :: proc(texture: ^Picture_Texture) -> Program_Icons {
 
 	for row in json.array_slice(&apps) {
 		index := int(num(at(row, {"cell"})))
-		if index < 0 { continue }
+		if index < 0 do continue
 		x := f32(index * POPULAR_ICON_SIDE)
 		art := Program_Art {
-			cell  = {texture = texture, region = {{x, 0}, {x + POPULAR_ICON_SIDE, POPULAR_ICON_SIDE}}},
+			cell  = {.texture, region = {{x, 0}, {x + POPULAR_ICON_SIDE, POPULAR_ICON_SIDE}}},
 			light = bool_of(at(row, {"light"})),
 		}
 		_ = collections.set(&icons, clone_str(str(at(row, {"attr"}))), art)
@@ -40,7 +40,7 @@ program_tile :: proc(app: ^App, id, attr, title: string, em: f32) {
 	logo := collections.get_ptr(&app.program_icons, attr)
 	if logo == nil {
 		for &program in app.atelier {
-			if program.id != attr { continue }
+			if program.id != attr do continue
 			picture(app, id, &program.logo, math.round(em * 2.2))
 			return
 		}
@@ -50,7 +50,7 @@ program_tile :: proc(app: ^App, id, attr, title: string, em: f32) {
 	}
 	side        := math.round(em * 2.2)
 	bg: ui.Color = logo.light ? {0.037, 0.045, 0.065, 1}: {0.90, 0.92, 0.95, 1}
-	ui.next({width = ui.px(side), height = ui.px(side), radius = em * 0.5, bg = bg, axis = .X, cross = .Center})
+	ui.next({width = ui.px(side), height = ui.px(side), radius = em * 0.5, .bg, axis = .X, cross = .Center})
 	if ui.row(flags = { .Draw_Background }, id = id) {
 		ui.spacer(ui.fill())
 		picture(app, "app_picture", &logo.cell, math.round(em * 1.65))

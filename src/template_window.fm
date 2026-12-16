@@ -69,7 +69,7 @@ template_link_start :: proc(app: ^App) {
 	s := &app.templates
 	if app.source == .Demo { ui.announce(&app.announcer, .Info, "The demo starts from no link", "On a real system, the link's template becomes the one you start from."); return }
 	s.linking = true
-	j        := alloc_clone(Link_Job {app = app, folder = clone_str(app.folder), link = clone_str(ui.line_edit_string(&s.link))})
+	j        := alloc_clone(Link_Job {.app, folder = clone_str(app.folder), link = clone_str(ui.line_edit_string(&s.link))})
 	ui.task(&app.main.state, proc(d: rawptr) {
 			j        := (^Link_Job)(d)
 			ref, why := template_add(j.folder, j.link)
@@ -132,7 +132,7 @@ template_save_start :: proc(app: ^App, name, title, about: string) {
 	// (the applied layer and the chain's values as text: the worker parses its own copies)
 	chain := app.info != nil ?json_text(app.info.template, context.temp_allocator): "{}"
 	j := alloc_clone(Save_Job {
-			app = app, dir = clone_str(join(templates_home(), name)), name = clone_str(name), title = clone_str(title),
+			.app, dir = clone_str(join(templates_home(), name)), name = clone_str(name), title = clone_str(title),
 			about = clone_str(about), committed = layer_text(app.committed), template = clone_str(chain), target = app.target,
 		})
 	ui.task(&app.main.state, proc(d: rawptr) {
@@ -142,7 +142,7 @@ template_save_start :: proc(app: ^App, name, title, about: string) {
 			chain := layer_parse(fmt.temp(`{{"values": {}}}`, j.template))
 			defer layer_destroy(&chain)
 			values, parent := export_of(committed, at(chain.tree, {"values"}))
-			if why := template_export(j.dir, { name = j.name, title = j.title, description = j.about, target = j.target, parent = parent, values = values }); why != "" {
+			if why := template_export(j.dir, { name = j.name, title = j.title, description = j.about, target = j.target, .parent, .values }); why != "" {
 				j.why = clone_str(why)
 			}
 		}, proc(d: rawptr, _: u64) {

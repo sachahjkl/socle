@@ -12,7 +12,7 @@ fmt :: #import "std:format"
 @(test)
 a_folder_evaluates_and_reads :: proc(t: ^testing.T) {
 	folder := os.get_env("SOCLE_FOLDER_TEST", context.temp_allocator)
-	if folder == "" { return }
+	if folder == "" do return
 	host := pick_host_for_test(folder)
 	testing.expect(t, host != "", "the folder has a machine")
 	text, why := evaluate(folder, host)
@@ -41,7 +41,7 @@ a_folder_evaluates_and_reads :: proc(t: ^testing.T) {
 @(private = "file")
 pick_host_for_test :: proc(folder: string) -> string {
 	entries, err := os.read_directory(join(folder, "socle", "hosts"), context.temp_allocator)
-	if err != .None { return "" }
+	if err != .None do return ""
 
 	for e in entries { if strings.has_suffix(e.name, ".json") { return strings.trim_suffix(e.name, ".json") } }
 

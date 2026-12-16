@@ -16,7 +16,7 @@ flathub_install_default :: proc(ref: string) -> Maybe(bool) {
 	list := templates_of(.System, context.temp_allocator)
 
 	for t in collections.to_slice(&list) {
-		if t.ref == ref && template_has_desktop(t) { return true }
+		if t.ref == ref && template_has_desktop(t) do return true
 	}
 
 	return nil
@@ -69,7 +69,7 @@ flathub_art :: proc(app: ^App, width, em: f32) {
 		ui.spacer(ui.px(em * 0.6))
 		ui.next({width = ui.children_sum(), height = ui.children_sum(), axis = .X, cross = .Center})
 		if ui.row(id = "###flathub_examples") {
-			examples := [5]string {"firefox", "libreoffice", "gimp3", "inkscape", "blender"}
+			examples := ["firefox", "libreoffice", "gimp3", "inkscape", "blender"]
 
 			for attr, i in examples {
 				if icon := collections.get_ptr(&app.program_icons, attr); icon != nil {
@@ -96,7 +96,7 @@ flathub_install_switch :: proc(ins: ^Installer, em: f32) {
 }
 
 flathub_apps_card :: proc(app: ^App, em: f32) {
-	if app.target == .Home || app.info == nil { return }
+	if app.target == .Home || app.info == nil do return
 	if ui.card("", id = "###apps_flathub") {
 		flathub_identity(app, em)
 		on := bool_at(app, FLATHUB_OPTION)
@@ -143,5 +143,5 @@ flathub_open :: proc(app: ^App) {
 			job := (^Store_Launch)(data)
 			if job.status != "" { ui.announce(&job.app.announcer, .Bad, "The store could not open", job.status) }
 			memory.free(job)
-		}, alloc_clone(Store_Launch { app = app }), proc(data: rawptr) { memory.free((^Store_Launch)(data)) })
+		}, alloc_clone(Store_Launch { .app }), proc(data: rawptr) { memory.free((^Store_Launch)(data)) })
 }

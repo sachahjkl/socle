@@ -29,7 +29,7 @@ mockups_run :: proc(args: []string) -> cli.Exit {
 
 	for name in page_slice {
 		stem := strings.trim_suffix(name, ".html")
-		if len(args) > 0 && !slice.contains(args, stem) { continue }
+		if len(args) > 0 && !slice.contains(args, stem) do continue
 		png := fmt.temp("{}/{}/{}.png", root, MOCKUPS, stem)
 		url := fmt.temp("file://{}/{}/{}", root, MOCKUPS, name)
 		command := [8]string {
@@ -37,7 +37,7 @@ mockups_run :: proc(args: []string) -> cli.Exit {
 			"--window-size=1280,800", "--virtual-time-budget=2000", fmt.temp("--screenshot={}", png),
 		}
 		full := [9]string {command[0], command[1], command[2], command[3], command[4], command[5], command[6], command[7], url}
-		if !toolbox.run(full[:], { log = "build/mockups.log" }) { return toolbox.done(fmt.temp("{}: see build/mockups.log", name)) }
+		if !toolbox.run(full, { log = "build/mockups.log" }) { return toolbox.done(fmt.temp("{}: see build/mockups.log", name)) }
 		_ = os.write_standard_output(fmt.temp("{}\n", png))
 	}
 

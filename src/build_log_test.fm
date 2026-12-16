@@ -55,7 +55,7 @@ build_log_keeps_the_tail_of_a_burst :: proc(t: ^testing.T) {
 	log := Nix_Log {keep_lines = true}
 	nix_log_init(&log)
 
-	for i in 0..<LOG_KEPT + 1500 {
+	for _ in 0..<LOG_KEPT + 1500 {
 		_ = nix_log_line(&log, `@nix {"action":"msg","level":3,"msg":"building"}`)
 	}
 

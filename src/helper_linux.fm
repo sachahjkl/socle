@@ -8,7 +8,7 @@
 // helper never blocks the next one. The descriptor stays open until the process ends.
 helper_lock :: proc(path: cstring) -> bool {
 	fd, err := linux.open(path, {.CREAT, .RDWR, .CLOEXEC}, {.IRUSR, .IWUSR})
-	if err != .NONE { return false }
+	if err != .NONE do return false
 	return linux.flock(fd, {.EX}) == .NONE
 }
 

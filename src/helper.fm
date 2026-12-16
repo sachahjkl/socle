@@ -103,11 +103,11 @@ state_write :: proc(s: State) {
 @(private = "file")
 state_read :: proc() -> (s: State, ok: bool) {
 	data, read_ok := read_bytes(STATE_FILE, context.temp_allocator)
-	if !read_ok { return }
+	if !read_ok do return
 	v, err := json.parse(data, allocator = context.temp_allocator)
-	if err.kind != .None { return }
+	if err.kind != .None do return
 	o, is_obj := v.(json.Object)
-	if !is_obj { return }
+	if !is_obj do return
 	s.tried    = str(json.object_get(&o, "tried") or_else nil)
 	s.previous = str(json.object_get(&o, "previous") or_else nil)
 	s.timer    = str(json.object_get(&o, "timer") or_else nil)
@@ -119,7 +119,7 @@ state_read :: proc() -> (s: State, ok: bool) {
 // helper that called this, before it goes back)
 @(private = "file")
 timer_stop :: proc(name: string) {
-	if name == "" { return }
+	if name == "" do return
 	_ = run({SW + "systemctl", "stop", fmt.temp("{}.timer", name)}, allocator = context.temp_allocator)
 }
 
@@ -136,7 +136,7 @@ helper_try :: proc(path: string) -> int {
 	// (a name of its own each time: the unit of the last countdown may still be loaded)
 	now_secs, _ := time.instant_to_unix_seconds(time.instant_now())
 	timer       := fmt.temp("{}-{}", REVERT_UNIT, now_secs)
-	state_write({tried = path, previous = previous, timer = timer})
+	state_write({tried = path, .previous, .timer})
 	// (the timer first: an activation that hangs or ends the session still goes back)
 	self := link_target("/proc/self/exe")
 	r := run({SW + "systemd-run", "--unit", timer, "--collect", "--quiet", fmt.temp("--on-active={}", KEEP_SECONDS),
@@ -155,7 +155,7 @@ helper_keep :: proc() -> int {
 	if !ok { return helper_fail("no version is on trial") }
 	timer_stop(s.timer)
 	r := run({SW + "nix-env", "--profile", SYSTEM_PROFILE, "--set", s.tried}, allocator = context.temp_allocator)
-	if !r.ok { return helper_fail(r.stderr) }
+	if !r.ok do return helper_fail(r.stderr)
 	if !activate(s.tried, "boot") { return helper_fail("the boot entry could not be written") }
 	_ = os.remove(STATE_FILE)
 	return 0
@@ -164,7 +164,7 @@ helper_keep :: proc() -> int {
 @(private = "file")
 helper_revert :: proc() -> int {
 	s, ok := state_read()
-	if !ok { return 0 } // (kept already, or gone back by the timer)
+	if !ok do return 0 // (kept already, or gone back by the timer)
 	timer_stop(s.timer)
 	_ = os.remove(STATE_FILE)
 	if !activate(s.previous, "test") { return helper_fail("the previous version did not start again") }
@@ -175,7 +175,7 @@ helper_revert :: proc() -> int {
 helper_boot :: proc(path: string) -> int {
 	if why := system_ok(path); why != "" { return helper_fail(why) }
 	r := run({SW + "nix-env", "--profile", SYSTEM_PROFILE, "--set", path}, allocator = context.temp_allocator)
-	if !r.ok { return helper_fail(r.stderr) }
+	if !r.ok do return helper_fail(r.stderr)
 	if !activate(path, "boot") { return helper_fail("the boot entry could not be written") }
 	return 0
 }
@@ -186,9 +186,9 @@ helper_collect :: proc(count: string) -> int {
 	n, nok := strconv.parse_int(count, 10)
 	if !nok || n < 1 { return helper_fail(fmt.temp("{} is not a count of versions", count)) }
 	r := run({SW + "nix-env", "--profile", SYSTEM_PROFILE, "--delete-generations", fmt.temp("+{}", count)}, allocator = context.temp_allocator)
-	if !r.ok { return helper_fail(r.stderr) }
+	if !r.ok do return helper_fail(r.stderr)
 	g := run({SW + "nix-collect-garbage"}, allocator = context.temp_allocator)
-	if !g.ok { return helper_fail(g.stderr) }
+	if !g.ok do return helper_fail(g.stderr)
 	// (nix's summary, "<n> store paths deleted, <size> freed": the window shows it)
 	combined, _ := strings.concatenate([]string {g.stdout, "\n", g.stderr}, context.temp_allocator)
 	rest        := combined
@@ -308,12 +308,12 @@ people_json :: proc() -> string {
 
 	for line in strings.lines_iterator(&p_rest) {
 		f, _ := strings.split(line, ":", context.temp_allocator)
-		if len(f) < 7 { continue }
+		if len(f) < 7 do continue
 		uid := 0
 
 		for c in transmute([]u8) f[2] { uid = uid * 10 + int(c - '0') }
 
-		if uid < 1000 || uid >= 30000 { continue }
+		if uid < 1000 || uid >= 30000 do continue
 		admin      := false
 		members, _ := strings.split(wheel, ",", context.temp_allocator)
 

@@ -18,10 +18,10 @@ time :: #import "std:temporal"
 install_run :: proc(dir: string, line: proc(user: rawptr, text: string), user: rawptr) -> Ran {
 	if is_root() {
 		cmd := [4]string {helper_program(), "helper", "install", dir}
-		return run_lines(cmd[:], "", line, user, context.temp_allocator)
+		return run_lines(cmd, "", line, user, context.temp_allocator)
 	}
 	cmd := [5]string {"pkexec", helper_program(), "helper", "install", dir}
-	return run_lines(cmd[:], "", line, user, context.temp_allocator)
+	return run_lines(cmd, "", line, user, context.temp_allocator)
 }
 
 // What a person reads of a step.
@@ -53,10 +53,10 @@ install_step_name :: proc(s: Install_Step) -> string {
 
 // A line of the helper: its step, if it is one.
 install_step_of :: proc(text: string) -> (Install_Step, bool) {
-	if !strings.has_prefix(text, "@socle ") { return .Check, false }
+	if !strings.has_prefix(text, "@socle ") do return .Check, false
 	name := text[len("@socle "):]
 
-	for s in Install_Step { if install_step_name(s) == name { return s, true } }
+	for s in Install_Step { if install_step_name(s) == name do return s, true }
 
 	return .Check, false
 }
@@ -67,7 +67,7 @@ install_cli :: proc(args: []string) -> int {
 
 	for a in args {
 		value :: proc(a, flag: string) -> (string, bool) {
-			if strings.has_prefix(a, flag) { return a[len(flag):], true }
+			if strings.has_prefix(a, flag) do return a[len(flag):], true
 			return "", false
 		}
 		v: string

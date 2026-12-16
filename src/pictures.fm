@@ -65,7 +65,7 @@ pictures_init :: proc(app: ^App) {
 			job.app.atelier       = job.atelier
 			job.app.program_icons = job.program_icons
 			memory.free(job)
-		}, alloc_clone(Picture_Job { app = app }), proc(data: rawptr) {
+		}, alloc_clone(Picture_Job { .app }), proc(data: rawptr) {
 			job := (^Picture_Job)(data)
 			pictures_destroy(&job.pictures)
 			atelier_catalogue_destroy(job.atelier)
@@ -122,7 +122,7 @@ picture_cell_draw :: proc(b: ^ui.Box, data: rawptr, dc: ^draw.Context) {
 
 @(private = "file")
 picture_draw_region :: proc(b: ^ui.Box, dc: ^draw.Context, p: ^Picture_Texture, region: draw.Rect) {
-	if len(p.pixels) == 0 { return }
+	if len(p.pixels) == 0 do return
 	texture := render.kept_texture(dc.renderer, &p.texture, p.pixels, p.width, p.height)
 	if texture != 0 { draw.image(dc, texture, b.rect, src = region, radius = 4) }
 }
@@ -136,13 +136,13 @@ template_picture :: proc(t: Gallery_Entry) -> Picture {
 }
 
 paravent_template_index :: proc(templates: []Gallery_Entry) -> int {
-	for t, i in templates { if t.ref == PARAVENT_TEMPLATE { return i } }
+	for t, i in templates { if t.ref == PARAVENT_TEMPLATE do return i }
 
 	return -1
 }
 
 template_index :: proc(position, first: int) -> int {
-	if first <= 0 || position > first { return position }
+	if first <= 0 || position > first do return position
 	return position == 0 ?first: position - 1
 }
 
@@ -184,7 +184,7 @@ DESKTOP_CHOICES := [5]Desktop_Choice {
 }
 
 desktop_choice :: proc(id: string) -> Desktop_Choice {
-	for choice in DESKTOP_CHOICES { if choice.id == id { return choice } }
+	for choice in DESKTOP_CHOICES { if choice.id == id do return choice }
 
 	return {}
 }
@@ -208,7 +208,7 @@ desktop_card :: proc(app: ^App, id, title, about: string, choice: Desktop_Choice
 	accent: Maybe(ui.Color)
 	if selected { accent = ui.hue_color(.Accent) }
 	if ui.tags("card") {
-		ui.a11y({role = .Button, name = title, description = about, selected = selected})
+		ui.a11y({role = .Button, name = title, description = about, .selected})
 		ui.next({width = ui.fill(), height = ui.children_sum(), axis = .Y, radius = em * 0.55, border = accent})
 		box := ui.build_box({.Clickable, .Focusable, .Plate, .Draw_Background, .Draw_Border, .Draw_Hot_Effects, .Draw_Focus_Ring}, fmt.temp("###{}", id))
 		if ui.parent(box) {

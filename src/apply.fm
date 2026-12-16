@@ -19,7 +19,7 @@ DEMO_PREPARE_MS :: 5200.0
 
 // What the demo's build says, in nix's words.
 @(private = "file")
-DEMO_LOG := [21]string {
+DEMO_LOG := [
 	"evaluating derivation 'path:/etc/socle#nixosConfigurations.house-laptop.config.system.build.toplevel'",
 	"these 12 derivations will be built:",
 	"  /nix/store/8f2k1v3m0q9x-firefox-145.0.drv",
@@ -41,7 +41,7 @@ DEMO_LOG := [21]string {
 	"building '/nix/store/q0w9e8r7t6y5-system-path.drv'",
 	"system-path> created 4312 symlinks in user environment",
 	"building '/nix/store/z1x2c3v4b5n6-nixos-system-house-laptop-26.11.drv'",
-}
+]
 KEEP_MS :: 60000.0
 
 REVIEW_VIEW :: "review"
@@ -68,7 +68,7 @@ keep_versions :: proc(app: ^App) -> int {
 // Free space: the versions beyond the newest keep_versions removed, then the store's garbage collected.
 apply_free_space :: proc(app: ^App) {
 	keep := keep_versions(app)
-	if apply_busy(app) || app.generations.count <= keep { return }
+	if apply_busy(app) || app.generations.count <= keep do return
 	if app.source == .Demo {
 		// (the demo has no store: its history only gets shorter)
 		sl := collections.to_slice(&app.generations)
@@ -82,7 +82,7 @@ apply_free_space :: proc(app: ^App) {
 	app.apply.stage = .Freeing
 	if app.target == .System {
 		args := [2]string {"collect", fmt.temp("{}", keep)}
-		helper_start(app, args[:])
+		helper_start(app, args)
 		return
 	}
 	// (a home's versions are the person's: no root)
@@ -108,7 +108,7 @@ apply_free_space :: proc(app: ^App) {
 			collect_done(c.app, c.why, c.said)
 			free_str(c.why); free_str(c.said)
 			memory.free(c)
-		}, alloc_clone(Collect { app = app, keep = keep }), proc(d: rawptr) { memory.free((^Collect)(d)) })
+		}, alloc_clone(Collect { .app, .keep }), proc(d: rawptr) { memory.free((^Collect)(d)) })
 }
 
 // Free space ended, by the helper or by the person's own nix.
@@ -164,9 +164,9 @@ Sample_Log :: struct {
 
 sample_log :: proc(app: ^App, count: u64, stress: bool) {
 	l := &app.apply.log
-	if count <= l.requested { return }
+	if count <= l.requested do return
 	l.requested = count
-	job        := alloc_clone(Sample_Log {log = l, generation = l.view.filter.generation, count = count, stress = stress})
+	job        := alloc_clone(Sample_Log {log = l, generation = l.view.filter.generation, .count, .stress})
 	ui.task(&app.main.state, proc(data: rawptr) {
 			j       := (^Sample_Log)(data)
 			rows, _ := memory.make_slice(ui.Log_Record, min(int(j.count), LOG_KEPT), context.temp_allocator)
@@ -222,11 +222,11 @@ apply_fraction :: proc(app: ^App) -> f32 {
 
 // The review accepted: the stage that prepares the new system.
 apply_start :: proc(app: ^App) {
-	if apply_busy(app) { return }
+	if apply_busy(app) do return
 	apply_reset(app, {stage = .Preparing, now = app.apply.now, started_ms = ui.now_ms(), summary = summary_of(app)})
 	build_log_clear(&app.apply.log)
-	if app.source == .Demo { return }
-	ui.task(&app.main.state, build_work, build_done, alloc_clone(Build {app = app, folder = app.folder, host = app.host, target = app.target, generation = app.apply.log.view.filter.generation}), build_lost)
+	if app.source == .Demo do return
+	ui.task(&app.main.state, build_work, build_done, alloc_clone(Build {.app, folder = app.folder, host = app.host, target = app.target, generation = app.apply.log.view.filter.generation}), build_lost)
 }
 
 // A home's version made the running one: its own activation, as the person (targets.md: no root, no countdown; a
@@ -250,17 +250,17 @@ home_activate :: proc(app: ^App, path: string) {
 			apply_finished(a.app, false, a.why)
 			free_str(a.path); free_str(a.why)
 			memory.free(a)
-		}, alloc_clone(Activation { app = app, path = clone_str(path) }), proc(d: rawptr) { memory.free((^Activation)(d)) })
+		}, alloc_clone(Activation { .app, path = clone_str(path) }), proc(d: rawptr) { memory.free((^Activation)(d)) })
 }
 
 // A return to an earlier version: the same try and keep, nothing built.
 apply_go_back :: proc(app: ^App, g: Generation) {
-	if apply_busy(app) || g.running { return }
+	if apply_busy(app) || g.running do return
 	apply_reset(app, {stage = .Starting, now = 0, started_ms = ui.now_ms(), back = true, path = clone_str(g.path), summary = fmt.to_string("Back to version {}", g.number)})
 	if app.target == .Home { home_activate(app, g.path); return }
 	if app.source == .Demo { apply_try_started(app, ""); return }
 	args := [2]string {"try", g.path}
-	helper_start(app, args[:])
+	helper_start(app, args)
 }
 
 @(private = "file")
@@ -309,7 +309,7 @@ apply_built :: proc(app: ^App, path: string) {
 		return
 	}
 	args := [2]string {app.apply.now == 1 ?"boot": "try", path}
-	helper_start(app, args[:])
+	helper_start(app, args)
 }
 
 // The helper activated the new system: the countdown starts.
@@ -324,8 +324,8 @@ apply_try_started :: proc(app: ^App, why: string) {
 apply_keep :: proc(app: ^App) {
 	app.apply.stage = .Finishing
 	if app.source == .Demo { apply_finished(app, false, ""); return }
-	args := [1]string {"keep"}
-	helper_start(app, args[:])
+	args := ["keep"]
+	helper_start(app, args)
 }
 
 // Go back to the running version before the try.
@@ -337,8 +337,8 @@ apply_revert :: proc(app: ^App) {
 		return
 	}
 	app.apply.back = true // (nothing to commit)
-	args := [1]string {"revert"}
-	helper_start(app, args[:])
+	args := ["revert"]
+	helper_start(app, args)
 }
 
 // The apply stopped: the window says why (the debug panel's "Fail the build" comes through here too).
@@ -374,7 +374,7 @@ apply_finished :: proc(app: ^App, at_boot: bool, why: string) {
 		if !at_boot { app.store_installed = bool_at(app, FLATHUB_OPTION) }
 
 		for entry in app.lock_now.entries {
-			if entry.state != .Occupied { continue }
+			if entry.state != .Occupied do continue
 			if collections.has(&app.lock_committed, entry.key) {
 				_ = collections.set(&app.lock_committed, entry.key, entry.value)
 			} else {
@@ -393,13 +393,13 @@ apply_finished :: proc(app: ^App, at_boot: bool, why: string) {
 		load_start(app)
 		return
 	}
-	ui.task(&app.main.state, commit_work, commit_done, alloc_clone(Commit {app = app, folder = app.folder, message = clone_str(app.apply.summary)}), commit_lost)
+	ui.task(&app.main.state, commit_work, commit_done, alloc_clone(Commit {.app, folder = app.folder, message = clone_str(app.apply.summary)}), commit_lost)
 }
 
 current_number :: proc(app: ^App) -> int {
 	sl := collections.to_slice(&app.generations)
 
-	for g in sl { if g.running { return g.number } }
+	for g in sl { if g.running do return g.number }
 
 	return len(sl) > 0 ?sl[0].number: 0
 }
@@ -450,7 +450,7 @@ build_work :: proc(data: rawptr) {
 @(private = "file")
 build_line :: proc(user: rawptr, text: string) {
 	b := (^Build)(user)
-	if !nix_log_line(&b.log, text) { return }
+	if !nix_log_line(&b.log, text) do return
 	// (at most ten times a second: the window shows it, it need not see each line)
 	now := f64(i64(time.monotonic_now())) / 1e6
 	if now - b.posted_ms > 100 {
@@ -528,7 +528,7 @@ helper_start :: proc(app: ^App, args: []string) {
 
 	for a, i in args { copied[i] = clone_str(a) }
 
-	ui.task(&app.main.state, helper_work, helper_done, alloc_clone(Helper_Call {app = app, args = copied}), helper_lost)
+	ui.task(&app.main.state, helper_work, helper_done, alloc_clone(Helper_Call {.app, args = copied}), helper_lost)
 }
 
 @(private = "file")
@@ -588,8 +588,8 @@ helper_lost :: proc(data: rawptr) { memory.free((^Helper_Call)(data)) }
 
 // The machine taken over: the helper writes /etc/socle from a template.
 setup_start :: proc(app: ^App, ref: string) {
-	args := [2]string {"init", ref}
-	helper_start(app, args[:])
+	args := ["init", ref]
+	helper_start(app, args)
 }
 
 ////////////////////////////////
@@ -683,8 +683,8 @@ review_view :: proc(v: ^ui.View, app: ^App) {
 		if app.target == .System {
 			ui.spacer(ui.px(em * 0.8))
 			if ui.form_row("Apply") {
-				whens := [2]string {"Now, on trial", "At the next start"}
-				ui.segmented("###review_when", whens[:], &app.apply.now)
+				whens := ["Now, on trial", "At the next start"]
+				ui.segmented("###review_when", whens, &app.apply.now)
 			}
 		}
 	}
@@ -755,7 +755,7 @@ keep_view :: proc(v: ^ui.View, app: ^App) {
 			ui.view_end(v, ui.VIEW_CANCELLED)
 			apply_revert(app)
 		}
-		if ui.button("keep_yes", "Keep", lucide.CHECK, { intent = .Primary, busy = busy }).clicked {
+		if ui.button("keep_yes", "Keep", lucide.CHECK, { intent = .Primary, .busy }).clicked {
 			ui.view_end(v, 0)
 			apply_keep(app)
 		}

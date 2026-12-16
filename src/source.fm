@@ -83,7 +83,7 @@ Loaded :: struct {
 load_start :: proc(app: ^App) {
 	if app.source == .Demo { demo_load(app); return }
 	app.loading = true
-	l := Loaded {app = app, host = clone_str(app.host), folder = clone_str(app.folder), target = app.target, pick = !app.folder_named}
+	l := Loaded {.app, host = clone_str(app.host), folder = clone_str(app.folder), target = app.target, pick = !app.folder_named}
 	ui.task(&app.main.state, load_work, load_done, alloc_clone(l), load_lost)
 }
 
@@ -174,7 +174,7 @@ load_lost :: proc(data: rawptr) { memory.free((^Loaded)(data)) }
 @(private = "file")
 pick_host :: proc(folder: string, target: Target) -> string {
 	entries, err := os.read_directory(join(folder, "socle", target_dir(target)), context.temp_allocator)
-	if err != .None { return "" }
+	if err != .None do return ""
 	names := collections.array_make(string, 0, context.temp_allocator)
 
 	for e in entries { if strings.has_suffix(e.name, ".json") { _ = collections.append(&names, strings.trim_suffix(e.name, ".json")) } }
@@ -186,9 +186,9 @@ pick_host :: proc(folder: string, target: Target) -> string {
 	if target == .Home {
 		wanted := [2]string {fmt.temp("{}@{}", user, host), user}
 
-		for w in wanted { for n in sl { if n == w { return clone_str(n) } } }
+		for w in wanted { for n in sl { if n == w do return clone_str(n) } }
 	} else {
-		for n in sl { if n == host { return clone_str(n) } }
+		for n in sl { if n == host do return clone_str(n) }
 	}
 	return len(sl) > 0 ?clone_str(sl[0]): ""
 }
@@ -231,16 +231,16 @@ nix_error :: proc(stderr: string) -> string {
 // The lastModified of each input of a flake.lock (the root's inputs, by their names).
 lock_dates :: proc(text: string) -> collections.Map(string, i64) {
 	out := collections.map_make(string, i64, 8)
-	if text == "" { return out }
+	if text == "" do return out
 	v, err := json.parse(text, allocator = context.temp_allocator)
-	if err.kind != .None { return out }
+	if err.kind != .None do return out
 	nodes, _       := at(v, {"nodes"}).(json.Object)
 	root_inputs, _ := at(v, {"nodes", "root", "inputs"}).(json.Object)
 
 	for entry in json.object_entries(&root_inputs) {
-		if entry.state != .Occupied { continue }
+		if entry.state != .Occupied do continue
 		key, is := entry.value.(json.String)
-		if !is { continue } // (a follows: no lock of its own)
+		if !is do continue // (a follows: no lock of its own)
 		node, _ := json.object_get(&nodes, string(key))
 		_        = collections.set(&out, clone_str(entry.key), i64(num(at(node, {"locked", "lastModified"}))))
 	}
@@ -257,9 +257,9 @@ lock_dates_destroy :: proc(m: ^collections.Map(string, i64)) {
 }
 
 date_words :: proc(t: i64) -> string {
-	if t == 0 { return "an unknown date" }
+	if t == 0 do return "an unknown date"
 	y, m, d := time.date(time.instant_from_unix_seconds(t))
-	MONTHS  := [12]string {"January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"}
+	MONTHS  := ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
 	return fmt.temp("{} {} {}", d, MONTHS[int(m) - 1], y)
 }
 
@@ -272,7 +272,7 @@ generations_read :: proc(folder, host: string, target: Target) -> collections.Ar
 	out := collections.array_make(Generation)
 	profiles, name := profile_of(target)
 	entries, err   := os.read_directory(profiles, context.temp_allocator)
-	if err != .None { return out }
+	if err != .None do return out
 	// (a home has no start of its own: the version that runs is its profile's)
 	default_ := link_target(join(profiles, name))
 	running  := target == .Home ?default_: link_target("/run/current-system")
@@ -280,8 +280,7 @@ generations_read :: proc(folder, host: string, target: Target) -> collections.Ar
 
 	for e in entries {
 		if !strings.has_prefix(e.name, prefix) || !strings.has_suffix(e.name, "-link") { continue }
-		n, ok := strconv.parse_int(e.name[len(prefix):len(e.name) - len("-link")])
-		if !ok { continue }
+		n         := strconv.parse_int(e.name[len(prefix):len(e.name) - len("-link")]) or_continue
 		link      := join(profiles, e.name)
 		path      := link_target(link)
 		info, _   := os.lstat(link, context.temp_allocator)
@@ -300,15 +299,15 @@ generations_read :: proc(folder, host: string, target: Target) -> collections.Ar
 
 	for g in sl { if g.revision != "" { wanted += 1 } }
 
-	if wanted == 0 { return out }
+	if wanted == 0 do return out
 	r := run({"git", "-C", folder, "log", "-n", "60", "--format=%H%x1f%s"}, allocator = context.temp_allocator)
-	if !r.ok { return out }
+	if !r.ok do return out
 	rest := r.stdout
 
 	for line in strings.lines_iterator(&rest) {
-		if wanted == 0 { break }
+		if wanted == 0 do break
 		parts, _ := strings.split(line, "\x1f", context.temp_allocator)
-		if len(parts) != 2 { continue }
+		if len(parts) != 2 do continue
 		system    := git_show(folder, fmt.temp("{}:socle/system.json", parts[0]))
 		host_text := git_show(folder, fmt.temp("{}:socle/{}/{}.json", parts[0], target_dir(target), host))
 		h         := layers_hash(system, host_text)
@@ -328,7 +327,7 @@ generations_read :: proc(folder, host: string, target: Target) -> collections.Ar
 // Where a target's versions are: the folder of its profile and the profile's name. A home's is Home Manager's, in the
 // person's state folder, or in /nix/var/nix/profiles/per-user when Nix keeps it there.
 profile_of :: proc(target: Target) -> (folder, name: string) {
-	if target == .System { return PROFILES, "system" }
+	if target == .System do return PROFILES, "system"
 	state := os.get_env("XDG_STATE_HOME", context.temp_allocator)
 	if state == "" { state = join(os.get_env("HOME", context.temp_allocator), ".local", "state") }
 	folder = join(state, "nix", "profiles")
@@ -348,8 +347,8 @@ generations_destroy :: proc(gs: ^collections.Array(Generation)) {
 layers_hash :: proc(system, host: string) -> string {
 	combined, _ := strings.concatenate([]string {system, host}, context.temp_allocator)
 	digest      := sha2.hash_bytes(transmute([]u8) combined)
-	out, err    := hex.hex_encode(digest[:], allocator = context.temp_allocator)
-	if err != .None { return "" }
+	out, err    := hex.hex_encode(digest, allocator = context.temp_allocator)
+	if err != .None do return ""
 	return out
 }
 
@@ -358,9 +357,8 @@ link_target :: proc(path: string) -> string {
 	p := path
 
 	for _ in 0..<8 {
-		t, err := os.read_link(p, context.temp_allocator)
-		if err != .None { break }
-		p = filepath.is_absolute(t) ?t: join(filepath.parent(p), t)
+		t := os.read_link(p, context.temp_allocator) or_break
+		p  = filepath.is_absolute(t) ?t: join(filepath.parent(p), t)
 	}
 
 	return p == path ?"": p
@@ -374,9 +372,9 @@ link_target :: proc(path: string) -> string {
 draft_changed :: proc(app: ^App) {
 	comparison_cancel(&app.comparison)
 	changes_update(app)
-	if app.source != .Folder { return }
+	if app.source != .Folder do return
 	text := layer_text(app.draft)
-	ui.task(&app.main.state, save_work, nil, alloc_clone(Save {path = clone_str(join(app.folder, "socle", "system.json")), text = text}), save_lost)
+	ui.task(&app.main.state, save_work, nil, alloc_clone(Save {path = clone_str(join(app.folder, "socle", "system.json")), .text}), save_lost)
 	app.eval_due_ms = ui.now_ms() + EVAL_DELAY_MS
 }
 
@@ -401,15 +399,15 @@ save_lost :: proc(data: rawptr) { memory.free((^Save)(data)) }
 // The evaluator (README.md, "State machines"): one evaluation at a time; a newer draft makes one more after it. Its
 // result replaces the info and says whether the draft is valid. Called before each build.
 evaluator_step :: proc(app: ^App) {
-	if app.source != .Folder || app.eval_due_ms == 0 || app.load != .Ready { return }
+	if app.source != .Folder || app.eval_due_ms == 0 || app.load != .Ready do return
 	if now := ui.now_ms(); now < app.eval_due_ms {
 		ui.wake_within(&app.main.state, int(app.eval_due_ms - now) + 5)
 		return
 	}
-	if app.evaluating { return }
+	if app.evaluating do return
 	app.eval_due_ms = 0
 	app.evaluating  = true
-	ui.task(&app.main.state, eval_work, eval_done, alloc_clone(Evaluation {app = app, folder = app.folder, host = app.host}), eval_lost)
+	ui.task(&app.main.state, eval_work, eval_done, alloc_clone(Evaluation {.app, folder = app.folder, host = app.host}), eval_lost)
 }
 
 @(private = "file")
@@ -465,7 +463,7 @@ updates_start :: proc(app: ^App) {
 		return
 	}
 	app.updating = true
-	ui.task(&app.main.state, update_work, update_done, alloc_clone(Update {app = app, folder = app.folder}), update_lost)
+	ui.task(&app.main.state, update_work, update_done, alloc_clone(Update {.app, folder = app.folder}), update_lost)
 }
 
 @(private = "file")

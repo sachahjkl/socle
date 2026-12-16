@@ -19,7 +19,7 @@ REPOSITORY :: "https://github.com/sachahjkl/socle"
 PROGRAM :: "build/socle"
 
 @(private = "file")
-LINUX_DEFINES := [1]string {"THREADS_PTHREAD=true"}
+LINUX_DEFINES := ["THREADS_PTHREAD=true"]
 
 project :: proc() -> toolbox.Project {
 	return {

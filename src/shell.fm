@@ -51,7 +51,7 @@ icon_named :: proc(name: string) -> string {
 }
 
 // socle's own pages that a feature's page stands for: they have a page of their own.
-OWN_PAGES :: [4]string {"apps", "desktop", "people", "region"}
+OWN_PAGES :: ["apps", "desktop", "people", "region"]
 
 build :: proc(h: ^host.Host, size: host.Vec2) {
 	app := (^App)(h.user)
@@ -169,7 +169,7 @@ nav_line :: proc(_: ^App, id, title, icon: string, selected: bool, em: f32) -> b
 	ui.next({width = ui.fill(), height = ui.px(em * 2.2), axis = .X})
 	if ui.row(id = fmt.temp("###navrow_{}", id)) {
 		ui.spacer(ui.px(em * (0.6 - ui.ROW_FACE_INSET_EM)))
-		clicked = ui.button(fmt.temp("nav_{}", id), title, icon, {face = ui.Button_Face.Row, selected = selected, width = ui.fill(), left = true}).clicked
+		clicked = ui.button(fmt.temp("nav_{}", id), title, icon, {face = ui.Button_Face.Row, .selected, width = ui.fill(), left = true}).clicked
 		ui.spacer(ui.px(em * (0.6 - ui.ROW_FACE_INSET_EM)))
 	}
 	return clicked
@@ -203,7 +203,7 @@ sidebar :: proc(app: ^App, em: f32) {
 					if app.info != nil {
 						for def in collections.to_slice(&app.info.pages) { listed ||= def.id == o.id }
 					}
-					if !listed { continue }
+					if !listed do continue
 					if nav_line(app, PAGE_IDS[o.page], PAGE_TITLES[o.page], PAGE_ICONS[o.page], app.page == o.page, em) { app.page = o.page }
 				}
 
@@ -215,7 +215,7 @@ sidebar :: proc(app: ^App, em: f32) {
 
 						for o in own_pages { own ||= o == def.id }
 
-						if own || def.group != "System" { continue }
+						if own || def.group != "System" do continue
 						if nav_line(app, def.id, def.title, icon_named(def.icon), app.page == .Feature && app.feature == def.id, em) {
 							app.page = .Feature
 							free_str(app.feature)
@@ -238,7 +238,7 @@ sidebar :: proc(app: ^App, em: f32) {
 @(private = "file")
 changes_bar :: proc(app: ^App, em: f32) {
 	stage := app.apply.stage
-	if app.changes.count == 0 && stage == .Idle && app.eval_error == "" { return }
+	if app.changes.count == 0 && stage == .Idle && app.eval_error == "" do return
 	ui.next({width = ui.fill(), height = ui.px(ui.dense(em * 3.4)), axis = .X, cross = .Center, radius = 0})
 	if ui.row(.Center, { .Draw_Background, .Draw_Side_Top }, "###changes_bar") {
 		ui.spacer(ui.px(em * 1.6))
@@ -302,7 +302,7 @@ draft_discard :: proc(app: ^App) {
 	layer_destroy(&app.draft)
 	app.draft = layer_clone(app.committed)
 	draft_changed(app)
-	if app.source != .Folder { return }
+	if app.source != .Folder do return
 	// (socle's own files of the folder as its last commit has them: a template's link, the sources moved forward)
 	Discard :: struct { app: ^App, folder: string }
 	ui.task(&app.main.state, proc(d: rawptr) {
@@ -317,7 +317,7 @@ draft_discard :: proc(app: ^App) {
 			load_start(x.app)
 			free_str(x.folder)
 			memory.free(x)
-		}, alloc_clone(Discard { app = app, folder = clone_str(app.folder) }), proc(d: rawptr) { memory.free((^Discard)(d)) })
+		}, alloc_clone(Discard { .app, folder = clone_str(app.folder) }), proc(d: rawptr) { memory.free((^Discard)(d)) })
 }
 
 // The build's lines unfolded above the bar, or folded.
@@ -341,7 +341,7 @@ build_log_row :: proc(record: ui.Log_Record, user: rawptr) {
 
 build_log_panel :: proc(app: ^App, em: f32) {
 	l := &app.apply.log
-	if !l.open { return }
+	if !l.open do return
 	if app.apply.stage != .Preparing && !(app.apply.stage == .Idle && app.apply.failure != "" && len(l.view.data.rows) > 0) { return }
 	// (sunk in a well: the page above and the bar below are not one surface with it)
 	ui.next({width = ui.fill(), height = ui.px(math.round(em * LOG_HEIGHT_EM)), axis = .Y, radius = 0, bg = ui.color("well")})

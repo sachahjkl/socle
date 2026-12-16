@@ -62,7 +62,7 @@ card_build :: proc(h: ^host.Host, size: host.Vec2) {
 	accent := draw.srgb(CARD_ACCENT[0], CARD_ACCENT[1], CARD_ACCENT[2])
 
 	ground := ui.frame_new(Ground)
-	ground^ = {t = t}
+	ground^ = {.t}
 	ui.next({fixed_x = 0, fixed_y = 0, width = ui.px(size.x), height = ui.px(size.y)})
 	ui.custom("###ground", ground_draw, ground)
 

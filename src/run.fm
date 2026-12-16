@@ -44,7 +44,7 @@ join :: proc(parts: ..string) -> string {
 	b := strings.builder_make(0, context.temp_allocator)
 
 	for p in parts {
-		if p == "" { continue }
+		if p == "" do continue
 		if strings.builder_len(&b) > 0 {
 			bs := strings.to_string(&b)
 			if strings.has_prefix(p, "/") {
@@ -68,13 +68,13 @@ Ran :: process.Ran
 
 // Runs `command` in `dir` ("": this process's) and waits; its output in `allocator`.
 run :: proc(command: []string, dir: string = "", allocator: Allocator = context.allocator) -> Ran {
-	return process.run(command, {dir = dir}, allocator)
+	return process.run(command, {.dir}, allocator)
 }
 
 // Runs `command` with `input` on its standard input (a password: never on its command line, which any process can
 // read), and waits; its output in the temporary memory.
 run_input :: proc(command: []string, input: string) -> Ran {
-	return process.run(command, {input = input}, context.temp_allocator)
+	return process.run(command, {.input}, context.temp_allocator)
 }
 
 @(private = "file")
@@ -83,9 +83,9 @@ read_file_to_end :: proc(f: os.File, allocator: Allocator) -> string {
 	buf: [4096]u8
 
 	for {
-		n, err := os.read(f, buf[:])
+		n, err := os.read(f, buf)
 		if n > 0 { _ = collections.append_slice(&out, buf[:n]) }
-		if err != .None || n == 0 { break }
+		if err != .None || n == 0 do break
 	}
 
 	return string(collections.to_slice(&out))
@@ -105,8 +105,8 @@ wait_child :: proc(p: ^os.Process) -> (state: os.Process_State, err: os.Error) {
 run_terminal :: proc(command: []string) -> (r: Ran) {
 	r.code = -1
 	out_r, out_w, oerr := process.pipe()
-	if oerr != .None { return }
-	p, e := process.start({command = command, stdin = os.stdin, stdout = out_w, stderr = os.stderr})
+	if oerr != .None do return
+	p, e := process.start({.command, stdin = os.stdin, stdout = out_w, stderr = os.stderr})
 	_     = os.close(out_w)
 	if e != .None { _ = os.close(out_r); return }
 	r.started = true
@@ -124,10 +124,10 @@ run_terminal :: proc(command: []string) -> (r: Ran) {
 run_lines :: proc(command: []string, dir: string, line: proc(user: rawptr, text: string), user: rawptr, allocator: Allocator = context.allocator) -> (r: Ran) {
 	r.code = -1
 	err_r, err_w, perr := process.pipe()
-	if perr != .None { return }
+	if perr != .None do return
 	out_r, out_w, oerr := process.pipe()
 	if oerr != .None { _ = os.close(err_r); _ = os.close(err_w); return }
-	p, e := process.start({command = command, working_dir = dir, stdout = out_w, stderr = err_w})
+	p, e := process.start({.command, working_dir = dir, stdout = out_w, stderr = err_w})
 	_     = os.close(err_w)
 	_     = os.close(out_w)
 	if e != .None { _ = os.close(err_r); _ = os.close(out_r); return }
@@ -139,7 +139,7 @@ run_lines :: proc(command: []string, dir: string, line: proc(user: rawptr, text:
 	chunk: [8192]u8
 
 	for {
-		n, rerr := os.read(err_r, chunk[:])
+		n, rerr := os.read(err_r, chunk)
 		if n > 0 {
 			start := 0
 
@@ -156,7 +156,7 @@ run_lines :: proc(command: []string, dir: string, line: proc(user: rawptr, text:
 
 			if start < n { _ = collections.append_slice(&line_buf, chunk[start:n]) }
 		}
-		if rerr != .None || n == 0 { break }
+		if rerr != .None || n == 0 do break
 	}
 
 	if line_buf.count > 0 {

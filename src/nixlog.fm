@@ -37,16 +37,16 @@ nix_log_destroy :: proc(l: ^Nix_Log) {
 }
 
 nix_log_snapshot :: proc(l: ^Nix_Log, generation: u64) -> ui.Log_Snapshot {
-	if l.sent == l.sequence { return {} }
+	if l.sent == l.sequence do return {}
 	l.sent = l.sequence
-	return ui.log_snapshot(collections.to_slice(&l.lines), LOG_KEPT, l.sequence, {generation = generation})
+	return ui.log_snapshot(collections.to_slice(&l.lines), LOG_KEPT, l.sequence, {.generation})
 }
 
 @(private = "file")
 nix_log_keep :: proc(l: ^Nix_Log, text: string) {
-	if !l.keep_lines { return }
+	if !l.keep_lines do return
 	t := strings.trim_right_space(strip_colours(text))
-	if t == "" { return }
+	if t == "" do return
 	// Amortize compaction across a burst, even when Nix outruns progress posts.
 	if l.lines.count >= LOG_KEPT + 1000 {
 		rows := collections.to_slice(&l.lines)
@@ -66,13 +66,13 @@ nix_log_errors :: proc(l: ^Nix_Log) -> string { return strings.trim_space(string
 
 // One line of a log: false when it is not nix's.
 nix_log_line :: proc(l: ^Nix_Log, text: string) -> bool {
-	if !strings.has_prefix(text, "@nix ") { return false }
+	if !strings.has_prefix(text, "@nix ") do return false
 	// (a build says millions of lines: parse into a local arena so nothing leaks across lines)
 	v, err := json.parse(text[5:])
-	if err.kind != .None { return true }
+	if err.kind != .None do return true
 	defer json.destroy(&v)
 	o, is_obj := v.(json.Object)
-	if !is_obj { return true }
+	if !is_obj do return true
 	id     := u64(num(json.object_get(&o, "id") or_else nil))
 	action := str(json.object_get(&o, "action") or_else nil)
 	switch action {
@@ -92,7 +92,7 @@ nix_log_line :: proc(l: ^Nix_Log, text: string) -> bool {
 		fields     := json.array_slice(&fields_arr)
 		switch int(num(json.object_get(&o, "type") or_else nil)) {
 		case RES_PROGRESS:
-			if len(fields) < 2 { break }
+			if len(fields) < 2 do break
 			done, expected := int(num(fields[0])), int(num(fields[1]))
 			kind, _        := collections.get(&l.kinds, id)
 			switch kind {

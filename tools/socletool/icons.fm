@@ -34,7 +34,7 @@ Icon_Notice :: struct {
 icons_run :: proc(_: []string) -> cli.Exit {
 	// The Nix executable on the host needs its own libraries when run from the dev shell.
 	catalogue := process.run({"env", "-u", "LD_LIBRARY_PATH", "nix", "eval", "--json", "--file", "nix/popular.nix"}, allocator = context.temp_allocator)
-	if !catalogue.ok { return toolbox.done(catalogue.stderr) }
+	if !catalogue.ok do return toolbox.done(catalogue.stderr)
 	value, parse_error := json.parse(catalogue.stdout, {}, context.temp_allocator)
 	apps, _ := value.(json.Array)
 	if parse_error.kind != .None || json.array_len(&apps) == 0 {
@@ -62,7 +62,7 @@ icons_run :: proc(_: []string) -> cli.Exit {
 		if app.flathub != "" {
 			metadata_url := fmt.temp("https://flathub.org/api/v2/appstream/{}", app.flathub)
 			body, why    := icon_fetch(metadata_url)
-			if why != "" { return toolbox.done(why) }
+			if why != "" do return toolbox.done(why)
 			data, err := json.parse(string(body), {}, context.temp_allocator)
 			if err.kind != .None { return toolbox.done(fmt.temp("icons: invalid AppStream data for {}", app.attr)) }
 			entry.source = icon_text(data, "icon")
@@ -74,7 +74,7 @@ icons_run :: proc(_: []string) -> cli.Exit {
 		}
 		if entry.reason == "" {
 			pixels, why := icon_pixels(entry.source, app.attr)
-			if why != "" { return toolbox.done(why) }
+			if why != "" do return toolbox.done(why)
 			entry.light = icon_is_light(pixels)
 			entry.cell  = cells.count
 			_ = collections.append(&cells, pixels)
@@ -154,7 +154,7 @@ icon_fetch :: proc(url: string) -> ([]u8, string) {
 @(private = "file")
 icon_pixels :: proc(url, name: string) -> ([]u8, string) {
 	body, why := icon_fetch(url)
-	if why != "" { return nil, why }
+	if why != "" do return nil, why
 	if strings.has_suffix(url, ".svg") {
 		drawn := process.run({"rsvg-convert", "--width=128", "--height=128"}, {input = string(body)}, allocator = context.temp_allocator)
 		if !drawn.ok { return nil, fmt.temp("icons: cannot render {}: {}", name, drawn.stderr) }

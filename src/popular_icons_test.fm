@@ -9,7 +9,7 @@
 popular_icon_coverage :: proc(t: ^testing.T) {
 	info, why := info_parse(DEMO_INFO)
 	testing.expect(t, info != nil, why)
-	if info == nil { return }
+	if info == nil do return
 	defer info_destroy(info)
 
 	data, _ := json.parse(POPULAR_ICON_NOTICES, allocator = context.temp_allocator)

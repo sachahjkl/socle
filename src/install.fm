@@ -31,7 +31,7 @@ Plan :: struct {
 // Writes `data` to `path` with mode 0600 from creation so secrets are never world-readable.
 write_secret_file :: proc(path: string, data: []u8) -> bool {
 	file, err := os.open(path, {.Write, .Create, .Trunc}, {.Read_User, .Write_User})
-	if err != .None { return false }
+	if err != .None do return false
 	defer _ = os.close(file)
 	written, werr := os.write(file, data)
 	return werr == .None && written == len(data)
@@ -57,14 +57,14 @@ plan_check :: proc(p: Plan) -> string {
 // A host name or a login: lowercase ASCII letters, digits, dashes (and underscores in a login).
 @(private = "file")
 name_ok :: proc(s: string, most: int, host: bool) -> bool {
-	if len(s) == 0 || len(s) > most { return false }
+	if len(s) == 0 || len(s) > most do return false
 
 	for c, i in transmute([]u8) s {
 		switch c {
 		case 'a'..='z':
-		case '0'..='9': if i == 0 && !host { return false }
-		case '-': if i == 0 { return false }
-		case '_': if host { return false }
+		case '0'..='9': if i == 0 && !host do return false
+		case '-': if i == 0 do return false
+		case '_': if host do return false
 		case: return false
 		}
 	}
@@ -80,7 +80,7 @@ plan_write :: proc(dir: string, p: Plan) -> string {
 	if os.exists(join(dir, "flake.nix")) { return fmt.temp("{} holds a configuration already", dir) }
 
 	for d in ([2]string { join(dir, "socle", "hosts"), join(dir, "custom") }) {
-		if os.make_directory_all(d) != .None { return fmt.temp("{} cannot be made", d) }
+		if os.make_directory_all(d) != .None do return fmt.temp("{} cannot be made", d)
 	}
 
 	system := layer_parse("")
@@ -133,6 +133,6 @@ NEW_CONFIGURATION_RELEASE :: "26.11"
 // The running NixOS's release, for taking over a machine instead of installing one.
 release_now :: proc() -> string {
 	release := strings.trim_space(read_text("/run/current-system/nixos-version", context.temp_allocator))
-	if len(release) >= 5 { return release[:5] }
+	if len(release) >= 5 do return release[:5]
 	return "26.05"
 }

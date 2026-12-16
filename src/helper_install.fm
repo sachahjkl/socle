@@ -41,7 +41,7 @@ run_said :: proc(command: []string) -> Ran {
 helper_install :: proc(folder: string) -> int {
 	say_step(.Check)
 	target, why := install_target(folder)
-	if why != "" { return helper_fail(why) }
+	if why != "" do return helper_fail(why)
 	if why = install_disk_check(target.disk); why != "" { return helper_fail(why) }
 	if mounted := run({ SW + "findmnt", "-n", INSTALL_ROOT }, allocator = context.temp_allocator); mounted.ok {
 		return helper_fail(fmt.temp("{} is in use: the install needs it free", INSTALL_ROOT))
@@ -128,21 +128,21 @@ install_target :: proc(folder: string) -> (t: Install_Target, why: string) {
 	if err != .None { return t, fmt.temp("{} is not a folder that socle wrote", folder) }
 
 	for e in entries {
-		if !strings.has_suffix(e.name, ".json") { continue }
+		if !strings.has_suffix(e.name, ".json") do continue
 		if t.host != "" { return t, "the folder holds more than one machine" }
 		t.host = clone_str(e.name[:len(e.name) - len(".json")], context.temp_allocator)
 	}
 
-	if t.host == "" { return t, "the folder holds no machine" }
+	if t.host == "" do return t, "the folder holds no machine"
 	machine := layer_parse(read_text(join(folder, "socle", "hosts", fmt.temp("{}.json", t.host)), context.temp_allocator))
 	defer layer_destroy(&machine)
 	t.disk    = clone_str(str(layer_get(machine, {"socle", "disk", "device"})), context.temp_allocator)
 	enc, _   := layer_get(machine, {"socle", "disk", "encrypt"}).(json.Boolean)
-	t.encrypt = bool(enc)
+	t.encrypt = enc
 	system   := layer_parse(read_text(join(folder, "socle", "system.json"), context.temp_allocator))
 	defer layer_destroy(&system)
 	t.template = clone_str(layer_template(system), context.temp_allocator)
-	if !strings.has_prefix(t.disk, "/dev/") { return t, "the folder names no disk" }
+	if !strings.has_prefix(t.disk, "/dev/") do return t, "the folder names no disk"
 	return t, ""
 }
 

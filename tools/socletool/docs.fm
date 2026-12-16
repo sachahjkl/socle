@@ -22,7 +22,7 @@ docs_build :: proc(source, out: string) -> string {
 <script>{}</script>
 `, REPOSITORY, script)
 	d := tk_site.Docs {
-		source     = source,
+		.source,
 		out        = fmt.temp("{}/docs", out),
 		name       = "Socle",
 		site_url   = SITE_URL,
@@ -36,7 +36,7 @@ docs_build :: proc(source, out: string) -> string {
 		user       = &footer,
 		writer     = {tool = "socletool docs"},
 	}
-	if !tk_site.build_docs(&d) { return "the Docs pages were not made" }
+	if !tk_site.build_docs(&d) do return "the Docs pages were not made"
 	if d.writer.problems > 0 { return fmt.temp("{} files of the Docs pages were not written", d.writer.problems) }
 	_ = os.write_standard_output(fmt.temp("the Docs pages: {}/docs\n", out))
 	return ""
@@ -53,7 +53,7 @@ home_links :: proc(html: string) -> string {
 @(private = "file")
 between :: proc(s, open, close: string) -> string {
 	i := strings.index_string(s, open)
-	if i < 0 { return "" }
+	if i < 0 do return ""
 	rest := s[i + len(open):]
 	j    := strings.index_string(rest, close)
 	return j < 0 ?"": rest[:j]

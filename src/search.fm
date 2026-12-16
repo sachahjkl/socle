@@ -55,8 +55,8 @@ Index_Build :: struct {
 // The index asked for when a page needs it; read once per session. The zones are the system's, not the folder's: the
 // demo has them too.
 index_need :: proc(app: ^App, index: ^Index, kind: Index_Kind) {
-	if index.state != .Absent { return }
-	if kind != .Zones && (app.source != .Folder || app.info == nil) { return }
+	if index.state != .Absent do return
+	if kind != .Zones && (app.source != .Folder || app.info == nil) do return
 	index.state = .Building
 	b, _       := memory.new(Index_Build)
 	b.app, b.index, b.kind = app, index, kind
@@ -84,11 +84,11 @@ index_work :: proc(data: rawptr) {
 		all, _ := v.(json.Object)
 
 		for entry in json.object_entries(&all) {
-			if entry.state != .Occupied { continue }
+			if entry.state != .Occupied do continue
 			k, p := entry.key, entry.value
 			attr := k
 			if idx := strings.index_string(k, "-linux."); idx >= 0 { attr = k[idx + len("-linux."):] }
-			_ = collections.append(&b.entries, Entry {key = attr, name = str(at_(p, "pname")), version = str(at_(p, "version")), description = str(at_(p, "description"))})
+			_ = collections.append(&b.entries, Entry {key = attr, name = str(at(p, {"pname"})), version = str(at(p, {"version"})), description = str(at(p, {"description"}))})
 		}
 	case .Options:
 		// (the name quoted: a home's holds an @)
@@ -103,10 +103,10 @@ index_work :: proc(data: rawptr) {
 		all, _ := v.(json.Object)
 
 		for entry in json.object_entries(&all) {
-			if entry.state != .Occupied { continue }
+			if entry.state != .Occupied do continue
 			k, o := entry.key, entry.value
-			if ro, _ := at_(o, "readOnly").(json.Boolean); ro { continue }
-			_ = collections.append(&b.entries, Entry {key = k, name = str(at_(o, "type")), version = str(at(o, {"default", "text"})), description = str(at_(o, "description"))})
+			if ro, _ := at(o, { "readOnly" }).(json.Boolean); ro { continue }
+			_ = collections.append(&b.entries, Entry {key = k, name = str(at(o, {"type"})), version = str(at(o, {"default", "text"})), description = str(at(o, {"description"}))})
 		}
 	case .Zones:
 		r := run({"timedatectl", "list-timezones"}, allocator = a)
@@ -120,12 +120,12 @@ index_work :: proc(data: rawptr) {
 		rest    := trimmed
 
 		for line in strings.lines_iterator(&rest) {
-			if line == "" { continue }
+			if line == "" do continue
 			offset   := zone_offset(line, now)
 			words, _ := strings.replace_all(line, "_", " ", a)
 			words, _  = strings.replace_all(words, "/", " ", a)
 			o        := offset_words(offset, a)
-			_         = collections.append(&b.entries, Entry {key = line, name = o, description = fmt.to_string("{} {}", words, o, allocator = a), offset = offset})
+			_         = collections.append(&b.entries, Entry {key = line, name = o, description = fmt.to_string("{} {}", words, o, allocator = a), .offset})
 		}
 	}
 	slice.sort_by(collections.to_slice(&b.entries), proc(x, y: Entry) -> bool { return x.key < y.key })
@@ -168,7 +168,7 @@ read_zoneinfo_bytes :: proc(name: string, allocator: Allocator) -> ([]u8, bool) 
 // Parses a TZif v1/v2/v3 file and returns the UTC offset in seconds at `unix_sec`.
 @(private = "file")
 tzif_offset :: proc(data: []u8, unix_sec: i64) -> (int, bool) {
-	if len(data) < 44 { return 0, false }
+	if len(data) < 44 do return 0, false
 	if data[0] != 'T' || data[1] != 'Z' || data[2] != 'i' || data[3] != 'f' { return 0, false }
 	ver   := data[4]
 	hdr   := 0
@@ -190,12 +190,12 @@ tzif_offset :: proc(data: []u8, unix_sec: i64) -> (int, bool) {
 	}
 	timecnt := int(read_be_u32(data, hdr + 32))
 	typecnt := int(read_be_u32(data, hdr + 36))
-	if typecnt <= 0 { return 0, false }
+	if typecnt <= 0 do return 0, false
 	ts_size   := is_v2 ?8: 4
 	trans_off := hdr + 44
 	index_off := trans_off + timecnt * ts_size
 	types_off := index_off + timecnt
-	if types_off + typecnt * 6 > len(data) { return 0, false }
+	if types_off + typecnt * 6 > len(data) do return 0, false
 
 	if timecnt == 0 {
 		return int(read_be_i32(data, types_off)), true
@@ -223,15 +223,15 @@ tzif_offset :: proc(data: []u8, unix_sec: i64) -> (int, bool) {
 	}
 
 	tidx := int(data[index_off + lo])
-	if tidx >= typecnt { return 0, false }
+	if tidx >= typecnt do return 0, false
 	return int(read_be_i32(data, types_off + tidx * 6)), true
 }
 
 // The offset of zone `name` from UTC at `now`, in seconds (0: UTC, or a zone the tz database lacks).
 zone_offset :: proc(name: string, now: time.Instant) -> int {
-	if name == "UTC" || name == "Etc/UTC" || name == "GMT" { return 0 }
+	if name == "UTC" || name == "Etc/UTC" || name == "GMT" do return 0
 	data, ok := read_zoneinfo_bytes(name, context.allocator)
-	if !ok { return 0 }
+	if !ok do return 0
 	defer memory.free(data)
 	secs, _     := time.instant_to_unix_seconds(now)
 	off, parsed := tzif_offset(data, secs)
@@ -240,14 +240,12 @@ zone_offset :: proc(name: string, now: time.Instant) -> int {
 
 // "UTC", "UTC+1", "UTC-3:30": whole hours without their minutes, so that "utc+9" finds Tokyo.
 offset_words :: proc(seconds: int, allocator: Allocator = context.temp_allocator) -> string {
-	if seconds == 0 { return clone_str("UTC", allocator) }
+	if seconds == 0 do return clone_str("UTC", allocator)
 	s    := seconds < 0 ? - seconds: seconds
 	sign := seconds < 0 ?"-": "+"
 	if s % 3600 == 0 { return fmt.to_string("UTC{}{}", sign, s / 3600, allocator = allocator) }
 	return fmt.to_string("UTC{}{}:{:02}", sign, s / 3600, s % 3600 / 60, allocator = allocator)
 }
-
-at_ :: proc(v: json.Value, key: string) -> json.Value { return at(v, { key }) }
 
 @(private = "file")
 index_done :: proc(data: rawptr, _: u64) {
@@ -283,14 +281,14 @@ Query :: struct {
 
 // Asks for the hits of `text` when it changed (or the index came): a search on a worker; its answer comes back numbered.
 index_search :: proc(app: ^App, index: ^Index, text: string) {
-	if index.state != .Ready { return }
+	if index.state != .Ready do return
 	// (asked already, its answer shown or on its way; -1: the index came after the query, which is searched once more)
-	if text == index.query && index.answered != -1 { return }
+	if text == index.query && index.answered != -1 do return
 	free_str(index.query)
 	index.query  = clone_str(text)
 	index.asked += 1
 	if index.answered == -1 { index.answered = 0 }
-	ui.task(&app.main.state, search_work, search_done, alloc_clone(Query {index = index, number = index.asked, text = clone_str(text)}), search_lost)
+	ui.task(&app.main.state, search_work, search_done, alloc_clone(Query {.index, number = index.asked, text = clone_str(text)}), search_lost)
 }
 
 // The hits are the answer of `query` itself, not of a query before it.
@@ -303,7 +301,7 @@ search_work :: proc(data: rawptr) {
 	q        := (^Query)(data)
 	lower, _ := strings.to_lower(q.text, context.temp_allocator)
 	words, _ := strings.fields(lower, context.temp_allocator)
-	if len(words) == 0 { return }
+	if len(words) == 0 do return
 	first := collections.array_make(Entry) // the name says it
 	rest  := collections.array_make(Entry) // only the description does
 	defer collections.destroy(&first)
@@ -334,13 +332,13 @@ search_work :: proc(data: rawptr) {
 // Whether `hay` holds `lower` (in lowercase), whatever the case of `hay`'s ASCII letters; no memory.
 contains_fold :: proc(hay, lower: string) -> bool {
 	n := len(lower)
-	if n == 0 { return true }
+	if n == 0 do return true
 
 	outer: for i := 0; i + n <= len(hay); i += 1 {
 		for j in 0..<n {
 			c := hay[i + j]
 			if c >= 'A' && c <= 'Z' { c += 32 }
-			if c != lower[j] { continue outer }
+			if c != lower[j] do continue outer
 		}
 
 		return true
@@ -400,7 +398,7 @@ option_value :: proc(app: ^App, path: string) -> (text: string, known: bool) {
 	if v, ok := collections.get(&app.option_values, path); ok { return v, true }
 	if app.source != .Folder || collections.has(&app.option_asked, path) { return "", false }
 	_ = collections.set(&app.option_asked, clone_str(path), true)
-	ui.task(&app.main.state, value_work, value_done, alloc_clone(Option_Read {app = app, folder = app.folder, host = app.host, path = clone_str(path)}), value_lost)
+	ui.task(&app.main.state, value_work, value_done, alloc_clone(Option_Read {.app, folder = app.folder, host = app.host, path = clone_str(path)}), value_lost)
 	return "", false
 }
 

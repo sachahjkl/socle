@@ -25,7 +25,7 @@ markdown :: #import "trame:markdown"
 APP_NAME :: "socle"
 APP_TITLE :: "Socle"
 
-WINDOW_SIZE :: [2]int {1280, 800}
+WINDOW_SIZE :: [1280, 800]
 
 // The pages of the sidebar: socle's own, then the features' pages that the evaluation lists (generic: made from their
 // options' declarations).
@@ -154,7 +154,7 @@ open :: proc(o: Open_Options) -> ^App {
 	}
 
 	// (socle draws its own title bar: GNOME draws none, and the bar holds the search and the window buttons)
-	if !host.host_open(&app.main, &app.shared, { title = APP_TITLE, size = size, integrated_title = !headless, headless = headless, headless_gpu = o.gpu }, build, app) {
+	if !host.host_open(&app.main, &app.shared, { title = APP_TITLE, .size, integrated_title = !headless, .headless, headless_gpu = o.gpu }, build, app) {
 		free_str(app.folder)
 		memory.free(app)
 		return nil
@@ -172,9 +172,9 @@ open :: proc(o: Open_Options) -> ^App {
 	// (headless too: an agent on a machine with no desktop drives and pictures the window over CDP)
 	app.devtools   = devtools.start_from_env(h.win, APP_NAME)
 	h.before_input = proc(h: ^host.Host) { app := (^App)(h.user); devtools.service(app.devtools, &h.state, &app.shared.r) }
-	app.users      = ui.themes_read(THEME_SOCLE, ui.THEMES[:], ui.THEMES[0])
+	app.users      = ui.themes_read(THEME_SOCLE, ui.THEMES, ui.THEMES[0])
 	app.themes     = collections.array_make(ui.Theme_Def, len(ui.THEMES) + app.users.count)
-	_ = collections.append_slice(&app.themes, ui.THEMES[:])
+	_ = collections.append_slice(&app.themes, ui.THEMES)
 	_ = collections.append_slice(&app.themes, collections.to_slice(&app.users))
 	app.announcer      = {mode = .Window, window = h.win}
 	app.changes        = collections.array_make(Change)
@@ -303,14 +303,14 @@ main :: proc() {
 		_ = os.write_standard_output(fmt.temp("{} {}\n", APP_NAME, APP_VERSION))
 		return
 	}
-	app := open({args = args, install = install})
+	app := open({.args, .install})
 	if app == nil { _ = os.write_standard_error("socle: no window could be opened\n"); os.exit(1) }
 	defer close(app)
 	if !platform.is_offscreen(app.main.win) { platform.show_window(app.main.win) }
 	hosts := [1]^host.Host {&app.main}
 
 	for !platform.is_closed(app.main.win) {
-		host.hosts_wait(hosts[:])
+		host.hosts_wait(hosts)
 		frame(app)
 	}
 }

@@ -58,14 +58,14 @@ section :: proc(title: string, em: f32) {
 // A line of words in the weak colour, wrapped at the room it has.
 weak :: proc(text, id: string, width: ui.Size = ui.fill()) {
 	if ui.tags("weak") {
-		ui.next({width = width, height = ui.text_size(), text_pad = 0, flags = {.Text_Wrap}})
+		ui.next({.width, height = ui.text_size(), text_pad = 0, flags = {.Text_Wrap}})
 		ui.label(fmt.temp("{}###{}", text, id))
 	}
 }
 
 // The mark of a value that the draft changes: a dot of the accent, nothing else (window.md).
 changed_dot :: proc(id: string, on: bool, em: f32) {
-	if !on { return }
+	if !on do return
 	ui.spacer(ui.px(em * 0.5))
 	// (a height of its own: a share of a row as tall as what is in it would be a height that measures itself)
 	ui.next({width = ui.px(em * 0.5), height = ui.px(math.round(em * 1.3)), axis = .Y, cross = .Center})
@@ -93,8 +93,8 @@ setting_words :: proc(id, title, about: string, changed_mark: bool, em: f32) {
 changed :: proc(app: ^App, path: string) -> bool {
 	p        := steps(path)
 	now, was := layer_get(app.draft, p), layer_get(app.committed, p)
-	if now == nil && was == nil { return false }
-	if now == nil || was == nil { return true }
+	if now == nil && was == nil do return false
+	if now == nil || was == nil do return true
 	return !json_equal(now, was)
 }
 
@@ -135,7 +135,7 @@ failure_note :: proc(app: ^App, em: f32) {
 // No configuration of socle's in the folder: take the machine over from a template (helper init), or start a home.
 setup_page :: proc(app: ^App, em: f32) {
 	tpls := collections.to_slice(&app.setup_templates)
-	if len(tpls) == 0 { return }
+	if len(tpls) == 0 do return
 	titles := collections.array_make(string, len(tpls), context.temp_allocator)
 
 	for t in tpls { _ = collections.append(&titles, t.title) }
@@ -212,7 +212,7 @@ overview_page :: proc(app: ^App, em, width: f32) {
 		{fmt.temp("{} versions kept", app.generations.count), "Each one can run again from the history.", lucide.HISTORY, .Blue, ""},
 	}
 	status_columns := width >= em * 40 ?3: 1
-	overview_cards(app, "status", status[:], status_columns, em, width)
+	overview_cards(app, "status", status, status_columns, em, width)
 	tiles := collections.array_make([4]string, 8, context.temp_allocator) // page, title, text, glyph
 	if app.target == .Home {
 		section("Your home", em)
@@ -232,7 +232,7 @@ overview_page :: proc(app: ^App, em, width: f32) {
 
 			for o in own_pages { own ||= o == def.id }
 
-			if own || tiles.count >= 8 { continue }
+			if own || tiles.count >= 8 do continue
 			on := 0
 
 			for path in def.options { if bool_of(value_at(app, path)) { on += 1 } }
@@ -315,32 +315,32 @@ overview_cards :: proc(app: ^App, id: string, cards: []Overview_Card, columns: i
 }
 
 running_generation :: proc(app: ^App) -> ^Generation {
-	for &g in collections.to_slice(&app.generations) { if g.running { return &g } }
+	for &g in collections.to_slice(&app.generations) { if g.running do return &g }
 
 	return nil
 }
 
 // A version that is the default but does not run: it starts at the next start.
 waiting_generation :: proc(app: ^App) -> ^Generation {
-	for &g in collections.to_slice(&app.generations) { if g.default_ && !g.running { return &g } }
+	for &g in collections.to_slice(&app.generations) { if g.default_ && !g.running do return &g }
 
 	return nil
 }
 
 generation_title :: proc(g: Generation) -> string {
-	if g.title != "" { return g.title }
-	if g.revision == "" { return "Made outside socle" }
+	if g.title != "" do return g.title
+	if g.revision == "" do return "Made outside socle"
 	return "Made by socle"
 }
 
 when_words :: proc(t: time.Instant) -> string {
 	s, _ := time.instant_to_unix_seconds(t)
-	if s == 0 { return "" }
+	if s == 0 do return ""
 	return date_words(s)
 }
 
 apps_count :: proc(app: ^App) -> (n: int) {
-	if app.info == nil { return }
+	if app.info == nil do return
 	seen := collections.map_make(string, bool, 32, context.temp_allocator)
 	if packages, ok := at(app.info.effective, { "packages" }).(json.Object); ok {
 		for e in json.object_entries(&packages) { if e.state == .Occupied { _ = collections.set(&seen, e.key, true) } }
@@ -382,7 +382,7 @@ people_words :: proc(app: ^App) -> string {
 
 	for l in logins { _ = collections.append(&names, person_title(app, l)) }
 
-	if names.count == 0 { return "Nobody yet" }
+	if names.count == 0 do return "Nobody yet"
 	out, _ := strings.join(collections.to_slice(&names), ", ", context.temp_allocator)
 	return out
 }
@@ -425,7 +425,7 @@ apps_page :: proc(app: ^App, em, width: f32) {
 		if ui.tags("bare") { ui.line_edit("###apps_field", &app.search, { placeholder = "Search the apps" }) }
 	}
 	ui.spacer(ui.px(em * 0.9))
-	if app.info == nil { return }
+	if app.info == nil do return
 	query, _ := strings.to_lower(ui.line_edit_string(&app.search), context.temp_allocator)
 	if app.target == .System && who == "" { atelier_page_section(app, query, em, width) }
 	populars := collections.to_slice(&app.info.popular)
@@ -466,7 +466,7 @@ apps_page :: proc(app: ^App, em, width: f32) {
 
 				for p in populars { popular ||= p.attr == e.key }
 
-				if popular { continue }
+				if popular do continue
 				package_row(app, e, i, who, em, width >= em * 35)
 			}
 		}
@@ -585,7 +585,7 @@ desktop_page :: proc(app: ^App, em, width: f32) {
 			v := bool_at(app, "socle.desktop.dark")
 			if ui.toggle("###dark_toggle", "", &v) { set_bool(app, "socle.desktop.dark", v) }
 		}
-		if env == "paravent" { return }
+		if env == "paravent" do return
 		if ui.card_row("###login") {
 			changed_login := changed(app, "socle.desktop.autoLogin.enable") || changed(app, "socle.desktop.autoLogin.user")
 			setting_words("login", "Log in by itself", "Opens one person's session at start, with no password.", changed_login, em)
@@ -683,7 +683,7 @@ people_page :: proc(app: ^App, em: f32) {
 // A feature's page, made from its options' declarations
 
 feature_page :: proc(app: ^App, em: f32) {
-	if app.info == nil { return }
+	if app.info == nil do return
 	def: Page_Def
 	found := false
 
@@ -700,7 +700,7 @@ feature_page :: proc(app: ^App, em: f32) {
 // One option as a row: its words from its description, its control from its type, its reset when the person set it.
 option_row :: proc(app: ^App, path: string, i: int, em: f32) {
 	f, known := collections.get(&app.info.facts, path)
-	if !known { return }
+	if !known do return
 	if ui.card_row(fmt.temp("###option{}", i)) {
 		setting_words(fmt.temp("option_{}", i), description_title(f.description), path, changed(app, path), em)
 		if draft_sets(app, path) {
@@ -825,7 +825,7 @@ templates_page :: proc(app: ^App, em, width: f32) {
 	about := app.target == .Home ?"What your home starts from. Your own settings stay over it.": "The system you start from. Your own settings stay over it."
 	page_head("Templates", width >= em * 36 ?about: "", em)
 	ui.spacer(ui.px(em * 1.2))
-	if app.info == nil { return }
+	if app.info == nil do return
 	data      := Template_Cards {app, collections.to_slice(&app.info.gallery), layer_template(app.draft), -1, em}
 	data.first = paravent_template_index(data.gallery)
 	columns   := width >= em * 44 ?3: (width >= em * 27 ?2: 1)
@@ -896,7 +896,7 @@ template_start_button :: proc(id: string) -> bool {
 settings_page :: proc(app: ^App, em: f32) {
 	page_head("All settings", "Every option the pages show, and who sets it.", em)
 	ui.spacer(ui.px(em * 1.2))
-	if app.info == nil { return }
+	if app.info == nil do return
 	paths := collections.array_make(string, app.info.facts.count, context.temp_allocator)
 
 	for entry in app.info.facts.entries { if entry.state == .Occupied { _ = collections.append(&paths, entry.key) } }

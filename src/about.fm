@@ -4,7 +4,6 @@
 // version, diagnostics, and primary "What's new" action jumping to the embedded CHANGELOG.md rendered via trame:markdown.
 
 fmt :: #import "std:format"
-#import "std:math"
 #import "std:strings"
 lucide :: #import "trame:lucide"
 markdown :: #import "trame:markdown"
@@ -33,7 +32,7 @@ ABOUT_LINKS := [3]ui.About_Link {
 // The toolkit decodes the embedded pictures on a chore; the title bar and About draw the logo from them.
 about_init :: proc(app: ^App) {
 	logos := [3][]u8 {APP_LOGO_32, APP_LOGO_64, APP_LOGO_128}
-	ui.set_logo(&app.main.state, logos[:])
+	ui.set_logo(&app.main.state, logos)
 }
 
 about_destroy :: proc(app: ^App) {
@@ -78,7 +77,7 @@ about_open_whats_new :: proc(user: rawptr) {
 }
 
 about_modal_build :: proc(app: ^App) {
-	if !app.about_open { return }
+	if !app.about_open do return
 	ui.about_modal("about", &app.about_open, about_info(app))
 }
 
@@ -86,7 +85,7 @@ about_modal_build :: proc(app: ^App) {
 // Returns a slice of `src` so markdown.Doc keeps its pointer identity across builds.
 changelog_body :: proc(src: string) -> string {
 	start := strings.index_string(src, "## [")
-	if start < 0 { return strings.trim_space(src) }
+	if start < 0 do return strings.trim_space(src)
 	body := src[start:]
 	// (reference links sit at the bottom as "[x.y.z]: https://...")
 	if at := strings.index_string(body, "\n["); at >= 0 {
