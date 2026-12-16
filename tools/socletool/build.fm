@@ -4,7 +4,6 @@
 
 #import "base:target"
 #import "std:collections"
-#import "std:encoding/json"
 fmt :: #import "std:format"
 #import "std:os"
 #import "std:strings"
@@ -159,17 +158,14 @@ socle_check :: proc() -> bool {
 @(private = "file")
 socle_toolkit_check :: proc(p: toolbox.Project) -> bool {
 	if p.toolkit == "" && os.get_env(toolbox.TRAME_ENV, context.temp_allocator) != "" { return true }
-	lock      := os.read_entire_file(toolbox.FLAKE_LOCK, context.temp_allocator) or { return false }
-	root, err := json.parse(string(lock), {}, context.temp_allocator)
-	if err.kind != .None do return false
-	object    := root.(json.Object) or_return
-	nodes     := (json.object_get(&object, "nodes") or_else nil).(json.Object) or_return
-	root_name := (json.object_get(&object, "root") or_else nil).(json.String) or_return
-	root_node := (json.object_get(&nodes, string(root_name)) or_else nil).(json.Object) or_return
-	inputs    := (json.object_get(&root_node, "inputs") or_else nil).(json.Object) or_return
-	// Another flake can own the node named "trame". Socle's input is the one the root references.
-	node    := (json.object_get(&inputs, toolbox.FLAKE_TOOLKIT_INPUT) or_else nil).(json.String) or_return
-	pin     := toolbox.flake_pin(string(lock), string(node)) or { return false }
+	lock := os.read_entire_file(toolbox.FLAKE_LOCK, context.temp_allocator) or {
+		_ = os.write_standard_error(fmt.temp("check: cannot read {}\n", toolbox.FLAKE_LOCK))
+		return false
+	}
+	pin := toolbox.flake_pin(string(lock), toolbox.FLAKE_TOOLKIT_INPUT) or {
+		_ = os.write_standard_error(fmt.temp("check: cannot resolve a locked revision for input {} in {}\n", toolbox.FLAKE_TOOLKIT_INPUT, toolbox.FLAKE_LOCK))
+		return false
+	}
 	head, _ := toolbox.checkout_head(toolbox.toolkit_dir(p))
 	if why := toolbox.flake_toolkit_says(pin, head); why != "" {
 		_ = os.write_standard_error(fmt.temp("check: {}\n", why))
