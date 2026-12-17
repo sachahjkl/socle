@@ -51,11 +51,11 @@ the_debug_panels_list_and_act_without_a_window :: proc(t: ^testing.T) {
 
 	// a long log: the oldest lines go, the count goes on
 	testing.expect_value(t, debug.press(&s, "Apply/Log/Add lines"), "")
-	view := &app.apply.log.view
-	headless := session.start(t, {user = app, no_renderer = true, build = proc(_: ^session.Session) {}})
+	view     := &app.apply.log.view
+	headless := session.start(t, { user = app, no_renderer = true, build = proc(_: ^session.Session) {} })
 	session.wait_until(headless, proc(s: ^session.Session) -> bool {
 			app := (^App)(s.user)
-			_ = ui.drain_posts(&app.main.state)
+			_    = ui.drain_posts(&app.main.state)
 			return app.apply.log.view.data.revision > 0
 		}, "the build log snapshot")
 	testing.expect_value(t, len(view.data.rows), LOG_KEPT)

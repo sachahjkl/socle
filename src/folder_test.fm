@@ -16,9 +16,9 @@ a_folder_evaluates_and_reads :: proc(t: ^testing.T) {
 	Fixture :: struct { test: ^testing.T, folder: string }
 	fixture := Fixture {t, folder}
 	_ = testkit.run_worker(t, proc(data: rawptr) {
-		f := (^Fixture)(data)
-		check_folder(f.test, f.folder)
-	}, &fixture)
+			f := (^Fixture)(data)
+			check_folder(f.test, f.folder)
+		}, &fixture)
 }
 
 @(private = "file")
