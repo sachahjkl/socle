@@ -93,3 +93,6 @@ pictures come from it. `nix run .#vm` starts a virtual machine that socle manage
 
 The window does no work at rest. The evaluator, the builder and the catalogue sleep until a change, a query or an
 apply. The Overview's state of the updates comes from a check at start and then once a day, on a worker.
+
+The opt-in folder test reads a real configuration on a fixture worker. It shares the window's read procedures
+because it checks the evaluation and version history without building or switching the system.

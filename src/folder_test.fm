@@ -1,10 +1,10 @@
 #module socle
 
 #import "std:collections"
-fmt :: #import "std:format"
 #import "std:os"
 #import "std:strings"
 #import "std:testing"
+#import "trame:testkit"
 
 // A real folder of socle's, read as the window reads it: its evaluation by nix, its versions, its sources. Opt-in
 // (SOCLE_FOLDER_TEST=<folder>: a folder with a flake, made by hand or by the VM's seed): it runs nix for seconds.
@@ -13,12 +13,22 @@ fmt :: #import "std:format"
 a_folder_evaluates_and_reads :: proc(t: ^testing.T) {
 	folder := os.get_env("SOCLE_FOLDER_TEST", context.temp_allocator)
 	if folder == "" do return
+	Fixture :: struct { test: ^testing.T, folder: string }
+	fixture := Fixture {t, folder}
+	_ = testkit.run_worker(t, proc(data: rawptr) {
+		f := (^Fixture)(data)
+		check_folder(f.test, f.folder)
+	}, &fixture)
+}
+
+@(private = "file")
+check_folder :: proc(t: ^testing.T, folder: string) {
 	host := pick_host_for_test(folder)
 	testing.expect(t, host != "", "the folder has a machine")
 	text, why := evaluate(folder, host)
-	testing.expect(t, why == "", fmt.temp("the folder evaluates: {}", why))
+	testing.expectf(t, why == "", "the folder evaluates: {}", why)
 	info, perr := info_parse(text)
-	testing.expect(t, info != nil, fmt.temp("its evaluation reads: {}", perr))
+	testing.expectf(t, info != nil, "its evaluation reads: {}", perr)
 	defer info_destroy(info)
 	testing.expect(t, info.popular.count > 10, "the popular apps come with it")
 	testing.expect(t, info.pages.count > 5, "the pages come with it")
