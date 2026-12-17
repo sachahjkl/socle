@@ -109,29 +109,29 @@ icons_run :: proc(_: []string) -> cli.Exit {
 icon_notices :: proc(notices: []Icon_Notice) -> string {
 	buf := strings.builder_make(0, context.temp_allocator)
 	w   := json.writer_make(&buf, 2)
-	json.write_object_begin(&w)
-	json.write_key(&w, "notice")
-	json.write_string(&w, "App logos are their owners' marks, used to identify the programs. A project licence does not establish a licence for its icon. Firefox is a trademark of Mozilla in the U.S. and other countries.")
-	json.write_key(&w, "apps")
-	json.write_array_begin(&w)
+	_ = json.write_object_begin(&w)
+	_ = json.write_key(&w, "notice")
+	_ = json.write_string(&w, "App logos are their owners' marks, used to identify the programs. A project licence does not establish a licence for its icon. Firefox is a trademark of Mozilla in the U.S. and other countries.")
+	_ = json.write_key(&w, "apps")
+	_ = json.write_array_begin(&w)
 
 	for notice in notices {
-		json.write_object_begin(&w)
-		json.write_key(&w, "attr"); json.write_string(&w, notice.attr)
-		json.write_key(&w, "name"); json.write_string(&w, notice.name)
-		json.write_key(&w, "source"); json.write_string(&w, notice.source)
-		json.write_key(&w, "project"); json.write_string(&w, notice.project)
-		json.write_key(&w, "project_license"); json.write_string(&w, notice.project_license)
-		json.write_key(&w, "icon_license"); json.write_string(&w, notice.icon_license)
-		if notice.terms != "" { json.write_key(&w, "terms"); json.write_string(&w, notice.terms) }
-		if notice.reason != "" { json.write_key(&w, "reason"); json.write_string(&w, notice.reason) }
-		json.write_key(&w, "cell"); json.write_int(&w, i64(notice.cell))
-		json.write_key(&w, "light"); json.write_bool(&w, notice.light)
-		json.write_object_end(&w)
+		_ = json.write_object_begin(&w)
+		_ = json.write_key(&w, "attr"); _ = json.write_string(&w, notice.attr)
+		_ = json.write_key(&w, "name"); _ = json.write_string(&w, notice.name)
+		_ = json.write_key(&w, "source"); _ = json.write_string(&w, notice.source)
+		_ = json.write_key(&w, "project"); _ = json.write_string(&w, notice.project)
+		_ = json.write_key(&w, "project_license"); _ = json.write_string(&w, notice.project_license)
+		_ = json.write_key(&w, "icon_license"); _ = json.write_string(&w, notice.icon_license)
+		if notice.terms != "" { _ = json.write_key(&w, "terms"); _ = json.write_string(&w, notice.terms) }
+		if notice.reason != "" { _ = json.write_key(&w, "reason"); _ = json.write_string(&w, notice.reason) }
+		_ = json.write_key(&w, "cell"); _ = json.write_int(&w, i64(notice.cell))
+		_ = json.write_key(&w, "light"); _ = json.write_bool(&w, notice.light)
+		_ = json.write_object_end(&w)
 	}
 
-	json.write_array_end(&w)
-	json.write_object_end(&w)
+	_ = json.write_array_end(&w)
+	_ = json.write_object_end(&w)
 	_, _ = strings.builder_write_string(&buf, "\n")
 	return strings.to_string(&buf)
 }

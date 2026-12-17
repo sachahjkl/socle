@@ -92,11 +92,11 @@ state_write :: proc(s: State) {
 	_  = os.make_directory_all(STATE_DIR)
 	b := strings.builder_make(0, context.temp_allocator)
 	w := json.writer_make(&b)
-	json.write_object_begin(&w)
-	json.write_key(&w, "tried"); json.write_string(&w, s.tried)
-	json.write_key(&w, "previous"); json.write_string(&w, s.previous)
-	json.write_key(&w, "timer"); json.write_string(&w, s.timer)
-	json.write_object_end(&w)
+	_ = json.write_object_begin(&w)
+	_ = json.write_key(&w, "tried"); _ = json.write_string(&w, s.tried)
+	_ = json.write_key(&w, "previous"); _ = json.write_string(&w, s.previous)
+	_ = json.write_key(&w, "timer"); _ = json.write_string(&w, s.timer)
+	_ = json.write_object_end(&w)
 	_ = os.write_entire_file(STATE_FILE, transmute([]u8) strings.to_string(&b))
 }
 

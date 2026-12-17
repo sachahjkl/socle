@@ -57,6 +57,8 @@ chain that loops is refused when the configuration is evaluated.
   `template.json` (title, description, target, parent: data, so no text needs escaping in Nix), `layer.json`, a
   README. The flake reads `template.json` and adds the layer. It can be pushed to any git host; `github:owner/repo#name`
   is then enough to start from it. Pictures wait.
+- The window exports on a task worker. The export fixture uses the same export procedure on a fixture worker
+  because the test runner also drives the interface. It checks the files against the template used by the Nix test.
 - `custom/` is not exported.
 
 ## Start from a link

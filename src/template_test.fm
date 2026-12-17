@@ -5,6 +5,7 @@ fmt :: #import "std:format"
 #import "std:os"
 #import "std:strings"
 #import "std:testing"
+#import "trame:testkit"
 
 // The applied layer of a family's system: a template of socle's, an app, a setting, people and an account.
 @(private = "file")
@@ -29,11 +30,16 @@ export_of_committed :: proc() -> Template_Export {
 // SOCLE_WRITE_FIXTURE=1 writes it again (then read its diff).
 @(test)
 export_writes_the_template_that_a_configuration_starts_from :: proc(t: ^testing.T) {
+	_ = testkit.run_worker(t, proc(data: rawptr) { check_template_export((^testing.T)(data)) }, t)
+}
+
+@(private = "file")
+check_template_export :: proc(t: ^testing.T) {
 	tmp := os.get_env("TMPDIR", context.temp_allocator)
 	dir := fmt.temp("{}/socle-export-test-{}", tmp != "" ?tmp: "/tmp", os.pid())
 	defer _ = os.remove_all(dir)
 	why := template_export(dir, export_of_committed())
-	testing.expect(t, why == "", fmt.temp("template_export: {}", why))
+	testing.expectf(t, why == "", "template_export: {}", why)
 
 	for f in ([4]string { "flake.nix", "template.json", "layer.json", "README.md" }) {
 		got := read_text(join(dir, f), context.temp_allocator)
@@ -42,7 +48,7 @@ export_writes_the_template_that_a_configuration_starts_from :: proc(t: ^testing.
 			_ = os.write_entire_file(join(FIXTURE, f), transmute([]u8) got)
 			continue
 		}
-		testing.expect(t, got == read_text(join(FIXTURE, f), context.temp_allocator), fmt.temp("{} differs from {}", f, FIXTURE))
+		testing.expectf(t, got == read_text(join(FIXTURE, f), context.temp_allocator), "{} differs from {}", f, FIXTURE)
 	}
 
 	layer := read_text(join(dir, "layer.json"), context.temp_allocator)
