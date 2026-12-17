@@ -3,6 +3,11 @@
 All notable changes to socle are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the versions follow [semantic versioning](https://semver.org/).
 
+## [0.15.2] - 2026-12-17 21:34
+
+### Changed
+- **Build Socle with Formula 0.23.0.** The system helper and icon tool now support the new compiler.
+
 ## [0.15.1] - 2026-12-16 23:17
 
 ### Changed
@@ -185,6 +190,7 @@ and the versions follow [semantic versioning](https://semver.org/).
 - **The site and the film**: socle.froment.software presents socle with a film of its window, driven as a person uses it.
 - **The design of socle**: what it does and how, in the intent (src/md), with ten mockups of its screens and its mark.
 
+[0.15.2]: https://github.com/sachahjkl/socle/releases/tag/v0.15.2
 [0.15.1]: https://github.com/sachahjkl/socle/releases/tag/v0.15.1
 [0.15.0]: https://github.com/sachahjkl/socle/releases/tag/v0.15.0
 [0.14.0]: https://github.com/sachahjkl/socle/releases/tag/v0.14.0
