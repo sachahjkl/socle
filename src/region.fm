@@ -17,7 +17,7 @@ KEYBOARD_PATH :: "services.xserver.xkb.layout"
 // The zones a search shows.
 @(private = "file") ZONE_HITS :: 8
 
-region_page :: proc(app: ^App, em: f32) {
+region_page :: proc(app: ^App, em, width: f32) {
 	page_head("Region", "The time, the language and the keyboard of this machine.", em)
 
 	section("Time zone", em)
@@ -25,9 +25,14 @@ region_page :: proc(app: ^App, em: f32) {
 	if picked, ok := zone_picker(app, zone, changed(app, ZONE_PATH), em); ok { set_text(app, ZONE_PATH, picked) }
 
 	section("Language and keyboard", em)
+	region_choices(app, em, width)
+}
+
+region_choices :: proc(app: ^App, em, width: f32) {
+	column := ui.form_column_begin(width, {maximum = 20 * em, preferred = width * 0.32})
+	defer ui.form_column_end(&column)
 	if ui.list_card("###language_card") {
 		if ui.card_row("###language") {
-			setting_words("language", "Language", "The words of the system and of its apps, the dates and the numbers.", changed(app, LOCALE_PATH), em)
 			locale := text_at(app, LOCALE_PATH)
 			names  := collections.array_make(string, len(LANGUAGES) + 1, context.temp_allocator)
 			chosen := -1
@@ -39,12 +44,12 @@ region_page :: proc(app: ^App, em: f32) {
 
 			// (a locale set by hand stays, under its own name, until another is picked)
 			if chosen < 0 { _ = collections.append(&names, locale); chosen = names.count - 1 }
-			if ui.dropdown("###language_pick", collections.to_slice(&names), &chosen) && chosen < len(LANGUAGES) {
+			if region_choice(&column, "language", "Language", "The words of the system and of its apps, the dates and the numbers.",
+				changed(app, LOCALE_PATH), em, collections.to_slice(&names), &chosen) && chosen < len(LANGUAGES) {
 				set_text(app, LOCALE_PATH, LANGUAGES[chosen].locale)
 			}
 		}
 		if ui.card_row("###keyboard") {
-			setting_words("keyboard", "Keyboard", "On the desktop and on the console, where the disk's passphrase is typed.", changed(app, KEYBOARD_PATH), em)
 			layout := text_at(app, KEYBOARD_PATH)
 			names  := collections.array_make(string, len(KEYBOARDS) + 1, context.temp_allocator)
 			chosen := -1
@@ -55,11 +60,24 @@ region_page :: proc(app: ^App, em: f32) {
 			}
 
 			if chosen < 0 { _ = collections.append(&names, layout); chosen = names.count - 1 }
-			if ui.dropdown("###keyboard_pick", collections.to_slice(&names), &chosen) && chosen < len(KEYBOARDS) {
+			if region_choice(&column, "keyboard", "Keyboard", "On the desktop and on the console, where the disk's passphrase is typed.",
+				changed(app, KEYBOARD_PATH), em, collections.to_slice(&names), &chosen) && chosen < len(KEYBOARDS) {
 				set_text(app, KEYBOARD_PATH, KEYBOARDS[chosen][1])
 			}
 		}
 	}
+}
+
+@(private = "file")
+region_choice :: proc(column: ^ui.Form_Column, id, title, about: string, modified: bool, em: f32, names: []string, chosen: ^int) -> bool {
+	if ui.form_column_row(column, "###choice", { label_minimum = 16 * em, control = { minimum = ui.dropdown_width(names) }, gap = 0 }) {
+		if ui.form_column_label() { setting_words(id, title, about, modified, em) }
+		if ui.form_column_control() {
+			ui.next({width = ui.fill()})
+			return ui.dropdown(fmt.temp("###{}_pick", id), names, chosen)
+		}
+	}
+	return false
 }
 
 // The time zone `current` (its offset, its time now) and a search of the others: the Region page's and the installer's.

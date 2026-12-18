@@ -1,7 +1,11 @@
 #module socle
 
+#import "std:collections"
+#import "std:memory"
 time :: #import "std:temporal"
 #import "std:testing"
+#import "trame:testkit/session"
+#import "trame:ui"
 
 @(private = "file")
 utc_time :: proc(year: i32, month, day, hour, minute, second: u8) -> time.Instant {
@@ -25,4 +29,41 @@ a_zone_s_offset_follows_the_season :: proc(t: ^testing.T) {
 	testing.expect_value(t, offset_words(32400), "UTC+9")
 	testing.expect_value(t, offset_words(19800), "UTC+5:30")
 	testing.expect_value(t, offset_words(-12600), "UTC-3:30")
+}
+
+@(test)
+region_choice_layout :: proc(t: ^testing.T) {
+	app, _ := memory.new(App)
+	defer memory.free(app)
+	app.source = .Demo
+	app.draft  = layer_parse(`{"values":{"i18n":{"defaultLocale":"fr_FR.UTF-8"},"services":{"xserver":{"xkb":{"layout":"us"}}}}}`)
+	defer layer_destroy(&app.draft)
+	defer {
+		for change in collections.to_slice(&app.changes) { free_str(change.page); free_str(change.text) }
+
+		collections.destroy(&app.changes)
+	}
+	s := session.start(t, { user = app, no_renderer = true, size = { 820, 320 }, build = proc(s: ^session.Session) {
+				region_choices((^App)(s.user), ui.font_size(), f32(s.win.size.x))
+			}})
+	session.wait_idle(s)
+	language := session.get(s, "language_pick").rect
+	keyboard := session.get(s, "keyboard_pick").rect
+	testing.expect_value(t, language.min.x, keyboard.min.x)
+	testing.expect_value(t, language.max.x, keyboard.max.x)
+	testing.expect(t, session.get(s, "language_words").rect.max.x <= language.min.x)
+	session.click(s, "language_pick")
+	session.wait_idle(s)
+	session.click_text(s, "English (United Kingdom)")
+	session.wait_idle(s)
+	testing.expect_value(t, text_at(app, LOCALE_PATH), "en_GB.UTF-8")
+	testing.expect_value(t, session.get(s, "language_pick").rect.min.x, language.min.x)
+	session.resize(s, {340, 400})
+	session.wait_idle(s)
+	testing.expect(t, session.get(s, "language_words").rect.max.y <= session.get(s, "language_pick").rect.min.y)
+	testing.expect(t, session.get(s, "keyboard_words").rect.max.y <= session.get(s, "keyboard_pick").rect.min.y)
+	session.click(s, "keyboard_pick")
+	session.wait_idle(s)
+	session.click_text(s, "French")
+	testing.expect_value(t, text_at(app, KEYBOARD_PATH), "fr")
 }

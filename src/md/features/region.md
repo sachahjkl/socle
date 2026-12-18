@@ -34,3 +34,5 @@ same three things; this page is where a person changes them later.
   hand) shows as it is and stays until the person picks another.
 - The keyboard is one of the installer's keyboards (`KEYBOARDS`), by its XKB layout, the same way.
 - Both lists are short (ten, thirteen): a dropdown each.
+- Both dropdowns share a flexible Trame form column. A longer choice must not move one field independently.
+  When the descriptions and fields cannot fit side by side, put the fields below their descriptions.

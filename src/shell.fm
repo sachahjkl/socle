@@ -122,7 +122,7 @@ page_build :: proc(app: ^App, em, width: f32) {
 	case .Apps: apps_page(app, em, width)
 	case .People: people_page(app, em)
 	case .Desktop: desktop_page(app, em, width)
-	case .Region: region_page(app, em)
+	case .Region: region_page(app, em, width)
 	case .Feature: feature_page(app, em)
 	case .Updates: updates_page(app, em)
 	case .History: history_page(app, em)
