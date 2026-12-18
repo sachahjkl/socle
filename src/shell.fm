@@ -69,7 +69,7 @@ build :: proc(h: ^host.Host, size: host.Vec2) {
 	}
 	ui.next({width = ui.fill(), height = ui.fill(), axis = .Y})
 	if ui.column(id = "###app") {
-		top_bar(app, em)
+		top_bar(app, em, size.x)
 		ui.next({width = ui.fill(), height = ui.fill(), axis = .X})
 		if ui.row(id = "###body") {
 			ready         := app.load == .Ready || (app.load == .Failed && app.info != nil)
@@ -133,7 +133,7 @@ page_build :: proc(app: ^App, em, width: f32) {
 }
 
 @(private = "file")
-top_bar :: proc(app: ^App, em: f32) {
+top_bar :: proc(app: ^App, em, width: f32) {
 	if ui.tags("bar") {
 		ui.next({width = ui.fill(), height = ui.px(ui.dense(em * 2.8)), radius = 0})
 		if ui.title_bar("###top", { .Draw_Background, .Draw_Side_Bottom }) {
@@ -154,7 +154,10 @@ top_bar :: proc(app: ^App, em: f32) {
 				place := ""
 				if app.page != .Overview || app.load != .Ready {
 					place = app.host
-					if n := current_number(app); n > 0 { place = fmt.temp("{}  ·  version {}", app.host, n) }
+					if n := current_number(app); n > 0 {
+						compact := app.source == .Demo && width < em * 60
+						place = compact ?fmt.temp("{}  ·  v{}", app.host, n): fmt.temp("{}  ·  version {}", app.host, n)
+					}
 				}
 				if app.source == .Demo { place = place == "" ?"demo": fmt.temp("{}  ·  demo", place) }
 				ui.label(fmt.temp("{}###where", place))
@@ -170,7 +173,7 @@ top_bar :: proc(app: ^App, em: f32) {
 @(private = "file")
 nav_line :: proc(_: ^App, id, title, icon: string, selected: bool, em: f32) -> bool {
 	clicked := false
-	ui.next({width = ui.fill(), height = ui.px(em * 2.48), axis = .X})
+	ui.next({width = ui.fill(), height = ui.px(em * 2.2), axis = .X})
 	if ui.row(id = fmt.temp("###navrow_{}", id)) {
 		ui.spacer(ui.px(em * (0.6 - ui.ROW_FACE_INSET_EM)))
 		clicked = ui.button(fmt.temp("nav_{}", id), title, icon, {face = ui.Button_Face.Row, .selected, width = ui.fill(), left = true}).clicked
@@ -183,8 +186,8 @@ nav_line :: proc(_: ^App, id, title, icon: string, selected: bool, em: f32) -> b
 nav_group :: proc(title: string, em: f32) {
 	ui.spacer(ui.px(em * 0.7))
 	if ui.tags("weak") {
-		ui.next({width = ui.fill(), height = ui.px(em * 1.8), text_pad = em * 1.0})
-		ui.look_label(.Note, fmt.temp("{}###group_{}", title, title))
+		ui.next({width = ui.fill(), height = ui.px(em * 1.6), font_size = math.round(em * 0.8), text_pad = em * 1.0})
+		ui.label(fmt.temp("{}###group_{}", title, title))
 	}
 }
 
@@ -192,7 +195,7 @@ nav_group :: proc(title: string, em: f32) {
 sidebar :: proc(app: ^App, em: f32) {
 	if ui.tags("bar") {
 		ui.next({width = ui.px(em * 13.5), height = ui.fill(), axis = .Y, radius = 0})
-		if ui.column(flags = { .Draw_Background }, id = "###nav") {
+		if ui.column(flags = { .Draw_Background, .Draw_Side_Right }, id = "###nav") {
 			ui.next({width = ui.fill(), height = ui.fill()})
 			if ui.strip("###nav_strip", { axes = { .Y } }) {
 				ui.spacer(ui.px(em * 0.8))
@@ -243,8 +246,8 @@ sidebar :: proc(app: ^App, em: f32) {
 changes_bar :: proc(app: ^App, em: f32) {
 	stage := app.apply.stage
 	if app.changes.count == 0 && stage == .Idle && app.eval_error == "" do return
-	ui.next({width = ui.fill(), height = ui.px(ui.dense(em * 4.1)), axis = .X, cross = .Center, radius = 0, bg = ui.color("well")})
-	if ui.row(.Center, { .Draw_Background }, "###changes_bar") {
+	ui.next({width = ui.fill(), height = ui.px(ui.dense(em * 3.4)), axis = .X, cross = .Center, radius = 0})
+	if ui.row(.Center, { .Draw_Background, .Draw_Side_Top }, "###changes_bar") {
 		ui.spacer(ui.px(em * 1.6))
 		switch stage {
 		case .Preparing:
@@ -276,7 +279,7 @@ changes_bar :: proc(app: ^App, em: f32) {
 			}
 			ui.spacer(ui.px(em * 0.6))
 			ui.next({width = ui.text_size(0, 0), height = ui.pct(1), text_pad = 0})
-			ui.look_label(.Heading, fmt.temp("{} {} pending###changes_count", app.changes.count, app.changes.count == 1 ?"change": "changes"))
+			ui.label(fmt.temp("{} {} pending###changes_count", app.changes.count, app.changes.count == 1 ?"change": "changes"))
 			if app.evaluating {
 				ui.spacer(ui.px(em * 0.9))
 				ui.button("###changes_checking", "Checking", o = {face = ui.Button_Face.Ghost, busy = true, size = .Small})

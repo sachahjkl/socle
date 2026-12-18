@@ -32,8 +32,8 @@ fnv32a :: proc(data: []u8) -> u32 {
 page_head :: proc(title, line: string, em: f32) {
 	ui.next({width = ui.fill(), height = ui.children_sum(), axis = .X, cross = .Center})
 	if ui.row(id = "###head") {
-		ui.next({width = ui.text_size(), height = ui.text_size(), text_pad = 0})
-		ui.look_label(.Display, fmt.temp("{}###head_title", title))
+		ui.next({width = ui.text_size(), height = ui.text_size(), font_size = math.round(em * 1.55), text_pad = 0})
+		ui.label(fmt.temp("{}###head_title", title))
 		if line != "" {
 			ui.spacer(ui.px(em * 0.9))
 			if ui.tags("weak") {
@@ -44,12 +44,15 @@ page_head :: proc(title, line: string, em: f32) {
 	}
 }
 
-// Keep section names in reading order and preserve their case.
+// A section's title: small, weak, in capitals, with room above it.
 section :: proc(title: string, em: f32) {
-	ui.space(ui.look_space(.Group))
-	ui.next({width = ui.fill(), height = ui.text_size(), text_pad = 0})
-	ui.look_label(.Heading, fmt.temp("{}###section_{}", title, title))
-	ui.spacer(ui.px(em * 0.7))
+	ui.spacer(ui.px(em * 1.5))
+	if ui.tags("weak") {
+		upper, _ := strings.to_upper(title, context.temp_allocator)
+		ui.next({width = ui.fill(), height = ui.text_size(), font_size = math.round(em * 0.82), text_pad = 0})
+		ui.label(fmt.temp("{}###section_{}", upper, title))
+	}
+	ui.spacer(ui.px(em * 0.6))
 }
 
 // A line of words in the weak colour, wrapped at the room it has.
@@ -178,8 +181,8 @@ setup_page :: proc(app: ^App, em: f32) {
 overview_page :: proc(app: ^App, em, width: f32) {
 	ui.next({width = ui.fill(), height = ui.children_sum(), axis = .X, cross = .Center})
 	if ui.row(id = "###overview_head") {
-		ui.next({width = ui.text_size(), height = ui.text_size(), text_pad = 0})
-		ui.look_label(.Display, fmt.temp("{}###host", app.host))
+		ui.next({width = ui.text_size(), height = ui.text_size(), font_size = math.round(em * 1.55), text_pad = 0})
+		ui.label(fmt.temp("{}###host", app.host))
 		if app.info != nil && app.info.template_title != "" {
 			ui.spacer(ui.px(em * 0.9))
 			ui.pill("template", app.info.template_title, lucide.LAYOUT_GRID, ui.color("accent"))
@@ -963,8 +966,8 @@ option_detail :: proc(app: ^App, em: f32) {
 	if !known {
 		for e in collections.to_slice(&app.options_index.entries) { if e.key == path { entry = e; break } }
 	}
-	ui.next({width = ui.fill(), height = ui.text_size(), text_pad = 0, flags = {.Text_Wrap}})
-	ui.look_label(.Heading, fmt.temp("{}###option_path", path))
+	ui.next({width = ui.fill(), height = ui.text_size(), font_size = math.round(em * 1.15), text_pad = 0, flags = {.Text_Wrap}})
+	ui.label(fmt.temp("{}###option_path", path))
 	ui.spacer(ui.px(em * 0.4))
 	if !known { weak(strings.trim_space(entry.description), "option_about") }
 	ui.spacer(ui.px(em * 0.6))

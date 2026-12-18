@@ -2,9 +2,11 @@
 
 ## Reading a configuration
 
-Use a flat navigation surface and rounded groups of related controls. Keep the host and running version in one place.
-Use the same heading hierarchy for the overview and the source of each option. On narrow windows put the selected
-option before the list, so its control stays reachable. Sort paths with the evaluation, once per result.
+Use Midnight's solid background and the Machined finish. Raised panels separate related controls without a second
+set of shape and spacing overrides. Small section titles leave room for the values and their sources.
+Keep the host and running version in one place. Use a short version label when the demo marker needs the space.
+On narrow windows put the selected option before the list
+so its control stays reachable. Sort paths with the evaluation, once per result.
 Reserve the action area for the draft. A switch edits a value; only the review can start an apply.
 
 ## The pages

@@ -9,9 +9,9 @@ fmt :: #import "std:format"
 card_grid :: proc(id: string, count, columns: int, em, width: f32, data: rawptr,
 	measure: proc(data: rawptr, i: int, width: f32) -> f32,
 	draw: proc(data: rawptr, i: int, width: f32), uniform_height: bool = false) {
-	gap   := math.round(em * ui.look_space(.Item))
+	gap   := math.round(em * ui.ITEM_GAP)
 	cell  := (math.round(width) - gap * f32(columns - 1)) / f32(columns)
-	inner := max(1, math.floor(cell) - 2 * math.round(em * ui.look_space(.Card)) - 2 * max(1, math.round(ui.scale())))
+	inner := max(1, math.floor(cell) - 2 * math.round(em * ui.CARD_PAD) - 2 * max(1, math.round(ui.scale())))
 	grid_height: f32
 	if uniform_height {
 		for i in 0..<count { grid_height = max(grid_height, measure(data, i, inner)) }
