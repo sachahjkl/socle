@@ -3,6 +3,12 @@
 All notable changes to socle are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the versions follow [semantic versioning](https://semver.org/).
 
+## [0.16.0] - 2026-12-18 14:41
+
+### Changed
+- **Restore the original control panel.** Socle uses its solid midnight blue background, raised panels and compact controls again. All settings still shows which layer supplies each value.
+- **Review system settings.** The navigation groups related pages. Narrow windows show the selected setting above the list. The action bar identifies pending changes.
+
 ## [0.15.2] - 2026-12-17 21:34
 
 ### Changed
@@ -190,6 +196,7 @@ and the versions follow [semantic versioning](https://semver.org/).
 - **The site and the film**: socle.froment.software presents socle with a film of its window, driven as a person uses it.
 - **The design of socle**: what it does and how, in the intent (src/md), with ten mockups of its screens and its mark.
 
+[0.16.0]: https://github.com/sachahjkl/socle/releases/tag/v0.16.0
 [0.15.2]: https://github.com/sachahjkl/socle/releases/tag/v0.15.2
 [0.15.1]: https://github.com/sachahjkl/socle/releases/tag/v0.15.1
 [0.15.0]: https://github.com/sachahjkl/socle/releases/tag/v0.15.0
