@@ -75,14 +75,14 @@ Fact :: struct {
 }
 
 Info :: struct {
-	arena:     memory.Growing_Arena,
-	effective: json.Value, // config.socle as it results
-	template:  json.Value, // the templates' values, merged
-	facts:     collections.Map(string, Fact),
+	arena:        memory.Growing_Arena,
+	effective:    json.Value, // config.socle as it results
+	template:     json.Value, // the templates' values, merged
+	facts:        collections.Map(string, Fact),
 	option_paths: []string,
-	pages:     collections.Array(Page_Def),
-	popular:   collections.Array(Popular),
-	gallery:   collections.Array(Gallery_Entry),
+	pages:        collections.Array(Page_Def),
+	popular:      collections.Array(Popular),
+	gallery:      collections.Array(Gallery_Entry),
 	template_title: string,
 	release:        string, // NixOS's release of the evaluated system
 	nixpkgs:        string, // the locked Nixpkgs's path in the store
@@ -114,6 +114,7 @@ info_parse :: proc(text: string) -> (info: ^Info, why: string) {
 	info.inputs    = collections.map_make(string, i64, 8, a)
 	if facts, ok := (json.object_get(&root, "facts") or_else nil).(json.Object); ok {
 		paths := collections.array_make(string, 0, a)
+
 		for entry in json.object_entries(&facts) {
 			if entry.state != .Occupied do continue
 			path := entry.key
@@ -134,6 +135,7 @@ info_parse :: proc(text: string) -> (info: ^Info, why: string) {
 			_ = collections.set(&info.facts, path, fact)
 			_ = collections.append(&paths, path)
 		}
+
 		info.option_paths = collections.to_slice(&paths)
 		slice.sort(info.option_paths)
 	}

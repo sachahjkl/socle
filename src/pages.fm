@@ -898,7 +898,7 @@ settings_page :: proc(app: ^App, em, width: f32) {
 	ui.spacer(ui.px(em * 1.2))
 	if app.info == nil do return
 	path_sl := app.info.option_paths
-	narrow := width < em * 52
+	narrow  := width < em * 52
 	if app.option == "" && len(path_sl) > 0 { app.option = clone_str(path_sl[0]) }
 	if narrow {
 		ui.next({width = ui.fill(), height = ui.children_sum()})

@@ -156,7 +156,7 @@ top_bar :: proc(app: ^App, em, width: f32) {
 					place = app.host
 					if n := current_number(app); n > 0 {
 						compact := app.source == .Demo && width < em * 60
-						place = compact ?fmt.temp("{}  ·  v{}", app.host, n): fmt.temp("{}  ·  version {}", app.host, n)
+						place    = compact ?fmt.temp("{}  ·  v{}", app.host, n): fmt.temp("{}  ·  version {}", app.host, n)
 					}
 				}
 				if app.source == .Demo { place = place == "" ?"demo": fmt.temp("{}  ·  demo", place) }
