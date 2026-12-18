@@ -111,6 +111,17 @@ Open_Options :: struct {
 	install:  bool, // the installer's window
 }
 
+SYSTEM_LOOK := ui.App_Look {
+	form = {
+		shape = ui.Theme_Shape {.Control = 0.65, .Row = 0.55, .Card = 1, .Dialog = 1.1, .Menu = 0.7, .Tooltip = 0.5, .Scroll_Thumb = 5, .Scroll_Arrow = 3},
+		focus = {style = .Ring, width = 2},
+	},
+	type = {.Note = {0.9, .Bold}, .Heading = {1.15, .Bold}, .Display = {1.75, .Bold}},
+	spacing = {.Page = 1.8, .Card = 1.25, .Row = 0.8, .Group = 1.65, .Item = 0.95, .Line = 0.35, .Icon = 0.6, .Control = 0.65},
+	control_height = 2.25, button_inset = 0.95, icon_size = 1.18, slider_track = 0.32,
+	texture = .Wash, texture_strength = 0.75, selection = {.Nav = 0.26, .List = 0.2}, state_ms = f32(145),
+}
+
 // socle's colours: the Midnight theme with the blue of its mark (Nix's).
 THEME_SOCLE :: `[Socle]
 from = Midnight
@@ -124,7 +135,7 @@ open :: proc(o: Open_Options) -> ^App {
 	app, _    := memory.new(App)
 	headless  := o.headless
 	size      := WINDOW_SIZE
-	app.choice = {name = "Socle", mode = .Dark, finish = .Machined, glow = 1}
+	app.choice = {name = "Socle", mode = .Dark, finish = .Flat}
 	app.source, app.folder = .Folder, clone_str(DEFAULT_FOLDER)
 	page := ""
 
@@ -172,6 +183,7 @@ open :: proc(o: Open_Options) -> ^App {
 	// (headless too: an agent on a machine with no desktop drives and pictures the window over CDP)
 	app.devtools   = devtools.start_from_env(h.win, APP_NAME)
 	h.before_input = proc(h: ^host.Host) { app := (^App)(h.user); devtools.service(app.devtools, &h.state, &app.shared.r) }
+	ui.set_app_look(&app.shared.theme, SYSTEM_LOOK)
 	app.users      = ui.themes_read(THEME_SOCLE, ui.THEMES, ui.THEMES[0])
 	app.themes     = collections.array_make(ui.Theme_Def, len(ui.THEMES) + app.users.count)
 	_ = collections.append_slice(&app.themes, ui.THEMES)

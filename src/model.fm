@@ -79,6 +79,7 @@ Info :: struct {
 	effective: json.Value, // config.socle as it results
 	template:  json.Value, // the templates' values, merged
 	facts:     collections.Map(string, Fact),
+	option_paths: []string,
 	pages:     collections.Array(Page_Def),
 	popular:   collections.Array(Popular),
 	gallery:   collections.Array(Gallery_Entry),
@@ -112,6 +113,7 @@ info_parse :: proc(text: string) -> (info: ^Info, why: string) {
 	info.gallery   = collections.array_make(Gallery_Entry, 0, a)
 	info.inputs    = collections.map_make(string, i64, 8, a)
 	if facts, ok := (json.object_get(&root, "facts") or_else nil).(json.Object); ok {
+		paths := collections.array_make(string, 0, a)
 		for entry in json.object_entries(&facts) {
 			if entry.state != .Occupied do continue
 			path := entry.key
@@ -130,7 +132,10 @@ info_parse :: proc(text: string) -> (info: ^Info, why: string) {
 				fact.enums = collections.to_slice(&list)
 			}
 			_ = collections.set(&info.facts, path, fact)
+			_ = collections.append(&paths, path)
 		}
+		info.option_paths = collections.to_slice(&paths)
+		slice.sort(info.option_paths)
 	}
 	if pages, ok := (json.object_get(&root, "pages") or_else nil).(json.Object); ok {
 		for entry in json.object_entries(&pages) {

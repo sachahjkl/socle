@@ -32,8 +32,8 @@ fnv32a :: proc(data: []u8) -> u32 {
 page_head :: proc(title, line: string, em: f32) {
 	ui.next({width = ui.fill(), height = ui.children_sum(), axis = .X, cross = .Center})
 	if ui.row(id = "###head") {
-		ui.next({width = ui.text_size(), height = ui.text_size(), font_size = math.round(em * 1.55), text_pad = 0})
-		ui.label(fmt.temp("{}###head_title", title))
+		ui.next({width = ui.text_size(), height = ui.text_size(), text_pad = 0})
+		ui.look_label(.Display, fmt.temp("{}###head_title", title))
 		if line != "" {
 			ui.spacer(ui.px(em * 0.9))
 			if ui.tags("weak") {
@@ -44,15 +44,12 @@ page_head :: proc(title, line: string, em: f32) {
 	}
 }
 
-// A section's title: small, weak, in capitals, with room above it.
+// Keep section names in reading order and preserve their case.
 section :: proc(title: string, em: f32) {
-	ui.spacer(ui.px(em * 1.5))
-	if ui.tags("weak") {
-		upper, _ := strings.to_upper(title, context.temp_allocator)
-		ui.next({width = ui.fill(), height = ui.text_size(), font_size = math.round(em * 0.82), text_pad = 0})
-		ui.label(fmt.temp("{}###section_{}", upper, title))
-	}
-	ui.spacer(ui.px(em * 0.6))
+	ui.space(ui.look_space(.Group))
+	ui.next({width = ui.fill(), height = ui.text_size(), text_pad = 0})
+	ui.look_label(.Heading, fmt.temp("{}###section_{}", title, title))
+	ui.spacer(ui.px(em * 0.7))
 }
 
 // A line of words in the weak colour, wrapped at the room it has.
@@ -181,8 +178,8 @@ setup_page :: proc(app: ^App, em: f32) {
 overview_page :: proc(app: ^App, em, width: f32) {
 	ui.next({width = ui.fill(), height = ui.children_sum(), axis = .X, cross = .Center})
 	if ui.row(id = "###overview_head") {
-		ui.next({width = ui.text_size(), height = ui.text_size(), font_size = math.round(em * 1.55), text_pad = 0})
-		ui.label(fmt.temp("{}###host", app.host))
+		ui.next({width = ui.text_size(), height = ui.text_size(), text_pad = 0})
+		ui.look_label(.Display, fmt.temp("{}###host", app.host))
 		if app.info != nil && app.info.template_title != "" {
 			ui.spacer(ui.px(em * 0.9))
 			ui.pill("template", app.info.template_title, lucide.LAYOUT_GRID, ui.color("accent"))
@@ -698,11 +695,11 @@ feature_page :: proc(app: ^App, em: f32) {
 }
 
 // One option as a row: its words from its description, its control from its type, its reset when the person set it.
-option_row :: proc(app: ^App, path: string, i: int, em: f32) {
+option_row :: proc(app: ^App, path: string, i: int, em: f32, show_path := true) {
 	f, known := collections.get(&app.info.facts, path)
 	if !known do return
 	if ui.card_row(fmt.temp("###option{}", i)) {
-		setting_words(fmt.temp("option_{}", i), description_title(f.description), path, changed(app, path), em)
+		setting_words(fmt.temp("option_{}", i), description_title(f.description), show_path ?path: "", changed(app, path), em)
 		if draft_sets(app, path) {
 			if ui.button(fmt.temp("option_reset{}", i), "Reset", lucide.ROTATE_CCW, { face = ui.Button_Face.Link }).clicked { reset_value(app, path) }
 			ui.spacer(ui.px(em * 0.6))
@@ -893,20 +890,21 @@ template_start_button :: proc(id: string) -> bool {
 ////////////////////////////////
 // All settings
 
-settings_page :: proc(app: ^App, em: f32) {
-	page_head("All settings", "Every option the pages show, and who sets it.", em)
+settings_page :: proc(app: ^App, em, width: f32) {
+	page_head("All settings", "Inspect a value and see which layer sets it.", em)
 	ui.spacer(ui.px(em * 1.2))
 	if app.info == nil do return
-	paths := collections.array_make(string, app.info.facts.count, context.temp_allocator)
-
-	for entry in app.info.facts.entries { if entry.state == .Occupied { _ = collections.append(&paths, entry.key) } }
-
-	path_sl := collections.to_slice(&paths)
-	slice.sort(path_sl)
+	path_sl := app.info.option_paths
+	narrow := width < em * 52
 	if app.option == "" && len(path_sl) > 0 { app.option = clone_str(path_sl[0]) }
+	if narrow {
+		ui.next({width = ui.fill(), height = ui.children_sum()})
+		if ui.card("", id = "###option_detail") { option_detail(app, em) }
+		ui.space(ui.look_space(.Group))
+	}
 	ui.next({width = ui.fill(), height = ui.children_sum(), axis = .X})
 	if ui.row(id = "###options") {
-		ui.next({width = ui.px(em * 22), height = ui.children_sum(), axis = .Y})
+		ui.next({width = narrow ?ui.fill(): ui.px(em * 22), height = ui.children_sum(), axis = .Y})
 		if ui.column(id = "###options_list") {
 			ui.next({width = ui.fill(), height = ui.px(ui.control_height()), radius = em * 0.45})
 			if ui.input_frame("###options_search") {
@@ -939,9 +937,11 @@ settings_page :: proc(app: ^App, em: f32) {
 				}
 			}
 		}
-		ui.spacer(ui.px(em * 1.2))
-		ui.next({width = ui.fill(), height = ui.children_sum()})
-		if ui.card("", id = "###option_detail") { option_detail(app, em) }
+		if !narrow {
+			ui.spacer(ui.px(em * 1.2))
+			ui.next({width = ui.fill(), height = ui.children_sum()})
+			if ui.card("", id = "###option_detail") { option_detail(app, em) }
+		}
 	}
 }
 
@@ -963,16 +963,15 @@ option_detail :: proc(app: ^App, em: f32) {
 	if !known {
 		for e in collections.to_slice(&app.options_index.entries) { if e.key == path { entry = e; break } }
 	}
-	description := known ?f.description: entry.description
-	ui.next({width = ui.fill(), height = ui.text_size(), font_size = math.round(em * 1.15), text_pad = 0})
-	ui.label(fmt.temp("{}###option_path", path))
+	ui.next({width = ui.fill(), height = ui.text_size(), text_pad = 0, flags = {.Text_Wrap}})
+	ui.look_label(.Heading, fmt.temp("{}###option_path", path))
 	ui.spacer(ui.px(em * 0.4))
-	weak(strings.trim_space(description), "option_about")
+	if !known { weak(strings.trim_space(entry.description), "option_about") }
 	ui.spacer(ui.px(em * 0.6))
 	mine := layer_get(app.draft, steps(path))
 	tpl  := template_at(app, path)
 	if known {
-		if ui.list_card("###option_edit") { option_row(app, path, 999, em) }
+		if ui.list_card("###option_edit") { option_row(app, path, 999, em, show_path = false) }
 	} else {
 		if ui.form_row("Type") { ui.label(fmt.temp("{}###option_type", entry.name)) }
 		if ui.form_row("Default") { ui.label(fmt.temp("{}###option_default", entry.version != "" ?entry.version: "none")) }
@@ -1014,6 +1013,9 @@ layer_row :: proc(id, who: string, value: json.Value, wins: bool, em: f32) {
 			ui.next({width = ui.fill(), height = ui.text_size(), text_pad = 0})
 			ui.label(fmt.temp("{}###layer_value_{}", value == nil ?"—": value_words(value), id))
 		}
-		if wins { ui.pill(fmt.temp("layer_wins_{}", id), "Wins", lucide.CHECK, ui.hue(.Green)) }
+		if wins {
+			ui.next({width = ui.text_size(), height = ui.text_size()})
+			ui.look_label(.Note, fmt.temp("Wins###layer_wins_{}", id))
+		}
 	}
 }

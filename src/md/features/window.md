@@ -1,5 +1,12 @@
 # The window
 
+## Reading a configuration
+
+Use a flat navigation surface and rounded groups of related controls. Keep the host and running version in one place.
+Use the same heading hierarchy for the overview and the source of each option. On narrow windows put the selected
+option before the list, so its control stays reachable. Sort paths with the evaluation, once per result.
+Reserve the action area for the draft. A switch edits a value; only the review can start an apply.
+
 ## The pages
 
 A sidebar, as in classeur and inspecteur, with three groups:
