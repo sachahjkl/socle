@@ -26,7 +26,7 @@ project :: proc() -> toolbox.Project {
 		name = "socle", repository = REPOSITORY, changelog = "CHANGELOG.md",
 		version_file = "src/version.fm", version_line = "APP_VERSION :: ", program = PROGRAM,
 		linux_defines = LINUX_DEFINES[:],
-		systems       = {.Linux},
+		systems       = {.Linux, .Darwin},
 		features      = {.Devtools},
 		title = "Socle", description = "NixOS configuration",
 		publisher = "Froment Software", copyright = "Copyright (c) 2026 sachahjkl",

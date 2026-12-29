@@ -5,6 +5,9 @@
 - The draft is the layers on disk. Each change of a control writes its layer at once: there is no Save button and
   nothing to lose when the window closes. The window keeps an undo history for its session (trame:undo).
 - "Discard" brings the layers back to the last commit.
+- On macOS, Discard restores the recorded settings and lock in the worktree and index of the managed home.
+  If the commit has no lock, Socle leaves any existing lock alone because Git cannot establish its ownership.
+  Evaluation reads the lock without writing it. This keeps the reload after Discard from replacing the baseline.
 - The bar of changes counts the values that differ from the applied version. It is the JSON difference of the layers
   against `HEAD`, put in words with the titles of the options.
 
@@ -31,6 +34,16 @@ draft ─▶ evaluate ─▶ review ─▶ build ─▶ try ─▶ keep ─▶ r
 "At the next start" skips steps 4 and 5: the helper sets the profile and the boot entry, and nothing is activated now.
 
 ## Compare settings
+
+On macOS, the pipeline ends after Build. Socle shows the Home Manager package path and keeps the draft pending.
+Socle does not change the active home profile or record a commit as if it had done so.
+The package build does not rewrite `flake.lock`. An earlier build cannot undo a restore in a new window.
+
+The macOS folder load and package build can outlive the window. Their requests own their inputs and
+deliver through a link that closes with the window. A queued request skips work after close. A running
+request can finish without retaining the window or blocking its close. The ordinary chores still own
+draft writes and restoration. Close the result queue and the native window before stopping those chores.
+This releases producers waiting to post and lets the ordinary chores finish after the window closes.
 
 The words come first. They include input updates that do not change `socle/system.json`.
 On request, compare the committed layer with the draft in memory. Reading the folder again can race a save.

@@ -1,0 +1,53 @@
+#module socle
+
+#import "std:testing"
+#import "trame:ui"
+
+@(test)
+darwin_menu_exposes_only_home_navigation :: proc(test: ^testing.T) {
+	info: Info
+	app      := App {source = .Folder, target = .Home, load = .Ready, info = &info}
+	model    := darwin_menu_model(&app)
+	expected := ["settings.search", "Overview", "Apps", "Updates", "History", "Templates", "All_Settings", "Whats_New"]
+	if !testing.expect(test, len(model) == len(expected)) do return
+
+	for item, index in model {
+		testing.expect_value(test, item.command, expected[index])
+		testing.expect(test, !item.disabled && item.title != "")
+	}
+
+	testing.expect(test, model[0].menu == .View && model[0].key == "k" && model[0].mods == {.Ctrl})
+	testing.expect_value(test, ui.chord_text(SETTINGS_SEARCH.keys[0]), "⌘K")
+	testing.expect(test, !darwin_menu_choose(&app, "apply") && !darwin_menu_choose(&app, "People"))
+	testing.expect(test, darwin_menu_choose(&app, SETTINGS_SEARCH.id) && app.page == .All_Settings && app.focus_options_search)
+	testing.expect(test, darwin_menu_choose(&app, "History") && app.page == .History && !app.focus_options_search)
+	testing.expect(test, darwin_menu_choose(&app, "Whats_New") && app.page == .Whats_New && app.about_return == .History)
+}
+
+@(test)
+darwin_menu_rechecks_availability_after_delivery :: proc(test: ^testing.T) {
+	info: Info
+	ready := App {source = .Folder, target = .Home, load = .Ready, info = &info, page = .History}
+
+	for unavailable in ([]App {
+			{source = .Folder, target = .Home, load = .Absent, page = .History},
+			{source = .Folder, target = .System, load = .Ready, info = &info, page = .History},
+			{source = .Demo, target = .Home, load = .Ready, info = &info, page = .History},
+			{source = .Folder, target = .Home, load = .Ready, info = &info, page = .History, loading = true},
+			{source = .Folder, target = .Home, load = .Ready, info = &info, page = .History, updating = true},
+			{source = .Folder, target = .Home, load = .Ready, info = &info, page = .History, apply = {stage = .Preparing}},
+			{source = .Folder, target = .Home, load = .Ready, info = &info, page = .History, about_open = true},
+		}) {
+		app := unavailable
+
+		for item in darwin_menu_model(&app) {
+			testing.expect(test, item.disabled && !darwin_menu_choose(&app, item.command))
+		}
+
+		testing.expect(test, app.page == .History && !app.focus_options_search)
+	}
+
+	darwin_menu_input(&ready)
+	darwin_menu_sync(&ready)
+	testing.expect(test, ready.menu_pages_enabled == nil && ready.page == .History)
+}

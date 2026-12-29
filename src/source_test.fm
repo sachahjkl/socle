@@ -1,0 +1,35 @@
+#module socle
+
+#import "std:memory"
+#import "std:testing"
+
+@(test)
+failed_evaluation_frees_each_output_once :: proc(test: ^testing.T) {
+	// A trace with two errors reproduces the subprocess output without using Nix or a store.
+	last_error :: "error: attribute 'socleInfo' missing"
+	tracker := memory.tracking_allocator_make(context.allocator, context.allocator)
+	defer memory.tracking_allocator_destroy(&tracker)
+	push_context (allocator = memory.tracking_allocator(&tracker)) {
+		text, why := evaluation_result({
+				stdout = clone_str("partial output"),
+				stderr = clone_str("error: while evaluating the flake\n  " + last_error + "\n"),
+			})
+		testing.expect(test, text == "" && why == last_error)
+		free_str(why)
+	}
+	testing.expect(test, len(memory.tracking_allocator_bad_frees(&tracker)) == 0)
+	leaks, err := memory.tracking_allocator_leaks(&tracker, context.temp_allocator)
+	testing.expect(test, err == .None && len(leaks) == 0)
+}
+
+@(test)
+failed_evaluation_keeps_diagnostics_without_a_nix_trace :: proc(test: ^testing.T) {
+	// A launch failure has no Nix trace. An empty failure still needs a visible message.
+	diagnostic :: "nix could not start"
+	text, why := evaluation_result({stderr = clone_str(diagnostic)})
+	defer free_str(why)
+	testing.expect(test, text == "" && why == diagnostic)
+	empty_text, fallback := evaluation_result({})
+	defer free_str(fallback)
+	testing.expect(test, empty_text == "" && fallback == "nix failed")
+}

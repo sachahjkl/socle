@@ -14,8 +14,8 @@ APP_LICENCE :: "MIT"
 APP_COPYRIGHT :: "© 2026 Froment Software"
 APP_WEBSITE_URL :: "https://socle.froment.software"
 APP_RELEASES_URL :: "https://socle.froment.software/changelog/"
-APP_REPO_URL :: "https://github.com/sachahjkl/socle"
-APP_DOCS_URL :: "https://socle.froment.software/docs/"
+APP_REPO\   _URL :: "https://github.com/sachahjkl/socle"
+APP_DOCS\   _URL :: "https://socle.froment.software/docs/"
 
 APP_CHANGELOG :: #load("../CHANGELOG.md", string)
 APP_LOGO_32 :: #load("../assets/logo_32.png")

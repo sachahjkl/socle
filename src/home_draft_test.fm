@@ -1,0 +1,125 @@
+#module socle
+
+#import "std:os"
+#import "std:testing"
+
+// Use a private repository with a small stand-in for the lock Nix supplies during setup.
+FIXTURE_INITIAL_LOCK :: "{\"nodes\":{},\"root\":\"initial\"}\n"
+FIXTURE_UPDATED_LOCK :: "{\"nodes\":{},\"root\":\"updated\"}\n"
+FIXTURE\       _LOCK :: "flake.lock"
+FIXTURE\       _LAYER :: "socle/system.json"
+FIXTURE_PENDING_LAYER :: "{\"draft\":true}\n"
+FIXTURE_CUSTOM :: "custom/local.nix"
+FIXTURE_CUSTOM_TEXT :: "{ ... }: { }\n"
+
+write_home_fixture :: proc(test: ^testing.T, folder: string, locked: bool) -> bool {
+	// The account and path are labels in the layer. The fixture never accesses that home directory.
+	template :: "socle#home-minimal"
+	if why := home_write_files(folder, template, "fixture", "/Users/fixture", "mac", "", "aarch64-darwin"); why != "" {
+		return testing.expect(test, false, why)
+	}
+	if locked && !testing.expect(test, os.write_entire_file(join(folder, FIXTURE_LOCK), transmute([]u8) FIXTURE_INITIAL_LOCK) == .None) { return false }
+	why := home_record(folder, template)
+	return testing.expect(test, why == "", why)
+}
+
+@(test)
+home_discard_restores_recorded_lock_and_settings_only :: proc(test: ^testing.T) {
+	folder, error := os.make_directory_temp("", "socle-discard-", context.temp_allocator)
+	if !testing.expect(test, error == .None) do return
+	defer _ = os.remove_all(folder)
+	if !write_home_fixture(test, folder, locked = true) do return
+	layer := read_text(join(folder, FIXTURE_LAYER), context.temp_allocator)
+
+	for value in ([[2]string { FIXTURE_LOCK, FIXTURE_UPDATED_LOCK }, { FIXTURE_LAYER, FIXTURE_PENDING_LAYER }, { FIXTURE_CUSTOM, FIXTURE_CUSTOM_TEXT }]) {
+		if !testing.expect(test, os.write_entire_file(join(folder, value[0]), transmute([]u8) value[1]) == .None) do return
+	}
+
+	// Build can stage the draft. Discard must restore the index as well as the worktree.
+	if !testing.expect(test, home_draft_git(folder, { "add", "--", FIXTURE_LOCK, FIXTURE_LAYER, FIXTURE_CUSTOM }).ok) do return
+	why := home_restore_recorded_draft(folder, "HEAD")
+	testing.expect(test, why == "", why)
+	testing.expect(test, read_text(join(folder, FIXTURE_LOCK), context.temp_allocator) == FIXTURE_INITIAL_LOCK)
+	testing.expect(test, read_text(join(folder, FIXTURE_LAYER), context.temp_allocator) == layer)
+	testing.expect(test, read_text(join(folder, FIXTURE_CUSTOM), context.temp_allocator) == FIXTURE_CUSTOM_TEXT)
+	testing.expect(test, home_draft_git(folder, {"diff", "--cached", "--quiet", "HEAD", "--", FIXTURE_LOCK, FIXTURE_LAYER}).ok)
+	staged := home_draft_git(folder, {"show", ":custom/local.nix"})
+	testing.expect(test, staged.ok && staged.stdout == FIXTURE_CUSTOM_TEXT)
+}
+
+@(test)
+home_discard_preserves_a_lock_with_no_recorded_baseline :: proc(test: ^testing.T) {
+	folder, error := os.make_directory_temp("", "socle-legacy-home-", context.temp_allocator)
+	if !testing.expect(test, error == .None) do return
+	defer _ = os.remove_all(folder)
+	if !write_home_fixture(test, folder, locked = false) do return
+	why := home_restore_recorded_draft(folder, "HEAD")
+	testing.expect(test, why == "", why)
+	_, lock_error := os.lstat(join(folder, FIXTURE_LOCK), context.temp_allocator)
+	testing.expect(test, lock_error == .Not_Found)
+	if !testing.expect(test, os.write_entire_file(join(folder, FIXTURE_LOCK), transmute([]u8) FIXTURE_UPDATED_LOCK) == .None) do return
+
+	for staged in ([false, true]) {
+		if staged && !testing.expect(test, home_draft_git(folder, { "add", "--", FIXTURE_LOCK }).ok) do return
+		if !testing.expect(test, os.write_entire_file(join(folder, FIXTURE_LAYER), transmute([]u8) FIXTURE_PENDING_LAYER) == .None) do return
+		why = home_restore_recorded_draft(folder, "HEAD")
+		testing.expect(test, why == "", why)
+		testing.expect(test, read_text(join(folder, FIXTURE_LOCK), context.temp_allocator) == FIXTURE_UPDATED_LOCK)
+		testing.expect(test, home_draft_git(folder, {"ls-files", "--error-unmatch", "--", FIXTURE_LOCK}).ok == staged)
+		testing.expect(test, home_draft_git(folder, {"diff", "--quiet", "HEAD", "--", FIXTURE_LAYER}).ok)
+	}
+}
+
+@(test)
+home_discard_refuses_an_untracked_replacement_at_a_recorded_path :: proc(test: ^testing.T) {
+	folder, error := os.make_directory_temp("", "socle-user-lock-", context.temp_allocator)
+	if !testing.expect(test, error == .None) do return
+	defer _ = os.remove_all(folder)
+	if !write_home_fixture(test, folder, locked = true) do return
+	if !testing.expect(test, home_draft_git(folder, { "rm", "--cached", "--", FIXTURE_LOCK }).ok) do return
+	// The staged removal makes this new lock untracked, even though HEAD has a lock of the same name.
+	if !testing.expect(test, os.write_entire_file(join(folder, FIXTURE_LOCK), transmute([]u8) FIXTURE_UPDATED_LOCK) == .None) do return
+	if !testing.expect(test, os.write_entire_file(join(folder, FIXTURE_LAYER), transmute([]u8) FIXTURE_PENDING_LAYER) == .None) do return
+	testing.expect(test, home_restore_recorded_draft(folder, "HEAD") != "")
+	testing.expect(test, read_text(join(folder, FIXTURE_LOCK), context.temp_allocator) == FIXTURE_UPDATED_LOCK)
+	testing.expect(test, read_text(join(folder, FIXTURE_LAYER), context.temp_allocator) == FIXTURE_PENDING_LAYER)
+
+	// Intent-to-add makes the replacement visible in the index without recording its contents.
+	if !testing.expect(test, home_draft_git(folder, { "add", "-N", "--", FIXTURE_LOCK }).ok) do return
+	testing.expect(test, home_restore_recorded_draft(folder, "HEAD") != "")
+	testing.expect(test, read_text(join(folder, FIXTURE_LOCK), context.temp_allocator) == FIXTURE_UPDATED_LOCK)
+	testing.expect(test, read_text(join(folder, FIXTURE_LAYER), context.temp_allocator) == FIXTURE_PENDING_LAYER)
+}
+
+@(test)
+home_discard_refuses_a_symbolic_link_at_a_recorded_path :: proc(test: ^testing.T) {
+	folder, error := os.make_directory_temp("", "socle-linked-lock-", context.temp_allocator)
+	if !testing.expect(test, error == .None) do return
+	defer _ = os.remove_all(folder)
+	if !write_home_fixture(test, folder, locked = true) do return
+	custom := join(folder, FIXTURE_CUSTOM)
+	lock   := join(folder, FIXTURE_LOCK)
+	if !testing.expect(test, os.write_entire_file(custom, transmute([]u8) FIXTURE_CUSTOM_TEXT) == .None) do return
+	if !testing.expect(test, os.remove(lock) == .None && os.symlink(custom, lock) == .None) do return
+	testing.expect(test, home_restore_recorded_draft(folder, "HEAD") != "")
+	target, link_error := os.read_link(lock, context.temp_allocator)
+	testing.expect(test, link_error == .None && target == custom)
+	testing.expect(test, read_text(custom, context.temp_allocator) == FIXTURE_CUSTOM_TEXT)
+}
+
+@(test)
+home_discard_does_not_use_a_parent_repository :: proc(test: ^testing.T) {
+	folder, error := os.make_directory_temp("", "socle-foreign-home-", context.temp_allocator)
+	if !testing.expect(test, error == .None) do return
+	defer _ = os.remove_all(folder)
+	if !write_home_fixture(test, folder, locked = true) do return
+	foreign := join(folder, "foreign")
+	// The nested folder has lookalike files but no Git directory of its own.
+	if !testing.expect(test, os.make_directory_all(join(foreign, "socle")) == .None) do return
+	if !testing.expect(test, os.write_entire_file(join(foreign, FIXTURE_LAYER), transmute([]u8) FIXTURE_PENDING_LAYER) == .None) do return
+	if !testing.expect(test, os.write_entire_file(join(foreign, FIXTURE_LOCK), transmute([]u8) FIXTURE_UPDATED_LOCK) == .None) do return
+	testing.expect(test, home_restore_recorded_draft(foreign, "HEAD") != "")
+	testing.expect(test, read_text(join(foreign, FIXTURE_LAYER), context.temp_allocator) == FIXTURE_PENDING_LAYER)
+	testing.expect(test, read_text(join(foreign, FIXTURE_LOCK), context.temp_allocator) == FIXTURE_UPDATED_LOCK)
+	testing.expect(test, home_draft_git(folder, {"diff", "--quiet", "HEAD"}).ok)
+}

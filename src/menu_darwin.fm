@@ -1,0 +1,78 @@
+#module socle
+
+#import "trame:platform"
+#import "trame:ui"
+
+@(private = "file")
+HOME_MENU_PAGES :: [Page.Overview, .Apps, .Updates, .History, .Templates, .All_Settings]
+
+// Search opens All settings with focus. Release notes are not a Home Manager page.
+@(private = "file")
+HOME_MENU_ITEM_COUNT :: len(HOME_MENU_PAGES) + 2
+
+darwin_menu_pages_available :: proc(app: ^App) -> bool {
+	if app.source != .Folder || app.target != .Home || !pages_ready(app) || app.info == nil do return false
+	if app.installer != nil || app.loading || app.updating || apply_busy(app) || app.about_open do return false
+	views := ui.state_views(&app.main.state)
+	return !ui.view_is_open(views, REVIEW_VIEW) && !ui.view_is_open(views, COMPARISON_VIEW)
+}
+
+darwin_menu_model :: proc(app: ^App) -> [HOME_MENU_ITEM_COUNT]platform.Menu_Command {
+	enabled := darwin_menu_pages_available(app)
+	items: [HOME_MENU_ITEM_COUNT]platform.Menu_Command
+	search := platform.Menu_Command {menu = .View, title = SETTINGS_SEARCH.label, command = SETTINGS_SEARCH.id, disabled = !enabled}
+	search.key, search.mods = ui.command_menu_key(SETTINGS_SEARCH)
+	items[0] = search
+	pages   := items[1:][:len(HOME_MENU_PAGES)]
+
+	for page, index in HOME_MENU_PAGES {
+		pages[index] = {menu = .Go, title = PAGE_TITLES[page], command = PAGE_IDS[page], disabled = !enabled}
+	}
+
+	items[len(items) - 1] = {menu = .Help, title = PAGE_TITLES[.Whats_New], command = PAGE_IDS[.Whats_New], disabled = !enabled}
+	return items
+}
+
+darwin_menu_sync :: proc(app: ^App) {
+	window := app.main.win
+	if window == nil || platform.is_offscreen(window) || platform.is_closed(window) do return
+	enabled := darwin_menu_pages_available(app)
+	if previous, installed := app.menu_pages_enabled.?; installed && previous == enabled do return
+	items := darwin_menu_model(app)
+	if platform.set_menu_commands(window, items) { app.menu_pages_enabled = enabled }
+}
+
+darwin_menu_choose :: proc(app: ^App, command: string) -> bool {
+	if !darwin_menu_pages_available(app) do return false
+	if command == SETTINGS_SEARCH.id {
+		settings_search_open(app)
+		return true
+	}
+	if command == PAGE_IDS[.Whats_New] {
+		app.about_return = app.page
+		app.page         = .Whats_New
+		app.focus_options_search = false
+		return true
+	}
+
+	for page in HOME_MENU_PAGES {
+		if command != PAGE_IDS[page] do continue
+		app.page = page
+		app.focus_options_search = false
+		return true
+	}
+
+	return false
+}
+
+// Host polls AppKit before the build. The build also has the latest worker results.
+darwin_menu_input :: proc(app: ^App) {
+	window := app.main.win
+	if window == nil || platform.is_offscreen(window) || platform.is_closed(window) do return
+
+	for {
+		command := platform.take_menu_command(window, context.temp_allocator)
+		if command == "" do break
+		_ = darwin_menu_choose(app, command)
+	}
+}

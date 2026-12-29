@@ -1,0 +1,37 @@
+#module socle
+
+#import "std:encoding/json"
+#import "std:testing"
+
+@(test)
+home_layer_records_platform_without_making_it_a_home_manager_option :: proc(test: ^testing.T) {
+	// This account and path are test data. Building a layer does not read them.
+	account :: "ada"
+	directory :: "/Users/ada"
+	platform :: "aarch64-darwin"
+	layer := home_configuration_layer(account, directory, platform)
+	defer layer_destroy(&layer)
+	encoded := layer_text(layer, context.temp_allocator)
+	decoded := layer_parse(encoded)
+	defer layer_destroy(&decoded)
+	testing.expect(test, str(at(decoded.tree, {"platform"})) == platform)
+	testing.expect(test, layer_get(decoded, {"platform"}) == nil)
+	testing.expect(test, str(layer_get(decoded, {"home", "username"})) == account)
+	testing.expect(test, str(layer_get(decoded, {"home", "homeDirectory"})) == directory)
+	testing.expect(test, str(layer_get(decoded, {"home", "stateVersion"})) == NEW_CONFIGURATION_RELEASE)
+
+	linux := home_configuration_layer(account, "/home/ada", "")
+	defer layer_destroy(&linux)
+	testing.expect(test, at(linux.tree, {"platform"}) == nil, "Existing homes keep Nix's default platform.")
+}
+
+@(test)
+home_draft_keeps_a_nested_nixpkgs_attribute_as_one_key :: proc(test: ^testing.T) {
+	// Nix resolves the dot when it reads the package attribute, after reading the JSON layer.
+	attribute :: "nodePackages.typescript"
+	draft := layer_parse("")
+	defer layer_destroy(&draft)
+	layer_set(&draft, steps("socle.packages." + attribute), json.Boolean(true))
+	testing.expect(test, bool_of(layer_get(draft, {"socle", "packages", attribute})))
+	testing.expect(test, layer_get(draft, {"socle", "packages", "nodePackages"}) == nil)
+}

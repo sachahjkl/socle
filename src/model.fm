@@ -254,6 +254,12 @@ at :: proc(v: json.Value, path: []string) -> json.Value {
 
 // A dotted path as its steps, in the temporary memory.
 steps :: proc(path: string) -> []string {
+	// The package name is one key of the set, even when Nixpkgs nests the attribute.
+	if strings.has_prefix(path, "socle.packages.") || strings.has_prefix(path, "socle.unfree.") {
+		set_and_name :: 3 // socle, set, package attribute.
+		parts, _ := strings.split_n(path, ".", set_and_name, context.temp_allocator)
+		return parts
+	}
 	parts, _ := strings.split(path, ".", context.temp_allocator)
 	return parts
 }
@@ -637,7 +643,7 @@ change_words :: proc(app: ^App, path: string, now: json.Value) -> (page: string,
 		name := app_name(app, attr)
 		on   := app_on(app, attr)
 		if now == nil { return "Apps", fmt.to_string("{} as the template has it", name), false }
-		if on { return "Apps", fmt.to_string("Add {} for everyone", name), false }
+		if on { return "Apps", fmt.to_string(app.target == .Home ?"Add {}": "Add {} for everyone", name), false }
 		if app_from_template(app, attr) { return "Apps", fmt.to_string("Remove {}, which the template adds", name), false }
 		return "Apps", fmt.to_string("Remove {}", name), false
 	case path == "socle.desktop.environment":

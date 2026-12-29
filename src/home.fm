@@ -4,6 +4,7 @@
 // installer writes a machine's: the flake, the person's layer with its template, and this home's own
 // layer (who, where, which release), named <person>@<host> as Home Manager names a home. No root: the person owns it.
 
+#import "base:target"
 #import "std:collections"
 #import "std:encoding/json"
 fmt :: #import "std:format"
@@ -12,7 +13,12 @@ fmt :: #import "std:format"
 #import "trame:ui"
 
 // The folder of a home, written in `dir`: "" or what went wrong.
-home_write :: proc(dir, template, user, home_dir, host, socle_url: string) -> string {
+home_write :: proc(dir, template, user, home_dir, host, socle_url: string, platform: string = "") -> string {
+	if why := home_write_files(dir, template, user, home_dir, host, socle_url, platform); why != "" { return why }
+	return home_record(dir, template)
+}
+
+home_write_files :: proc(dir, template, user, home_dir, host, socle_url, platform: string) -> string {
 	if os.exists(join(dir, "flake.nix")) { return fmt.temp("{} holds a configuration already", dir) }
 
 	for d in ([2]string { join(dir, "socle", "homes"), join(dir, "custom") }) {
@@ -22,12 +28,8 @@ home_write :: proc(dir, template, user, home_dir, host, socle_url: string) -> st
 	person := layer_parse("")
 	defer layer_destroy(&person)
 	layer_set_template(&person, template)
-	own := layer_parse("")
+	own := home_configuration_layer(user, home_dir, platform)
 	defer layer_destroy(&own)
-	layer_set(&own, {"home", "username"}, json.String(clone_str(user)))
-	layer_set(&own, {"home", "homeDirectory"}, json.String(clone_str(home_dir)))
-	// (Home Manager's release this home starts with: socle's own, which its flake follows)
-	layer_set(&own, {"home", "stateVersion"}, json.String(clone_str(NEW_CONFIGURATION_RELEASE)))
 	name := host != "" ?fmt.temp("{}@{}", user, host): user
 	writes := [4][2]string {
 		{join(dir, "flake.nix"), flake_text(inputs_default("", socle_url), context.temp_allocator)},
@@ -40,7 +42,12 @@ home_write :: proc(dir, template, user, home_dir, host, socle_url: string) -> st
 		if os.write_entire_file(w[0], transmute([]u8) w[1]) != .None { return fmt.temp("{} cannot be written", w[0]) }
 	}
 
+	return ""
+}
+
+home_record :: proc(dir, template: string) -> string {
 	git :: proc(dir: string, args: ..string) -> bool {
+		#if target.OS == .Darwin { return home_draft_git(dir, args).ok }
 		cmd := collections.array_make(string, 3 + len(args), context.temp_allocator)
 		_    = collections.append_slice(&cmd, []string {"git", "-C", dir})
 		_    = collections.append_slice(&cmd, args)
@@ -48,9 +55,21 @@ home_write :: proc(dir, template, user, home_dir, host, socle_url: string) -> st
 	}
 	if !(git(dir, "init", "-q") && git(dir, "add", "-A") &&
 		git(dir, "-c", "user.name=socle", "-c", "user.email=socle@localhost", "-c", "commit.gpgsign=false", "commit", "-q", "-m", fmt.temp("Start from {}", template))) {
-		return "git could not record the folder"
+		return "Git could not record the folder. Check that Git is installed and available."
 	}
 	return ""
+}
+
+home_configuration_layer :: proc(user, directory, platform: string) -> Layer {
+	own := layer_parse("")
+	if platform != "" {
+		if object := &own.tree.(json.Object); object != nil { json_obj_set(object, "platform", json.String(clone_str(platform))) }
+	}
+	layer_set(&own, {"home", "username"}, json.String(clone_str(user)))
+	layer_set(&own, {"home", "homeDirectory"}, json.String(clone_str(directory)))
+	// Home Manager keeps the initial compatibility release when its input is updated.
+	layer_set(&own, {"home", "stateVersion"}, json.String(clone_str(NEW_CONFIGURATION_RELEASE)))
+	return own
 }
 
 @(private = "file")
@@ -63,9 +82,16 @@ home_setup_start :: proc(app: ^App, ref: string) {
 	ui.task(&app.main.state, proc(d: rawptr) {
 			h        := (^Home_Start)(d)
 			home_dir := os.get_env("HOME", context.temp_allocator)
-			user     := os.get_env("USER", context.temp_allocator)
-			if user == "" || home_dir == "" { h.why = clone_str("HOME and USER are not set"); return }
-			if why := home_write(h.folder, h.template, user, home_dir, machine_hostname(), ""); why != "" { h.why = clone_str(why) }
+			why: string
+			#if target.OS == .Darwin {
+				if darwin_nix() == "" { h.why = clone_str(DARWIN_NIX_MISSING); return }
+				why = darwin_home_write(h.folder, h.template, darwin_home_user(), home_dir, machine_hostname())
+			} else {
+				user := os.get_env("USER", context.temp_allocator)
+				if user == "" || home_dir == "" { h.why = clone_str("HOME and USER are not set"); return }
+				why = home_write(h.folder, h.template, user, home_dir, machine_hostname(), "")
+			}
+			if why != "" { h.why = clone_str(why) }
 		}, proc(d: rawptr, _: u64) {
 			h   := (^Home_Start)(d)
 			app := h.app

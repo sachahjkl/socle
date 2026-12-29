@@ -1,0 +1,24 @@
+#module socletool
+
+#import "std:slice"
+#import "std:testing"
+toolbox :: #import "trame:toolbox"
+
+@(test)
+darwin_build_plan_uses_appkit_metal_and_the_trame_deployment_target :: proc(test: ^testing.T) {
+	p := project()
+	testing.expect(test, .Darwin in p.systems)
+	plan := toolbox.formula_build_plan({
+			pkg         = "src",
+			out         = p.program,
+			target      = "darwin",
+			link_native = true,
+			defines     = toolbox.project_defines(p, .Darwin, linked = true),
+		})
+	testing.expect(test, slice.contains(plan.compile_cmd, "darwin"))
+	testing.expect(test, slice.contains(plan.link_cmd, "AppKit"))
+	testing.expect(test, slice.contains(plan.link_cmd, "Metal"))
+	testing.expect(test, slice.contains(plan.link_cmd, "-mmacosx-version-min=" + toolbox.DARWIN_MINIMUM_VERSION))
+	testing.expect(test, slice.contains(plan.link_cmd, toolbox.DARWIN_NATIVE_DIR + "/" + toolbox.DARWIN_NATIVE_LIB))
+	testing.expect(test, !slice.contains(plan.link_cmd, "-lfontconfig"))
+}

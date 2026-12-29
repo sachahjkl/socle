@@ -1,0 +1,80 @@
+#module socle
+
+#import "std:os"
+#import "std:testing"
+
+@(test)
+darwin_nix_resolution_uses_executable_files_and_profile_fallbacks :: proc(test: ^testing.T) {
+	root, err := os.make_directory_temp("", "socle-nix-", context.temp_allocator)
+	if !testing.expect(test, err == .None) do return
+	defer _ = os.remove_all(root)
+	home, state, profiles := join(root, "home"), join(root, "state"), join(root, "profiles")
+	search := join(root, "bin")
+	testing.expect(test, darwin_nix_path(home, state, ".::relative", profiles) == "")
+
+	// Each file stands in for a Nix installation. No file is executed by this test.
+	home\  _bin := join(home, ".nix-profile", "bin")
+	state\ _bin := join(state, "nix", "profile", "bin")
+	default_bin := join(profiles, "default", "bin")
+
+	for dir in ([default_bin, state_bin, home_bin, search]) {
+		if !testing.expect(test, os.make_directory_all(dir) == .None) do return
+		file := join(dir, "nix")
+		if !testing.expect(test, os.write_entire_file(file, {}) == .None) do return
+		if dir != search {
+			if !testing.expect(test, os.chmod(file, { .Read_User, .Execute_User }) == .None) do return
+		}
+	}
+
+	testing.expect(test, darwin_nix_path(home, state, search, profiles) == join(home_bin, "nix"))
+	testing.expect(test, darwin_nix_path("", state, search, profiles) == join(state_bin, "nix"))
+	testing.expect(test, darwin_nix_path("", "", search, profiles) == join(default_bin, "nix"))
+	if !testing.expect(test, os.chmod(join(search, "nix"), { .Read_User, .Execute_User }) == .None) do return
+	testing.expect(test, darwin_nix_path(home, state, search, profiles) == join(search, "nix"))
+}
+
+@(test)
+darwin_home_creation_leaves_an_existing_directory_alone :: proc(test: ^testing.T) {
+	root, err := os.make_directory_temp("", "socle-home-", context.temp_allocator)
+	if !testing.expect(test, err == .None) do return
+	defer _ = os.remove_all(root)
+	// Refuse before invoking Git, even when the directory is empty.
+	why := darwin_home_write(root, "socle#home-minimal", "ada", "/Users/ada", "mac")
+	testing.expect(test, why != "")
+	entries, read_error := os.read_directory(root, context.temp_allocator)
+	testing.expect(test, read_error == .None && len(entries) == 0)
+}
+
+@(test)
+darwin_nix_command_passes_the_installable_as_one_argument :: proc(test: ^testing.T) {
+	// Spaces in both paths must survive. No shell is needed to invoke Nix.
+	binary :: "/temporary/Nix profile/bin/nix"
+	installable :: "/temporary/Home draft#homeConfigurations.\"ada@mac\".activationPackage"
+	argv := darwin_nix_command(binary, {"nix", "build", installable})
+	want := [binary, "--extra-experimental-features", "nix-command flakes", "build", installable]
+	if !testing.expect(test, len(argv) == len(want)) do return
+
+	for value, index in want { testing.expect(test, argv[index] == value) }
+}
+
+@(test)
+darwin_home_rejects_foreign_accounts_platforms_and_paths :: proc(test: ^testing.T) {
+	user :: "ada"
+	home :: "/Users/ada"
+	// Use the stored platform name independently of the validator's constant.
+	layer := home_configuration_layer(user, home, "aarch64-darwin")
+	defer layer_destroy(&layer)
+	text := layer_text(layer, context.temp_allocator)
+	testing.expect(test, darwin_home_layer_matches(text, user, home))
+	testing.expect(test, !darwin_home_layer_matches(text, "alex", home))
+	testing.expect(test, !darwin_home_layer_matches(text, user, "/Users/alex"))
+	other := home_configuration_layer(user, home, "")
+	defer layer_destroy(&other)
+	testing.expect(test, !darwin_home_layer_matches(layer_text(other, context.temp_allocator), user, home))
+	testing.expect(test, !darwin_home_name_valid("../ada"))
+	testing.expect(test, !darwin_folder_valid("/temporary/socle#other"))
+	testing.expect(test, !darwin_folder_valid("relative"))
+	testing.expect(test, darwin_folder_valid("/temporary/Home draft"))
+	testing.expect(test, !darwin_store_output("/nix/store/../activate"))
+	testing.expect(test, !darwin_store_output("/nix/store/first\n/nix/store/second"))
+}

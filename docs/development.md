@@ -36,6 +36,42 @@ rm -f build/socletool.o
 
 `TRAME=<folder>` (or `GT=<folder>`) builds against another checkout of Trame.
 
+## Apple Silicon macOS
+
+Use macOS 13 or later. Install the Xcode Command Line Tools, Rust with Cargo, Git, and the pinned Formula compiler
+with the `darwin` target. Use the Darwin-capable Trame checkout. Build from the repository root:
+
+```sh
+mkdir -p build
+formula build tools/socletool --target darwin --emit obj \
+  --collection trame=ext/trame/src --collection vendor=ext/trame/vendor -o build/socletool.o
+clang -arch arm64 -mmacosx-version-min=13.0 build/socletool.o -o build/socletool
+./build/socletool build
+./build/socle --version
+```
+
+Trame's build links the app, its native text library, and the AppKit and Metal frameworks. The tool checks the
+app's version before it reports success. The root Nix flake still packages Linux. These commands produce a local
+macOS executable.
+
+Install Nix before opening Socle. A launch from Finder does not need the shell's Nix profile. Socle checks the
+absolute directories in `PATH`, the user's Nix profiles and `/nix/var/nix/profiles/default/bin`.
+Start a new Home Manager configuration in `~/.config/socle`, or pass `--folder=<path>` for another directory.
+The directory must be new or hold a Socle home for this account, host and `aarch64-darwin`.
+If you add custom Nix, stage it in the configuration's Git repository before evaluation.
+
+Review the draft, then select **Build package**. Copy the last package path from **Overview**.
+To apply it yourself, run that package's `activate` from Terminal as the same account. After applying, reopen
+Socle to refresh the Home Manager profile in **History**. Record the draft in Git yourself if you want to set
+the comparison point. Use Home Manager in Terminal to return to a generation or remove old generations.
+
+The macOS window can use templates already in the flake. Link import and template export are unavailable there.
+Nix installation, NixOS configuration, the NixOS demo and the disk installer are outside the macOS scope.
+
+For a cross-check on Linux, use `formula build --target darwin --emit obj --cache never` on both `src` and
+`tools/socletool` with the collections above. Add `--define TRAME_DEVTOOLS=true` for `src`.
+Repeat with `--test` for the test objects. Linking and running those objects needs an Apple Silicon Mac.
+
 ## Driving the window
 
 A debug build (`socletool build`) serves Trame's DevTools endpoint when `TRAME_DEVTOOLS=<port>` is set, also

@@ -6,9 +6,9 @@ cli :: #import "trame:cli"
 process :: #import "trame:process"
 toolbox :: #import "trame:toolbox"
 
-DEMO_OUT :: "src/demo/info.json"
+DEMO\     _OUT :: "src/demo/info.json"
 DEMO_LAYER_OUT :: "src/demo/system.json"
-GALLERY_OUT :: "src/demo/gallery.json"
+GALLERY\  _OUT :: "src/demo/gallery.json"
 
 // `demo`: src/demo/info.json, the evaluation of tests/demo that the window shows with --demo (the pictures, the film,
 // the tests). An evaluation kept, so the demo needs no nix and gives the same pictures each time.

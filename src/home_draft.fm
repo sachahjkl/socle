@@ -1,0 +1,66 @@
+#module socle
+
+fmt :: #import "std:format"
+#import "std:collections"
+#import "std:os"
+#import "std:strings"
+process :: #import "trame:process"
+
+// Use only the named worktree and index, even if a terminal supplied Git environment overrides.
+home_draft_git :: proc(folder: string, arguments: []string) -> Ran {
+	command := collections.array_make(string, 0, context.temp_allocator)
+	_ = collections.append_slice(&command, []string {
+			"git", "--literal-pathspecs", "--git-dir=.git", "--work-tree=.", "-c", "core.hooksPath=/dev/null",
+		})
+	_ = collections.append_slice(&command, arguments)
+	environment := []string {
+		fmt.temp("PATH={}", os.get_env("PATH", context.temp_allocator)),
+		"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_TERMINAL_PROMPT=0",
+	}
+	return process.run(collections.to_slice(&command), {dir = folder, env = environment}, context.temp_allocator)
+}
+
+// The caller validates the home identity. Restore only paths recorded at that revision and still tracked.
+home_restore_recorded_draft :: proc(folder, revision: string) -> string {
+	for directory in ([folder, join(folder, ".git"), join(folder, "socle")]) {
+		info, error := os.lstat(directory, context.temp_allocator)
+		if error != .None || info.type != .Directory { return fmt.temp("{} is not a managed directory.", directory) }
+	}
+
+	layer :: "socle/system.json"
+	lock :: "flake.lock"
+	paths := collections.array_make(string, 0, context.temp_allocator)
+
+	for path in ([layer, lock]) {
+		record := home_draft_git(folder, {"ls-tree", revision, "--", path})
+		if !record.ok { return fmt.temp("Git could not read the recorded draft: {}", strings.trim_space(record.stderr)) }
+		if path == lock && record.stdout == "" do continue
+		// Git uses these modes for regular files. Reject trees, links and submodules.
+		regular :: "100644"
+		executable :: "100755"
+		if !strings.has_prefix(record.stdout, regular + " blob ") && !strings.has_prefix(record.stdout, executable + " blob ") {
+			return fmt.temp("Git does not record {} as a regular file.", path)
+		}
+		// Deletions, type changes and conflicts invalidate ownership. Intent-to-add does not track the replacement.
+		index := home_draft_git(folder, {
+				"diff", "--cached", "--quiet", "--no-ext-diff", "--ita-invisible-in-index", "--diff-filter=DTU", revision, "--", path,
+			})
+		if !index.ok {
+			return fmt.temp("Git cannot confirm that {} is still tracked. Check the index before discarding.", path)
+		}
+		info, error := os.lstat(join(folder, path), context.temp_allocator)
+		if error != .Not_Found && (error != .None || info.type != .Regular) {
+			return fmt.temp("{} must be a regular file if present.", path)
+		}
+		_ = collections.append(&paths, path)
+	}
+
+	// Overlay prevents Git from deleting paths, even when the index differs from the recorded tree.
+	command := collections.array_make(string, 0, context.temp_allocator)
+	_ = collections.append_slice(&command, []string {
+			"restore", "--overlay", fmt.temp("--source={}", revision), "--staged", "--worktree", "--",
+		})
+	_       = collections.append_slice(&command, collections.to_slice(&paths))
+	result := home_draft_git(folder, collections.to_slice(&command))
+	return result.ok ?"": fmt.temp("Git could not restore the recorded draft: {}", strings.trim_space(result.stderr))
+}

@@ -204,6 +204,13 @@
       c = configs.${name};
       isHome = homes ? ${name};
       inherit (c) config pkgs;
+      popularPackage = app: lib.attrByPath (lib.splitString "." app.attr) null pkgs;
+      popularAvailable = app: let
+        p = popularPackage app;
+        result = builtins.tryEval (lib.isDerivation p && lib.meta.availableOn pkgs.stdenv.hostPlatform p);
+      in
+        result.success && result.value;
+      popularApps = import ./popular.nix;
       templateValues = lib.foldl lib.recursiveUpdate {} (map (t: valuesOf (readJSON t.layer)) templates);
       defaults = lib.mapAttrsRecursiveCond (x: !lib.isOption x) (_: o: o.default or null) (removeAttrs c.options.socle ["ui" "revision" "host" "template" "package"]);
       scalar = v: builtins.isBool v || builtins.isInt v || builtins.isString v || builtins.isFloat v;
@@ -263,13 +270,17 @@
       inputs = lib.mapAttrs (_: i: {lastModified = i.lastModified or 0;}) (removeAttrs inputs ["self"]);
       popular =
         map (a: let
-          p = lib.attrByPath (lib.splitString "." a.attr) null pkgs;
+          p = popularPackage a;
         in {
           inherit (a) attr name about category;
           version = p.version or "";
           unfree = !(p.meta.license.free or true);
         })
-        (import ./popular.nix);
+        (
+          if isHome && pkgs.stdenv.hostPlatform.isDarwin
+          then builtins.filter popularAvailable popularApps
+          else popularApps
+        );
       # (the templates of this configuration's target, from socle and from every input that has some: templates.md)
       gallery = let
         want =

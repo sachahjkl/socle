@@ -19,7 +19,10 @@ A sidebar, as in classeur and inspecteur, with three groups:
   comes from `socle.ui.pages`: a template can add a page.
 - **Manage**: Updates, History, Templates, All settings.
 
-The palette (Ctrl+K, the toolkit's) finds a page, an app, any option, any action.
+The search launcher opens All settings. On macOS, Command+K also opens that page and focuses its search field.
+The View and Go menus use the same search and page selection as the window. Their commands are disabled
+while the home is unavailable, loading or building, or a modal owns the window. Check availability again
+when AppKit delivers a command, since the home state can change after the menu was shown.
 
 Desktop choices share one card and one catalogue. Paravent appears first. It gets the same space as the other
 desktops so the page presents the choice without recommending one. A small preview sits beside the text, with their
@@ -41,6 +44,10 @@ socle draws its own title bar (`integrated_title`): the logo, the search, where 
 buttons (`ui.window_buttons`). GNOME draws no title bar for a Wayland window, so a bar left to the system had no
 close button there. No preference offers the system's bar: socle has no settings file of its own, and one bar is
 enough.
+
+On macOS, Trame leaves room for the native buttons on the left. The title bar gives search priority over
+the host label and brand when space is limited. The application menu provides About; the window does not
+repeat it. Off-screen windows keep the synthetic controls.
 
 ## About and What's new
 

@@ -10,8 +10,8 @@ time :: #import "std:temporal"
 lucide :: #import "trame:lucide"
 #import "trame:ui"
 
-ZONE_PATH :: "time.timeZone"
-LOCALE_PATH :: "i18n.defaultLocale"
+ZONE\   _PATH :: "time.timeZone"
+LOCALE\ _PATH :: "i18n.defaultLocale"
 KEYBOARD_PATH :: "services.xserver.xkb.layout"
 
 // The zones a search shows.

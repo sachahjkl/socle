@@ -87,7 +87,10 @@ index_work :: proc(data: rawptr) {
 			if entry.state != .Occupied do continue
 			k, p := entry.key, entry.value
 			attr := k
-			if idx := strings.index_string(k, "-linux."); idx >= 0 { attr = k[idx + len("-linux."):] }
+			if strings.has_prefix(k, "legacyPackages.") || strings.has_prefix(k, "packages.") {
+				_ = strings.split_iterator(&attr, ".")
+				_ = strings.split_iterator(&attr, ".")
+			}
 			_ = collections.append(&b.entries, Entry {key = attr, name = str(at(p, {"pname"})), version = str(at(p, {"version"})), description = str(at(p, {"description"}))})
 		}
 	case .Options:
@@ -391,6 +394,7 @@ Option_Read :: struct {
 	folder, host: string,
 	path:         string,
 	value:        string,
+	target:       Target,
 }
 
 // The value of an option of the system, evaluated on a worker the first time the page shows it.
@@ -398,14 +402,15 @@ option_value :: proc(app: ^App, path: string) -> (text: string, known: bool) {
 	if v, ok := collections.get(&app.option_values, path); ok { return v, true }
 	if app.source != .Folder || collections.has(&app.option_asked, path) { return "", false }
 	_ = collections.set(&app.option_asked, clone_str(path), true)
-	ui.task(&app.main.state, value_work, value_done, alloc_clone(Option_Read {.app, folder = app.folder, host = app.host, path = clone_str(path)}), value_lost)
+	ui.task(&app.main.state, value_work, value_done, alloc_clone(Option_Read {.app, folder = app.folder, host = app.host, path = clone_str(path), target = app.target}), value_lost)
 	return "", false
 }
 
 @(private = "file")
 value_work :: proc(data: rawptr) {
-	o := (^Option_Read)(data)
-	r := run({"nix", "eval", "--json", "--no-warn-dirty", fmt.temp("{}#nixosConfigurations.{}.config.{}", o.folder, o.host, o.path)})
+	o      := (^Option_Read)(data)
+	output := o.target == .Home ?"homeConfigurations": "nixosConfigurations"
+	r      := run({"nix", "eval", "--json", "--no-warn-dirty", fmt.temp("{}#{}.\"{}\".config.{}", o.folder, output, o.host, o.path)})
 	if r.ok {
 		v      := strings.trim_space(r.stdout)
 		o.value = len(v) > 400 ?fmt.to_string("{}…", v[:400]): clone_str(v)

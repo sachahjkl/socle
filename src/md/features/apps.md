@@ -19,6 +19,8 @@ window shows the old index until a new one is ready.
 - An app for every person is `socle.packages.<name> = true` (into `environment.systemPackages`).
 - An app for one person is `socle.people.<name>.packages.<name> = true` (into `users.users.<name>.packages`).
 - Both are sets keyed by name: the person can remove an app that the template added.
+- A nested Nixpkgs attribute is one key of the set. For example, `nodePackages.typescript` stays one JSON key.
+  Nix resolves its components when it selects the package.
 
 ## Free or not
 

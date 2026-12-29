@@ -10,6 +10,29 @@ manages, and each target keeps the same model: layers of data, features, a revie
 
 A NixOS machine has both: the system target, and a home target for each person who wants one.
 
+## Home on macOS
+
+The Apple Silicon program uses Trame's AppKit window and Metal renderer. It opens only local Home Manager
+configurations for the current account and records `aarch64-darwin` in each new home layer. A named folder for
+NixOS, Linux or another account must fail before Socle evaluates its flake.
+
+Finder does not load shell profiles. Resolve Nix on a worker from the Nix profile locations and absolute PATH
+entries. Run the selected binary with fixed arguments. Enable flakes for those commands without changing Nix
+configuration. If Nix is absent, give the prerequisite before offering to create a folder.
+
+The review builds an activation package and reports its path. It leaves the draft pending and never runs the
+package. The person applies or returns to a generation from their own terminal. The program can read the home
+profile for history, but does not delete generations or collect the store on macOS.
+
+Creating a home uses a new folder. Publish it only after Git records its initial files in a temporary sibling
+folder. Resolve and record the first `flake.lock` there so Discard has the same baseline for settings and inputs.
+If locking fails, the destination stays absent. An existing managed home keeps its platform and account.
+The window can choose templates already in the flake. Import and export stay outside this path.
+Custom Nix has the same trust rules as on Linux.
+
+Apple Silicon CI checks Nix discovery and the home platform with private fixtures, then verifies a window from the
+installed disk image.
+
 ## One library, one model per target
 
 - Each target is a module system: NixOS for the system, Home Manager for a home. The layers, the priorities, the
@@ -22,7 +45,7 @@ A NixOS machine has both: the system target, and a home target for each person w
 
 ## What changes with the stakes
 
-- **Root.** A home needs no root: no helper, no polkit. socle runs the activation of Home Manager as the person.
+- **Root.** A home needs no root: no helper, no polkit. On Linux, Socle runs Home Manager's activation as the person.
 - **Try and keep.** A broken home does not take the screen or the network away: a home applies at once, and its
   previous generation stays one click away. The countdown is for the system only.
 - **Templates.** A template says its target. A home template ("A developer's terminal", "A designer's apps") starts a
@@ -37,8 +60,8 @@ At start, socle reads what it runs on, on a worker (source.fm, `load_work`):
 2. No folder named, no NixOS: a home, `~/.config/socle`. Without one, the start page offers the home templates and
    writes the folder as the person (home.fm).
 3. A folder named (`--folder`): its layers say its target (`socle/hosts` or `socle/homes`).
-4. No Nix: socle's program comes through Nix today, so it does not run there yet. Installing Nix for the person waits
-   for a program that runs without it (ROADMAP.md).
+4. No Nix: the macOS program reports the missing prerequisite. Installing Nix for the person remains future work
+   (ROADMAP.md).
 
 ## As built
 
@@ -48,7 +71,7 @@ At start, socle reads what it runs on, on a worker (source.fm, `load_work`):
 - A home's own layer is `socle/homes/<person>@<host>.json`, Home Manager's way of naming a home: `home.username`,
   `home.homeDirectory`, `home.stateVersion`. A new home records socle's Home Manager release. Updating inputs keeps
   that state version. The window evaluates `socleInfo."<person>@<host>"`, quoted for its `@`.
-- The apply of a home builds `homeConfigurations."<name>".activationPackage`, then runs its `activate` as the person:
+- The apply of a home builds `homeConfigurations."<name>".activationPackage`. On Linux it runs `activate` as the person:
   no helper, no countdown, no "at the next start". Its versions are Home Manager's profile, in
   `~/.local/state/nix/profiles` (or `/nix/var/nix/profiles/per-user/<person>`); each holds `socle-revision`, as a
   system's does, so the history joins them to the folder's commits the same way.

@@ -67,7 +67,15 @@ join :: proc(parts: ..string) -> string {
 Ran :: process.Ran
 
 // Runs `command` in `dir` ("": this process's) and waits; its output in `allocator`.
-run :: proc(command: []string, dir: string = "", allocator: Allocator = context.allocator) -> Ran {
+run :: proc(args: []string, dir: string = "", allocator: Allocator = context.allocator) -> Ran {
+	command := args
+	#if target.OS == .Darwin {
+		if len(command) > 0 && command[0] == "nix" {
+			binary := darwin_nix()
+			if binary == "" { return { code = -1, stderr = clone_str(DARWIN_NIX_MISSING, allocator) } }
+			command = darwin_nix_command(binary, command)
+		}
+	}
 	return process.run(command, {.dir}, allocator)
 }
 
@@ -121,8 +129,16 @@ run_terminal :: proc(command: []string) -> (r: Ran) {
 
 // Runs `command` and gives each line of its standard error to `line` as it comes (a build's log), then waits.
 // Its standard output (a path, a result) comes back whole.
-run_lines :: proc(command: []string, dir: string, line: proc(user: rawptr, text: string), user: rawptr, allocator: Allocator = context.allocator) -> (r: Ran) {
-	r.code = -1
+run_lines :: proc(args: []string, dir: string, line: proc(user: rawptr, text: string), user: rawptr, allocator: Allocator = context.allocator) -> (r: Ran) {
+	r.code   = -1
+	command := args
+	#if target.OS == .Darwin {
+		if len(command) > 0 && command[0] == "nix" {
+			binary := darwin_nix()
+			if binary == "" { r.stderr = clone_str(DARWIN_NIX_MISSING, allocator); return }
+			command = darwin_nix_command(binary, command)
+		}
+	}
 	err_r, err_w, perr := process.pipe()
 	if perr != .None do return
 	out_r, out_w, oerr := process.pipe()

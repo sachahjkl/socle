@@ -277,9 +277,9 @@ choice_border_draw :: proc(b: ^ui.Box, data: rawptr, dc: ^draw.Context) {
 	draw.rect(dc, b.parent.rect, ui.hue_color(.Accent), radius, border = 2 * ui.scale())
 }
 
-FEATURE_LOGO_EM :: 3.75
-FEATURE_PAD_EM :: 1.15
-FEATURE_GAP_EM :: 1.15
+FEATURE_LOGO\ _EM :: 3.75
+FEATURE_PAD\  _EM :: 1.15
+FEATURE_GAP\  _EM :: 1.15
 
 feature_art_width :: proc(em, width, stacked_limit: f32, installer: bool) -> f32 {
 	inner := width - 2 * em * FEATURE_PAD_EM

@@ -1,0 +1,78 @@
+#module socle
+
+#import "std:memory"
+#import "std:sync"
+time :: #import "std:temporal"
+#import "std:testing"
+#import "trame:font"
+#import "trame:ui"
+
+// Bound failures without requiring a fixed delay or a real Nix child.
+@(private = "file")
+HOME_REQUEST_TEST_BOUND :: 5 * time.Second
+
+@(private = "file")
+Home_Request_Test :: struct {
+	lock:    sync.Mutex,
+	changed: sync.Cond,
+	started, release, lost, done: bool,
+}
+
+@(private = "file")
+home_request_test_wait :: proc(job: ^Home_Request_Test, flag: ^bool) -> bool {
+	began := time.monotonic_now()
+	sync.mutex_lock(&job.lock)
+	defer sync.mutex_unlock(&job.lock)
+
+	for !flag^ {
+		remaining := HOME_REQUEST_TEST_BOUND - time.monotonic_since(began)
+		if remaining <= 0 do return false
+		_ = sync.cond_wait_with_timeout(&job.changed, &job.lock, remaining)
+	}
+
+	return true
+}
+
+@(private = "file")
+home_request_test_signal :: proc(job: ^Home_Request_Test, flag: ^bool) {
+	sync.mutex_lock(&job.lock)
+	flag^ = true
+	sync.cond_broadcast(&job.changed)
+	sync.mutex_unlock(&job.lock)
+}
+
+@(test)
+darwin_home_requests_outlive_the_closed_window :: proc(test: ^testing.T) {
+	fonts: font.State
+	theme: ui.Theme
+	state: ui.State
+	font.init(&fonts)
+	defer font.destroy(&fonts)
+	ui.init(&state, &fonts, &theme)
+	owner := home_requests_open(&state)
+	job   := memory.new(Home_Request_Test) or_else nil
+	if !testing.expect(test, job != nil) { home_requests_close(owner, &state); ui.destroy(&state); return }
+	submitted := home_request_submit(owner, proc(data: rawptr) {
+			running := (^Home_Request_Test)(data)
+			home_request_test_signal(running, &running.started)
+			_ = home_request_test_wait(running, &running.release)
+		}, proc(data: rawptr, _: u64) {
+			running := (^Home_Request_Test)(data)
+			home_request_test_signal(running, &running.done)
+		}, job, proc(data: rawptr) {
+			running := (^Home_Request_Test)(data)
+			home_request_test_signal(running, &running.lost)
+		})
+	testing.expect(test, submitted && home_request_test_wait(job, &job.started))
+	home_requests_close(owner, &state)
+	ui.destroy(&state)
+	testing.expect(test, ui.chores_stop(), "closing Socle's ordinary chores does not wait for a home request")
+	sync.mutex_lock(&job.lock)
+	testing.expect(test, !job.lost, "the running request has not finished")
+	sync.mutex_unlock(&job.lock)
+	home_request_test_signal(job, &job.release)
+	if testing.expect(test, home_request_test_wait(job, &job.lost), "the old window cannot receive its answer") {
+		testing.expect(test, !job.done)
+		memory.free(job)
+	}
+}

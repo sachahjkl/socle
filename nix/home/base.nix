@@ -7,11 +7,13 @@
   ...
 }: let
   cfg = config.socle.base;
+  hasNh = !pkgs.stdenv.hostPlatform.isDarwin || lib.meta.availableOn pkgs.stdenv.hostPlatform pkgs.nh;
+  hasOutputMonitor = !pkgs.stdenv.hostPlatform.isDarwin || lib.meta.availableOn pkgs.stdenv.hostPlatform pkgs.nix-output-monitor;
 in {
   options.socle.base = {
     enable = lib.mkEnableOption "socle's base: the tools every home needs" // {default = true;};
-    nh = lib.mkEnableOption "nh, for the terminal" // {default = true;};
-    outputMonitor = lib.mkEnableOption "nix-output-monitor: builds shown as a tree in the terminal" // {default = true;};
+    nh = lib.mkEnableOption "nh, for the terminal" // {default = hasNh;};
+    outputMonitor = lib.mkEnableOption "nix-output-monitor: builds shown as a tree in the terminal" // {default = hasOutputMonitor;};
   };
 
   config = lib.mkIf cfg.enable {
@@ -22,7 +24,7 @@ in {
       title = "Tools";
       icon = "power";
       order = 30;
-      options = ["socle.base.nh" "socle.base.outputMonitor"];
+      options = lib.optional hasNh "socle.base.nh" ++ lib.optional hasOutputMonitor "socle.base.outputMonitor";
     };
   };
 }

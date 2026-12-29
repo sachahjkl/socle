@@ -1,0 +1,15 @@
+#module socletool
+
+fmt :: #import "std:format"
+#import "std:os"
+#import "std:strings"
+toolbox :: #import "trame:toolbox"
+
+darwin_build :: proc(project: toolbox.Project, release, debug: bool) -> bool {
+	if !toolbox.program_build({ .project }, release = release, debug = debug) do return false
+	version      := toolbox.project_version(project)
+	output, code := toolbox.capture({project.program, "--version"})
+	if code == 0 && version != "" && strings.trim_space(output) == fmt.temp("{} {}", project.name, version) { return true }
+	_ = os.write_standard_error(fmt.temp("build: {} --version did not print the source version\n", project.program))
+	return false
+}

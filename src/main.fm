@@ -9,6 +9,7 @@
 // socle helper <verb> ... the root part, run by pkexec
 #module socle
 
+#import "base:target"
 #import "std:collections"
 fmt :: #import "std:format"
 #import "std:memory"
@@ -57,27 +58,32 @@ App :: struct {
 	lock_now:     collections.Map(string, i64),
 	lock_committed: collections.Map(string, i64),
 	generations:    collections.Array(Generation),
-	apply:       Apply,
-	comparison:  Comparison,
-	eval_due_ms: f64,
-	evaluating:  bool,
-	eval_error:  string,
-	updating:    bool,
+	apply:        Apply,
+	comparison:   Comparison,
+	eval_due_ms:  f64,
+	evaluating:   bool,
+	eval_error:   string,
+	updating:     bool,
+	saving:       bool,
+	save_pending: bool,
 	store_installed: bool,
 
 	// the pages' own state
-	page:        Page,
-	desktop_tab: int,
-	feature:     string, // the feature page shown (its id in socle.ui.pages)
-	audience:    int, // Apps: for everyone, or a person
-	search:      ui.Line_Edit, // Apps: the search
-	category:    string, // Apps: the category shown ("": all)
-	option:      string, // All settings: the option shown
-	options_search:  ui.Line_Edit,
-	zone_search:     ui.Line_Edit,
-	new_person:      ui.Line_Edit, // People: a login to add
-	setup_ref:       int, // Setup: the template chosen
-	setup_sure:      bool,
+	page: Page,
+	focus_options_search: bool,
+	menu_pages_enabled:   Maybe(bool),
+	home_requests:        ^Home_Requests,
+	desktop_tab:    int,
+	feature:        string, // the feature page shown (its id in socle.ui.pages)
+	audience:       int, // Apps: for everyone, or a person
+	search:         ui.Line_Edit, // Apps: the search
+	category:       string, // Apps: the category shown ("": all)
+	option:         string, // All settings: the option shown
+	options_search: ui.Line_Edit,
+	zone\  _search: ui.Line_Edit,
+	new_person:     ui.Line_Edit, // People: a login to add
+	setup_ref:      int, // Setup: the template chosen
+	setup_sure:     bool,
 	setup_templates: collections.Array(Gallery_Entry), // Setup: socle's templates of the target, read when the folder is absent
 	templates:       Template_State, // Templates: save as a template, start from a link
 
@@ -126,6 +132,7 @@ open :: proc(o: Open_Options) -> ^App {
 	size      := WINDOW_SIZE
 	app.choice = {name = "Socle", mode = .Dark, finish = .Machined, glow = 1}
 	app.source, app.folder = .Folder, clone_str(DEFAULT_FOLDER)
+	#if target.OS == .Darwin { app.target = .Home }
 	page := ""
 
 	for a in o.args {
@@ -135,13 +142,21 @@ open :: proc(o: Open_Options) -> ^App {
 		case a == "--demo": app.source = .Demo
 		case strings.has_prefix(a, "--folder="):
 			free_str(app.folder)
-			raw       := a[len("--folder="):]
-			abs, err  := os.absolute_path(raw, context.allocator)
-			app.folder = err == .None ?abs: clone_str(raw)
+			raw := a[len("--folder="):]
+			#if target.OS == .Darwin {
+				app.folder = clone_str(raw)
+			} else {
+				abs, err  := os.absolute_path(raw, context.allocator)
+				app.folder = err == .None ?abs: clone_str(raw)
+			}
 			app.folder_named = true
 		case a == "--home":
 			free_str(app.folder)
-			app.folder, app.target, app.folder_named = home_folder(), .Home, true
+			#if target.OS == .Darwin {
+				app.folder, app.target, app.folder_named = "", .Home, false
+			} else {
+				app.folder, app.target, app.folder_named = home_folder(), .Home, true
+			}
 		case strings.has_prefix(a, "--page="): page = a[len("--page="):]
 		case strings.has_prefix(a, "--size="):
 			v := a[len("--size="):]
@@ -191,8 +206,13 @@ open :: proc(o: Open_Options) -> ^App {
 		installer_open(app)
 		return app
 	}
+	#if target.OS == .Darwin { app.home_requests = home_requests_open(&h.state) }
 	load_start(app)
 	page_open(app, page)
+	#if target.OS == .Darwin {
+		h.after_build = proc(h: ^host.Host) { darwin_menu_sync((^App)(h.user)) }
+		darwin_menu_sync(app)
+	}
 	return app
 }
 
@@ -217,13 +237,21 @@ page_open :: proc(app: ^App, name: string) {
 
 close :: proc(app: ^App) {
 	comparison_cancel(&app.comparison)
-	ui.chores_stop()
+	#if target.OS == .Darwin {
+		home_requests_close(app.home_requests, &app.main.state)
+	} else {
+		ui.chores_stop()
+	}
 	about_destroy(app)
 	pictures_destroy(&app.pictures)
 	atelier_catalogue_destroy(app.atelier)
 	program_icons_destroy(&app.program_icons)
 	devtools.stop(app.devtools)
 	host.host_close(&app.main)
+	#if target.OS == .Darwin {
+		// Finish ordinary chores, including pending draft writes, after AppKit has closed the window.
+		ui.chores_stop()
+	}
 	the_app = nil
 	installer_close(app)
 
@@ -291,17 +319,25 @@ params :: proc(h: ^host.Host, _: ^ui.Build_Params) {
 
 main :: proc() {
 	args := os.args[1:]
-	if len(args) > 0 && args[0] == "helper" { os.exit(helper_main(args[1:])) }
 	// (with a disk named, the terminal's install; without, the installer's window)
 	install := len(args) > 0 && args[0] == "install"
-	if install {
-		args = args[1:]
+	#if target.OS != .Darwin {
+		if len(args) > 0 && args[0] == "helper" { os.exit(helper_main(args[1:])) }
+		if install {
+			args = args[1:]
 
-		for a in args { if strings.has_prefix(a, "--disk=") { os.exit(install_cli(args)) } }
+			for a in args { if strings.has_prefix(a, "--disk=") { os.exit(install_cli(args)) } }
+		}
 	}
 	if len(args) > 0 && (args[0] == "version" || args[0] == "--version") {
 		_ = os.write_standard_output(fmt.temp("{} {}\n", APP_NAME, APP_VERSION))
 		return
+	}
+	#if target.OS == .Darwin {
+		if why := darwin_cli_error(args); why != "" {
+			_ = os.write_standard_error(fmt.temp("socle: {}\n", why))
+			os.exit(1)
+		}
 	}
 	app := open({.args, .install})
 	if app == nil { _ = os.write_standard_error("socle: no window could be opened\n"); os.exit(1) }

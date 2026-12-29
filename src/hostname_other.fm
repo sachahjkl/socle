@@ -1,0 +1,10 @@
+#+build !darwin
+#module socle
+
+#import "std:strings"
+
+machine_hostname :: proc() -> string {
+	name := strings.trim_space(read_text("/etc/hostname", context.temp_allocator))
+	if name == "" { name = strings.trim_space(read_text("/proc/sys/kernel/hostname", context.temp_allocator)) }
+	return name
+}

@@ -1,5 +1,7 @@
 #module socle
 
+#import "base:target"
+
 // The frame every page stands in: the title bar (the mark, the search, the machine), the sidebar of the pages (socle's
 // own, and the features' pages the evaluation lists), the page, the bar of changes under it.
 
@@ -12,6 +14,26 @@ fmt :: #import "std:format"
 host :: #import "trame:host"
 lucide :: #import "trame:lucide"
 #import "trame:ui"
+#import "trame:platform"
+
+SETTINGS_SEARCH :: ui.Command {
+	id = "settings.search", label = "Search settings…",
+	keys = {{.K, {.Ctrl}}}, scope = .Window,
+}
+
+// Keep the full search control before showing space for a brand or a host label.
+TITLE_SEARCH_COMPACT_EM :: 24
+TITLE_SHOW_BRAND\   _EM :: 32
+TITLE_SHOW_HOST\    _EM :: 54
+
+pages_ready :: proc(app: ^App) -> bool {
+	return app.load == .Ready || (app.load == .Failed && app.info != nil)
+}
+
+settings_search_open :: proc(app: ^App) {
+	app.page = .All_Settings
+	app.focus_options_search = true
+}
 
 PAGE_TITLES := [Page]string {
 	.Overview = "Overview", .Apps = "Apps", .People = "People", .Desktop = "Desktop", .Region = "Region", .Feature = "",
@@ -67,12 +89,13 @@ build :: proc(h: ^host.Host, size: host.Vec2) {
 	if _, ended := ui.view_ended(ui.state_views(&app.main.state), COMPARISON_VIEW); ended {
 		comparison_cancel(&app.comparison)
 	}
+	#if target.OS == .Darwin { darwin_menu_input(app) }
 	ui.next({width = ui.fill(), height = ui.fill(), axis = .Y})
 	if ui.column(id = "###app") {
 		top_bar(app, em, size.x)
 		ui.next({width = ui.fill(), height = ui.fill(), axis = .X})
 		if ui.row(id = "###body") {
-			ready         := app.load == .Ready || (app.load == .Failed && app.info != nil)
+			ready         := pages_ready(app)
 			content_width := size.x - em * 17.1
 			width_limit   := em * (app.page == .Desktop ?52: 64)
 			capped        := ready && (app.page == .Desktop || app.page == .Templates) && content_width > width_limit
@@ -94,6 +117,10 @@ build :: proc(h: ^host.Host, size: host.Vec2) {
 							case app.load == .Absent: setup_page(app, em)
 							case !ready && app.load == .Failed: failed_page(app, em)
 							case !ready: loading_page(app, em)
+							case home_build_only(app) && apply_busy(app):
+								page_head("Home Manager", "Read the build details below.", em)
+							case home_build_only(app) && (app.loading || app.updating):
+								loading_page(app, em)
 							case:
 								if app.load == .Failed { failure_note(app, em) }
 								page_build(app, em, content_width)
@@ -117,6 +144,12 @@ build :: proc(h: ^host.Host, size: host.Vec2) {
 
 @(private = "file")
 page_build :: proc(app: ^App, em, width: f32) {
+	if home_build_only(app) {
+		switch app.page {
+		case .People, .Desktop, .Region: app.page = .Overview
+		case:
+		}
+	}
 	switch app.page {
 	case .Overview: overview_page(app, em, width)
 	case .Apps: apps_page(app, em, width)
@@ -134,37 +167,60 @@ page_build :: proc(app: ^App, em, width: f32) {
 
 @(private = "file")
 top_bar :: proc(app: ^App, em, width: f32) {
+	native_caption := false
+	#if target.OS == .Darwin { native_caption = platform.darwin_has_native_caption(app.main.win) }
+	shortcut := ui.command_shortcut(SETTINGS_SEARCH)
+	hint     := "Search settings, apps, actions"
+	tip      := "Find a page, an app or any setting"
+	search_disabled := false
+	#if target.OS == .Darwin {
+		hint, tip       = "Search settings", ui.command_tip(SETTINGS_SEARCH)
+		search_disabled = !darwin_menu_pages_available(app)
+		if !native_caption && ui.command_pressed(SETTINGS_SEARCH, search_disabled) {
+			settings_search_open(app)
+		}
+	}
 	if ui.tags("bar") {
 		ui.next({width = ui.fill(), height = ui.px(ui.dense(em * 2.8)), radius = 0})
 		if ui.title_bar("###top", { .Draw_Background, .Draw_Side_Bottom }) {
-			ui.spacer(ui.px(em * 0.9))
-			ui.logo("logo", math.round(em * 1.4))
-			ui.spacer(ui.px(em * 0.5))
-			ui.next({width = ui.text_size(), height = ui.pct(1), font_size = math.round(em * 1.05), text_pad = 0})
-			ui.label("socle###brand")
-			ui.spacer(ui.px(em * 1.4))
-			ui.next({width = {kind = .Pixels, value = math.round(em * 22), strictness = 0, least = math.round(em * 10)}})
-			if ui.search_launcher("###search", "Search settings, apps, actions", "Ctrl+K", tip = "Find a page, an app or any setting").clicked {
-				app.page = .All_Settings
+			if native_caption { ui.space(ui.SPACE_2) } else { ui.spacer(ui.px(em * 0.9)) }
+			if !native_caption || width >= em * TITLE_SHOW_BRAND_EM {
+				ui.logo("logo", math.round(em * 1.4))
+				ui.spacer(ui.px(em * 0.5))
+				ui.next({width = ui.text_size(), height = ui.pct(1), font_size = math.round(em * 1.05), text_pad = 0})
+				ui.label("socle###brand")
+				ui.spacer(ui.px(em * 1.4))
+			}
+			if native_caption && (search_disabled || width < em * TITLE_SEARCH_COMPACT_EM) {
+				if ui.button("###search", "", lucide.SEARCH, { face = .Ghost, .tip, disabled = search_disabled }).clicked { settings_search_open(app) }
+			} else {
+				ui.next({width = {kind = .Pixels, value = math.round(em * 22), strictness = 0, least = math.round(em * 10)}})
+				if ui.search_launcher("###search", hint, shortcut, tip).clicked {
+					#if target.OS == .Darwin { settings_search_open(app) } else { app.page = .All_Settings }
+				}
 			}
 			ui.spacer(ui.px(em * 0.75))
 			ui.spacer(ui.fill())
-			if ui.tags("weak") {
-				ui.next({width = ui.text_size(0, 0), height = ui.pct(1), text_pad = 0})
-				place := ""
-				if app.page != .Overview || app.load != .Ready {
-					place = app.host
-					if n := current_number(app); n > 0 {
-						compact := app.source == .Demo && width < em * 60
-						place    = compact ?fmt.temp("{}  ·  v{}", app.host, n): fmt.temp("{}  ·  version {}", app.host, n)
+			if !native_caption || width >= em * TITLE_SHOW_HOST_EM {
+				if ui.tags("weak") {
+					ui.next({width = ui.text_size(0, 0), height = ui.pct(1), text_pad = 0})
+					place := ""
+					if app.page != .Overview || app.load != .Ready {
+						place = app.host
+						if n := current_number(app); n > 0 {
+							compact := app.source == .Demo && width < em * 60
+							place    = compact ?fmt.temp("{}  ·  v{}", app.host, n): fmt.temp("{}  ·  version {}", app.host, n)
+						}
 					}
+					if app.source == .Demo { place = place == "" ?"demo": fmt.temp("{}  ·  demo", place) }
+					ui.label(fmt.temp("{}###where", place))
 				}
-				if app.source == .Demo { place = place == "" ?"demo": fmt.temp("{}  ·  demo", place) }
-				ui.label(fmt.temp("{}###where", place))
 			}
-			ui.spacer(ui.px(em * 0.6))
-			if ui.button("about", "", lucide.INFO, { face = ui.Button_Face.Ghost, tip = "About socle" }).clicked { app.about_open = true }
-			ui.spacer(ui.px(em * 0.4))
+			if !native_caption {
+				ui.spacer(ui.px(em * 0.6))
+				if ui.button("about", "", lucide.INFO, { face = ui.Button_Face.Ghost, tip = "About socle" }).clicked { app.about_open = true }
+				ui.spacer(ui.px(em * 0.4))
+			}
 			ui.window_buttons()
 		}
 	}
@@ -244,8 +300,9 @@ sidebar :: proc(app: ^App, em: f32) {
 // place that says that changes wait (window.md).
 @(private = "file")
 changes_bar :: proc(app: ^App, em: f32) {
-	stage := app.apply.stage
-	if app.changes.count == 0 && stage == .Idle && app.eval_error == "" do return
+	stage      := app.apply.stage
+	build_only := home_build_only(app)
+	if app.changes.count == 0 && stage == .Idle && app.eval_error == "" && !build_only do return
 	ui.next({width = ui.fill(), height = ui.px(ui.dense(em * 3.4)), axis = .X, cross = .Center, radius = 0})
 	if ui.row(.Center, { .Draw_Background, .Draw_Side_Top }, "###changes_bar") {
 		ui.spacer(ui.px(em * 1.6))
@@ -296,9 +353,12 @@ changes_bar :: proc(app: ^App, em: f32) {
 				details_button(app, em)
 				ui.spacer(ui.px(em * 0.5))
 			}
-			if ui.button("changes_discard", "Discard", o = { face = ui.Button_Face.Ghost }).clicked { draft_discard(app) }
-			ui.spacer(ui.px(em * 0.5))
-			if ui.button("changes_review", "Review and apply", lucide.ARROW_RIGHT, { intent = .Primary, disabled = app.changes.count == 0 }).clicked { review_open(app) }
+			if !build_only || app.changes.count > 0 {
+				if ui.button("changes_discard", "Discard", o = { face = ui.Button_Face.Ghost, disabled = build_only && (app.loading || app.saving || app.evaluating || app.updating) }).clicked { draft_discard(app) }
+				ui.spacer(ui.px(em * 0.5))
+			}
+			disabled := build_only ? (app.load != .Ready || app.loading || app.updating): app.changes.count == 0
+			if ui.button("changes_review", build_only ?"Review and build": "Review and apply", lucide.ARROW_RIGHT, { intent = .Primary, .disabled }).clicked { review_open(app) }
 		}
 		ui.spacer(ui.px(em * 1.2))
 	}
@@ -306,6 +366,9 @@ changes_bar :: proc(app: ^App, em: f32) {
 
 // The draft brought back to the committed layer, and the lock to the committed one.
 draft_discard :: proc(app: ^App) {
+	#if target.OS == .Darwin {
+		if home_build_only(app) { darwin_discard_start(app); return }
+	}
 	layer_destroy(&app.draft)
 	app.draft = layer_clone(app.committed)
 	draft_changed(app)
