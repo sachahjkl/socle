@@ -13,13 +13,14 @@ fmt :: #import "std:format"
 #import "trame:ui"
 
 // The folder of a home, written in `dir`: "" or what went wrong.
-home_write :: proc(dir, template, user, home_dir, host, socle_url: string, platform: string = "") -> string {
-	if why := home_write_files(dir, template, user, home_dir, host, socle_url, platform); why != "" { return why }
+home_write :: proc(dir, template, user, home_dir, host: string) -> string {
+	if why := home_write_files(dir, template, user, home_dir, host, ""); why != "" { return why }
 	return home_record(dir, template)
 }
 
-home_write_files :: proc(dir, template, user, home_dir, host, socle_url, platform: string) -> string {
+home_write_files :: proc(dir, template, user, home_dir, host, platform: string, inputs: []Input = {}) -> string {
 	if os.exists(join(dir, "flake.nix")) { return fmt.temp("{} holds a configuration already", dir) }
+	sources := len(inputs) == 0 ?inputs_default("", ""): inputs
 
 	for d in ([2]string { join(dir, "socle", "homes"), join(dir, "custom") }) {
 		if os.make_directory_all(d) != .None do return fmt.temp("{} cannot be made", d)
@@ -32,8 +33,8 @@ home_write_files :: proc(dir, template, user, home_dir, host, socle_url, platfor
 	defer layer_destroy(&own)
 	name := host != "" ?fmt.temp("{}@{}", user, host): user
 	writes := [4][2]string {
-		{join(dir, "flake.nix"), flake_text(inputs_default("", socle_url), context.temp_allocator)},
-		{join(dir, "socle", INPUTS_FILE), inputs_text(inputs_default("", socle_url), context.temp_allocator)},
+		{join(dir, "flake.nix"), flake_text(sources, context.temp_allocator)},
+		{join(dir, "socle", INPUTS_FILE), inputs_text(sources, context.temp_allocator)},
 		{join(dir, "socle", "system.json"), layer_text(person, context.temp_allocator)},
 		{join(dir, "socle", "homes", fmt.temp("{}.json", name)), layer_text(own, context.temp_allocator)},
 	}
@@ -89,7 +90,7 @@ home_setup_start :: proc(app: ^App, ref: string) {
 			} else {
 				user := os.get_env("USER", context.temp_allocator)
 				if user == "" || home_dir == "" { h.why = clone_str("HOME and USER are not set"); return }
-				why = home_write(h.folder, h.template, user, home_dir, machine_hostname(), "")
+				why = home_write(h.folder, h.template, user, home_dir, machine_hostname())
 			}
 			if why != "" { h.why = clone_str(why) }
 		}, proc(d: rawptr, _: u64) {

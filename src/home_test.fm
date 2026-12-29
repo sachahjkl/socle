@@ -1,7 +1,41 @@
 #module socle
 
 #import "std:encoding/json"
+fmt :: #import "std:format"
+#import "std:os"
 #import "std:testing"
+
+// These labels identify only the generated fixture, not the current account or machine.
+HOME_FIXTURE_ACCOUNT :: "fixture"
+HOME_FIXTURE_HOST :: "mac"
+HOME_FIXTURE_NAME :: HOME_FIXTURE_ACCOUNT + "@" + HOME_FIXTURE_HOST
+HOME_FIXTURE_PLATFORM :: "aarch64-darwin"
+HOME_FIXTURE_TEMPLATE :: "socle#home-minimal"
+// Space and @ must survive as part of one Nix argument.
+HOME_FIXTURE_FOLDER :: "Home draft"
+
+@(test)
+home_fixture_plans_activation_package :: proc(test: ^testing.T) {
+	root, err := os.make_directory_temp("", "socle-home-plan-", context.temp_allocator)
+	if !testing.expect(test, err == .None) do return
+	defer _ = os.remove_all(root)
+	folder := join(root, HOME_FIXTURE_FOLDER)
+	directory :: "/Users/fixture"
+	why := home_write_files(folder, HOME_FIXTURE_TEMPLATE, HOME_FIXTURE_ACCOUNT, directory, HOME_FIXTURE_HOST, HOME_FIXTURE_PLATFORM)
+	if !testing.expect(test, why == "", why) do return
+	layer := layer_parse(read_text(join(folder, "socle", "homes", HOME_FIXTURE_NAME + ".json"), context.temp_allocator))
+	defer layer_destroy(&layer)
+	testing.expect(test, str(at(layer.tree, {"platform"})) == "aarch64-darwin")
+	testing.expect(test, str(layer_get(layer, {"home", "username"})) == "fixture")
+	testing.expect(test, str(layer_get(layer, {"home", "homeDirectory"})) == directory)
+
+	arguments := build_arguments(folder, HOME_FIXTURE_NAME, .Home, no_write_lock = true)
+	want := ["nix", "build", "--no-link", "--print-out-paths", "--no-warn-dirty", "--no-write-lock-file",
+		"--log-format", "internal-json", "-v", fmt.temp("{}#homeConfigurations.\"fixture@mac\".activationPackage", folder)]
+	if !testing.expect(test, len(arguments) == len(want)) do return
+
+	for value, index in want { testing.expect(test, arguments[index] == value) }
+}
 
 @(test)
 home_layer_records_platform_without_making_it_a_home_manager_option :: proc(test: ^testing.T) {

@@ -244,7 +244,7 @@ evaluate :: proc(folder, host: string) -> (text: string, why: string) {
 	// (the name quoted: a home's holds an @)
 	installable := fmt.temp("{}#socleInfo.\"{}\"", folder, host)
 	#if machine_target.OS == .Darwin {
-		return evaluation_result(run({"nix", "eval", "--json", "--no-warn-dirty", "--no-write-lock-file", installable}))
+		return evaluation_result(run({"nix", "eval", "--json", "--no-warn-dirty", "--no-write-lock-file", installable}, dir = folder))
 	}
 	return evaluation_result(run({"nix", "eval", "--json", "--no-warn-dirty", installable}))
 }

@@ -194,7 +194,7 @@ darwin_load_folder :: proc(load: ^Loaded) -> bool {
 }
 
 // Prepare the configuration beside the new folder, so a failed start leaves no partial configuration there.
-darwin_home_write :: proc(folder, template, user, home, hostname: string) -> string {
+darwin_home_write :: proc(folder, template, user, home, hostname: string, inputs: []Input = {}) -> string {
 	if !darwin_folder_valid(folder) || !darwin_folder_valid(home) {
 		return "Choose an absolute path for the home configuration."
 	}
@@ -209,7 +209,7 @@ darwin_home_write :: proc(folder, template, user, home, hostname: string) -> str
 	temporary, err := os.make_directory_temp(parent, ".socle-", context.temp_allocator)
 	if err != .None { return fmt.temp("A temporary folder cannot be made in {}", parent) }
 	defer _ = os.remove_all(temporary)
-	if why := home_write_files(temporary, template, user, home, hostname, "", DARWIN_HOME_PLATFORM); why != "" { return why }
+	if why := home_write_files(temporary, template, user, home, hostname, DARWIN_HOME_PLATFORM, inputs); why != "" { return why }
 	// Pin the first inputs before Git records the baseline. Use a path flake so Nix cannot select a parent repository.
 	result := run({"nix", "flake", "lock", "path:."}, dir = temporary)
 	free_str(result.stdout)

@@ -15,7 +15,7 @@ FIXTURE_CUSTOM_TEXT :: "{ ... }: { }\n"
 write_home_fixture :: proc(test: ^testing.T, folder: string, locked: bool) -> bool {
 	// The account and path are labels in the layer. The fixture never accesses that home directory.
 	template :: "socle#home-minimal"
-	if why := home_write_files(folder, template, "fixture", "/Users/fixture", "mac", "", "aarch64-darwin"); why != "" {
+	if why := home_write_files(folder, template, "fixture", "/Users/fixture", "mac", "aarch64-darwin"); why != "" {
 		return testing.expect(test, false, why)
 	}
 	if locked && !testing.expect(test, os.write_entire_file(join(folder, FIXTURE_LOCK), transmute([]u8) FIXTURE_INITIAL_LOCK) == .None) { return false }

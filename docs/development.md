@@ -72,6 +72,31 @@ For a cross-check on Linux, use `formula build --target darwin --emit obj --cach
 `tools/socletool` with the collections above. Add `--define TRAME_DEVTOOLS=true` for `src`.
 Repeat with `--test` for the test objects. Linking and running those objects needs an Apple Silicon Mac.
 
+### Home Manager build check
+
+The standard Apple Silicon workflow needs no Nix on the Mac. It checks the generated Home Manager build command
+and launches Socle from the disk image. It does not build a Home Manager package.
+
+Run the package check on a network-isolated Apple Silicon runner that already has Nix and a prepared fixture store.
+Use local flake directories for the pinned Nixpkgs and the same Socle revision as the test binary.
+The Socle source must include its lock. The fixture store at `/nix/store` must hold the locked inputs and Darwin build
+dependencies. Use a runner that can build in that store without changing host configuration or permissions.
+
+Build `build/test_src` with `./build/socletool test` from the disposable checkout.
+Set `nix_bin` to the directory that contains Nix. Set `nixpkgs_source` and `socle_source` to the absolute fixture paths.
+Run just the package check with a clean environment:
+
+```sh
+env -i PATH="$nix_bin:/usr/bin:/bin" \
+  SOCLE_FIXTURE_NIXPKGS="$nixpkgs_source" SOCLE_FIXTURE_SOCLE="$socle_source" \
+  FORMULA_TEST_FILTER=home_manager_build_on_apple_silicon ./build/test_src
+```
+
+Require `PASS 1 FAIL 0 TOTAL 1`. The test creates a temporary home, temp directory and managed Git checkout.
+Socle locks the inputs, evaluates the pending draft and builds the Home Manager package without linking it.
+The test checks the evaluated platform and home identity, the package revision, and the pending draft.
+It never invokes activation. If Nix or either input is missing, the opt-in check fails before it builds.
+
 ## Driving the window
 
 A debug build (`socletool build`) serves Trame's DevTools endpoint when `TRAME_DEVTOOLS=<port>` is set, also

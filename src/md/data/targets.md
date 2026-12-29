@@ -30,8 +30,14 @@ If locking fails, the destination stays absent. An existing managed home keeps i
 The window can choose templates already in the flake. Import and export stay outside this path.
 Custom Nix has the same trust rules as on Linux.
 
-Apple Silicon CI checks Nix discovery and the home platform with private fixtures, then verifies a window from the
-installed disk image.
+Apple Silicon CI checks Nix discovery and the Home Manager command with private fixtures, then verifies a window
+from the installed disk image without requiring Nix. The shared command test uses a generated home without Nix.
+
+The real build check is separate and opt-in. It needs Apple Silicon, an existing Nix store and the local fixture
+inputs. It creates a new managed home and lock through the same code as the window. It evaluates a pending draft
+and checks that its revision reaches the Home Manager activation package. It runs with a temporary home and checkout.
+It never starts the window or reads Home Manager profiles. Use a runner without network access so a missing input
+or build dependency fails without a fetch. See [Development](../../../docs/development.md#home-manager-build-check).
 
 ## One library, one model per target
 

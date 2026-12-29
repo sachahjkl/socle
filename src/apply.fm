@@ -430,7 +430,6 @@ current_number :: proc(app: ^App) -> int {
 ////////////////////////////////
 // The build
 
-@(private = "file")
 Build :: struct {
 	app:      ^App,
 	requests: ^Home_Requests,
@@ -456,7 +455,15 @@ Build_Post :: struct {
 @(private = "file")
 BUILD_PROGRESS_INTERVAL :: 100 * time.Millisecond
 
-@(private = "file")
+build_arguments :: proc(folder, host: string, kind: Target, no_write_lock: bool) -> []string {
+	installable := kind == .Home ?fmt.temp("{}#homeConfigurations.\"{}\".activationPackage", folder, host): fmt.temp("{}#nixosConfigurations.{}.config.system.build.toplevel", folder, host)
+	arguments   := collections.array_make(string, 0, context.temp_allocator)
+	_ = collections.append_slice(&arguments, []string {"nix", "build", "--no-link", "--print-out-paths", "--no-warn-dirty"})
+	if no_write_lock { _ = collections.append(&arguments, "--no-write-lock-file") }
+	_ = collections.append_slice(&arguments, []string {"--log-format", "internal-json", "-v", installable})
+	return collections.to_slice(&arguments)
+}
+
 build_work :: proc(data: rawptr) {
 	b := (^Build)(data)
 	// (a flake in git sees only the files git knows: socle adds its own, and the person's code: README.md, "Subtleties")
@@ -474,12 +481,10 @@ build_work :: proc(data: rawptr) {
 	free_str(add.stdout); free_str(add.stderr)
 	b.log.keep_lines = true
 	nix_log_init(&b.log)
-	installable := b.target == .Home ?fmt.temp("{}#homeConfigurations.\"{}\".activationPackage", b.folder, b.host): fmt.temp("{}#nixosConfigurations.{}.config.system.build.toplevel", b.folder, b.host)
-	arguments   := []string {"nix", "build", "--no-link", "--print-out-paths", "--no-warn-dirty", "--log-format", "internal-json", "-v", installable}
-	#if target.OS == .Darwin {
-		arguments = {"nix", "build", "--no-link", "--print-out-paths", "--no-warn-dirty", "--no-write-lock-file", "--log-format", "internal-json", "-v", installable}
-	}
-	r := run_lines(arguments, "", build_line, b)
+	directory := ""
+	#if target.OS == .Darwin { directory = b.folder }
+	arguments := build_arguments(b.folder, b.host, b.target, no_write_lock = target.OS == .Darwin)
+	r         := run_lines(arguments, directory, build_line, b)
 	if r.ok {
 		b.path = clone_str(strings.trim_space(r.stdout))
 		#if target.OS == .Darwin {
@@ -499,6 +504,8 @@ build_work :: proc(data: rawptr) {
 build_line :: proc(user: rawptr, text: string) {
 	b := (^Build)(user)
 	if !nix_log_line(&b.log, text) do return
+	// A headless build retains the log without posting to a window.
+	if b.app == nil do return
 	now := time.monotonic_now()
 	if time.monotonic_since(b.posted_at) >= BUILD_PROGRESS_INTERVAL {
 		b.posted_at = now
@@ -548,7 +555,6 @@ build_done :: proc(data: rawptr, _: u64) {
 	build_lost(b)
 }
 
-@(private = "file")
 build_lost :: proc(data: rawptr) {
 	b := (^Build)(data)
 	ui.log_snapshot_destroy(&b.rest)

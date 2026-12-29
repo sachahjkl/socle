@@ -54,10 +54,11 @@ jobs:
           diff -u <(printf '%s\n' 'PASS 7 FAIL 0 TOTAL 7' 'PASS 1 FAIL 0 TOTAL 1') \
             <(grep '^PASS ' "$RUNNER_TEMP/socle-darwin-tests.log")
 
-          # Check the shared home layer fixture separately in the app test binary.
-          FORMULA_TEST_FILTER=home_layer_records_platform_without_making_it_a_home_manager_option \
-            ./build/test_src | tee "$RUNNER_TEMP/socle-home-layer.log"
-          test "$(grep '^PASS ' "$RUNNER_TEMP/socle-home-layer.log")" = 'PASS 1 FAIL 0 TOTAL 1'
+          # Check the shared fixtures separately. Neither fixture runs Nix.
+          for fixture in home_layer_records_platform_without_making_it_a_home_manager_option home_fixture_plans_activation_package; do
+            FORMULA_TEST_FILTER="$fixture" ./build/test_src | tee "$RUNNER_TEMP/socle-$fixture.log"
+            test "$(grep '^PASS ' "$RUNNER_TEMP/socle-$fixture.log")" = 'PASS 1 FAIL 0 TOTAL 1'
+          done
       - uses: ./ext/trame/.github/actions/package-darwin
         timeout-minutes: 20
         with:
