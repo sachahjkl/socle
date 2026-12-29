@@ -16,6 +16,7 @@ fmt :: #import "std:format"
 #import "std:os"
 #import "std:strings"
 #import "std:text/strconv"
+cli :: #import "trame:cli"
 #import "trame:devtools"
 host :: #import "trame:host"
 markdown :: #import "trame:markdown"
@@ -31,6 +32,11 @@ WINDOW_SIZE :: [1280, 800]
 // The pages of the sidebar: socle's own, then the features' pages that the evaluation lists (generic: made from their
 // options' declarations).
 Page :: enum { Overview, Apps, People, Desktop, Region, Feature, Updates, History, Templates, All_Settings, Whats_New }
+
+Native_Menu_State :: struct {
+	pages_listed, pages_enabled, help_enabled: bool,
+	language_version: u32,
+}
 
 App :: struct {
 	shared:    host.Shared,
@@ -71,8 +77,8 @@ App :: struct {
 	// the pages' own state
 	page: Page,
 	focus_options_search: bool,
-	menu_pages_enabled:   Maybe(bool),
-	home_requests:        ^Home_Requests,
+	native_menu:    Maybe(Native_Menu_State),
+	home_requests:  ^Home_Requests,
 	desktop_tab:    int,
 	feature:        string, // the feature page shown (its id in socle.ui.pages)
 	audience:       int, // Apps: for everyone, or a person
@@ -229,9 +235,7 @@ page_open :: proc(app: ^App, name: string) {
 	case "settings": app.page = .All_Settings
 	case "whats-new": app.page = .Whats_New
 	case:
-		app.page = .Feature
-		free_str(app.feature)
-		app.feature = clone_str(name)
+		feature_open(app, name)
 	}
 }
 
@@ -318,7 +322,7 @@ params :: proc(h: ^host.Host, _: ^ui.Build_Params) {
 }
 
 main :: proc() {
-	args := os.args[1:]
+	args := cli.launch_arguments(os.args[1:])
 	// (with a disk named, the terminal's install; without, the installer's window)
 	install := len(args) > 0 && args[0] == "install"
 	#if target.OS != .Darwin {

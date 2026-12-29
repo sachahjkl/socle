@@ -219,6 +219,13 @@ info_destroy :: proc(info: ^Info) {
 	memory.free(info)
 }
 
+app_info_replace :: proc(app: ^App, info: ^Info) {
+	info_destroy(app.info)
+	app.info = info
+	// A new evaluation can change the Go entries without changing their availability.
+	app.native_menu = nil
+}
+
 str :: proc(v: json.Value) -> string {
 	s, _ := v.(json.String)
 	return string(s)

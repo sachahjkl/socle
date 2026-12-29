@@ -15,6 +15,7 @@ host :: #import "trame:host"
 lucide :: #import "trame:lucide"
 #import "trame:ui"
 #import "trame:platform"
+#import "trame:i18n"
 
 SETTINGS_SEARCH :: ui.Command {
 	id = "settings.search", label = "Search settings…",
@@ -72,8 +73,37 @@ icon_named :: proc(name: string) -> string {
 	return lucide.SLIDERS_HORIZONTAL
 }
 
-// socle's own pages that a feature's page stands for: they have a page of their own.
-OWN_PAGES :: ["apps", "desktop", "people", "region"]
+// These evaluated IDs use dedicated pages instead of the generic feature page.
+Own_Page :: struct { page: Page, id: string }
+OWN\  _PAGES :: ([]Own_Page {{.Apps, "apps"}, {.People, "people"}, {.Desktop, "desktop"}, {.Region, "region"}})
+MANAGE_PAGES :: [Page.Updates, .History, .Templates, .All_Settings]
+
+own_page_available :: proc(app: ^App, entry: Own_Page) -> bool {
+	if home_build_only(app) && entry.page != .Apps do return false
+	if app.info == nil do return true
+
+	for def in collections.to_slice(&app.info.pages) {
+		if def.id == entry.id do return true
+	}
+
+	return false
+}
+
+feature_in_sidebar :: proc(def: Page_Def) -> bool {
+	if def.group != "System" do return false
+
+	for entry in OWN_PAGES {
+		if def.id == entry.id do return false
+	}
+
+	return true
+}
+
+feature_open :: proc(app: ^App, id: string) {
+	free_str(app.feature)
+	app.feature = clone_str(id)
+	app.page    = .Feature
+}
 
 build :: proc(h: ^host.Host, size: host.Vec2) {
 	app := (^App)(h.user)
@@ -195,7 +225,7 @@ top_bar :: proc(app: ^App, em, width: f32) {
 				if ui.button("###search", "", lucide.SEARCH, { face = .Ghost, .tip, disabled = search_disabled }).clicked { settings_search_open(app) }
 			} else {
 				ui.next({width = {kind = .Pixels, value = math.round(em * 22), strictness = 0, least = math.round(em * 10)}})
-				if ui.search_launcher("###search", hint, shortcut, tip).clicked {
+				if ui.search_launcher("###search", hint, shortcut, tip).clicked && !search_disabled {
 					#if target.OS == .Darwin { settings_search_open(app) } else { app.page = .All_Settings }
 				}
 			}
@@ -255,41 +285,26 @@ sidebar :: proc(app: ^App, em: f32) {
 			ui.next({width = ui.fill(), height = ui.fill()})
 			if ui.strip("###nav_strip", { axes = { .Y } }) {
 				ui.spacer(ui.px(em * 0.8))
-				if nav_line(app, "Overview", "Overview", PAGE_ICONS[.Overview], app.page == .Overview, em) { app.page = .Overview }
+				if nav_line(app, PAGE_IDS[.Overview], i18n.tr(PAGE_TITLES[.Overview]), PAGE_ICONS[.Overview], app.page == .Overview, em) { app.page = .Overview }
 				nav_group(app.target == .Home ?"Home": "System", em)
-				// (socle's own pages, where the target's evaluation lists them: a home has no people, no desktop)
-				Own_Entry :: struct { page: Page, id: string }
-				own_entries := [4]Own_Entry {{.Apps, "apps"}, {.People, "people"}, {.Desktop, "desktop"}, {.Region, "region"}}
 
-				for o in own_entries {
-					listed := app.info == nil
-					if app.info != nil {
-						for def in collections.to_slice(&app.info.pages) { listed ||= def.id == o.id }
-					}
-					if !listed do continue
-					if nav_line(app, PAGE_IDS[o.page], PAGE_TITLES[o.page], PAGE_ICONS[o.page], app.page == o.page, em) { app.page = o.page }
+				for o in OWN_PAGES {
+					if !own_page_available(app, o) do continue
+					if nav_line(app, PAGE_IDS[o.page], i18n.tr(PAGE_TITLES[o.page]), PAGE_ICONS[o.page], app.page == o.page, em) { app.page = o.page }
 				}
 
 				if app.info != nil {
-					own_pages := OWN_PAGES
-
 					for def in collections.to_slice(&app.info.pages) {
-						own := false
-
-						for o in own_pages { own ||= o == def.id }
-
-						if own || def.group != "System" do continue
-						if nav_line(app, def.id, def.title, icon_named(def.icon), app.page == .Feature && app.feature == def.id, em) {
-							app.page = .Feature
-							free_str(app.feature)
-							app.feature = clone_str(def.id)
+						if !feature_in_sidebar(def) do continue
+						if nav_line(app, def.id, i18n.tr(def.title), icon_named(def.icon), app.page == .Feature && app.feature == def.id, em) {
+							feature_open(app, def.id)
 						}
 					}
 				}
 				nav_group("Manage", em)
 
-				for p in ([4]Page { .Updates, .History, .Templates, .All_Settings }) {
-					if nav_line(app, PAGE_IDS[p], PAGE_TITLES[p], PAGE_ICONS[p], app.page == p, em) { app.page = p }
+				for p in MANAGE_PAGES {
+					if nav_line(app, PAGE_IDS[p], i18n.tr(PAGE_TITLES[p]), PAGE_ICONS[p], app.page == p, em) { app.page = p }
 				}
 			}
 		}

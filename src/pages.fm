@@ -241,7 +241,7 @@ overview_page :: proc(app: ^App, em, width: f32) {
 		for def in collections.to_slice(&app.info.pages) {
 			own := false
 
-			for o in own_pages { own ||= o == def.id }
+			for o in own_pages { own ||= o.id == def.id }
 
 			if own || tiles.count >= 8 do continue
 			on := 0

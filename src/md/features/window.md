@@ -1,5 +1,8 @@
 # The window
 
+On macOS, Trame removes the LaunchServices process serial number before startup selects a command or a configuration.
+A Finder launch can then take the default path. A version query returns before socle opens the configuration.
+
 ## Reading a configuration
 
 Use Midnight's solid background and the Machined finish. Raised panels separate related controls without a second
@@ -20,9 +23,12 @@ A sidebar, as in classeur and inspecteur, with three groups:
 - **Manage**: Updates, History, Templates, All settings.
 
 The search launcher opens All settings. On macOS, Command+K also opens that page and focuses its search field.
-The View and Go menus use the same search and page selection as the window. Their commands are disabled
-while the home is unavailable, loading or building, or a modal owns the window. Check availability again
-when AppKit delivers a command, since the home state can change after the menu was shown.
+The View and Go menus use the same search and page selection as the window. Go takes the Home pages from
+the loaded evaluation, in the sidebar's order. It sends a feature's page ID, not its title or position.
+Search and Go are disabled while the home is unavailable, loading or building, or a dialog owns the window.
+Help remains available without a configuration. It waits during a load, a build or a dialog.
+Check the current state and page ID when AppKit delivers a command. An evaluation can remove a page after
+the menu was shown. Publish the native menu when the evaluation, availability or current language changes.
 
 Desktop choices share one card and one catalogue. Paravent appears first. It gets the same space as the other
 desktops so the page presents the choice without recommending one. A small preview sits beside the text, with their
@@ -46,8 +52,8 @@ close button there. No preference offers the system's bar: socle has no settings
 enough.
 
 On macOS, Trame leaves room for the native buttons on the left. The title bar gives search priority over
-the host label and brand when space is limited. The application menu provides About; the window does not
-repeat it. Off-screen windows keep the synthetic controls.
+the host label and brand when space is limited. The application menu provides About, Hide and Quit.
+Off-screen windows keep the synthetic controls.
 
 ## About and What's new
 
@@ -58,6 +64,8 @@ repeat it. Off-screen windows keep the synthetic controls.
   (`markdown.view`: cached across frames, selectable text, clickable links). It opens from About (and
   `--page=whats-new`) and is not listed in Manage, which holds the system's own controls. When no configuration is
   loaded yet, a Back link returns to the page before it.
+- On macOS, Help opens **What's new and diagnostics**. The release notes page lets the person copy diagnostics
+  from memory. AppKit's About panel provides the application information.
 
 ## The bar of changes
 

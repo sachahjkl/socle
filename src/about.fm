@@ -4,7 +4,9 @@
 // version, diagnostics, and primary "What's new" action jumping to the embedded CHANGELOG.md rendered via trame:markdown.
 
 fmt :: #import "std:format"
+#import "base:target"
 #import "std:strings"
+#import "trame:i18n"
 lucide :: #import "trame:lucide"
 markdown :: #import "trame:markdown"
 #import "trame:render"
@@ -69,7 +71,6 @@ about_info :: proc(app: ^App) -> ui.About_Info {
 	}
 }
 
-@(private = "file")
 about_open_whats_new :: proc(user: rawptr) {
 	app := (^App)(user)
 	if app.page != .Whats_New { app.about_return = app.page }
@@ -97,11 +98,19 @@ changelog_body :: proc(src: string) -> string {
 
 // Built-in What's new page: renders the releases of CHANGELOG.md via trame:markdown.
 whats_new_page :: proc(app: ^App, em: f32, has_sidebar: bool) {
-	page_head("What's new", "What changed in socle.", em)
+	page_head(i18n.tr("What's new"), i18n.tr("What changed in socle."), em)
 	if !has_sidebar {
 		ui.spacer(ui.px(em * 0.6))
 		if ui.button("whats_new_back", "Back", lucide.ARROW_LEFT, { face = ui.Button_Face.Link }).clicked {
 			app.page = app.about_return != .Whats_New ?app.about_return: .Overview
+		}
+	}
+	#if target.OS == .Darwin {
+		if ui.button("copy_diagnostics", i18n.tr("Copy diagnostics"), lucide.CLIPBOARD_LIST).clicked {
+			if copy := ui.current_state().clipboard_set; copy != nil {
+				copy(about_diagnostics(app))
+				ui.announce(&app.announcer, .Good, i18n.tr("Diagnostics copied."))
+			}
 		}
 	}
 	ui.spacer(ui.px(em * 1.0))

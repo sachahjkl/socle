@@ -45,13 +45,18 @@ jobs:
         id: app
         with:
           program: socle
-      - name: Check Darwin home handling and the build plan
+      - name: Check Darwin home handling, menus and the build plan
         timeout-minutes: 10
         run: |
           set -euo pipefail
+          # Synthetic LaunchServices process serial number. Only its format matters.
+          launchservices_process_number="-psn_0_1"
+          # If version dispatch fails, Darwin rejects --demo before opening a configuration or window.
+          nice -n 16 ./build/socle "$launchservices_process_number" --version --demo |
+            cmp - <(printf '%s %s\n' 'socle' "${{ steps.app.outputs.version }}")
           # The tool forwards the filter and runs src before tools/socletool.
           FORMULA_TEST_FILTER=darwin_ ./build/socletool test | tee "$RUNNER_TEMP/socle-darwin-tests.log"
-          diff -u <(printf '%s\n' 'PASS 7 FAIL 0 TOTAL 7' 'PASS 1 FAIL 0 TOTAL 1') \
+          diff -u <(printf '%s\n' 'PASS 9 FAIL 0 TOTAL 9' 'PASS 1 FAIL 0 TOTAL 1') \
             <(grep '^PASS ' "$RUNNER_TEMP/socle-darwin-tests.log")
 
           # Check the shared fixtures separately. Neither fixture runs Nix.

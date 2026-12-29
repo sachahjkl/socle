@@ -168,8 +168,8 @@ load_done :: proc(data: rawptr, _: u64) {
 		}
 	}
 	if l.info != nil || l.host == "" {
-		info_destroy(app.info)
-		app.info, l.info = l.info, nil
+		app_info_replace(app, l.info)
+		l.info = nil
 	}
 	if l.host != "" { free_str(app.host); app.host, l.host = l.host, "" }
 	if l.state == .Ready || l.state == .Failed {
@@ -525,8 +525,7 @@ eval_done :: proc(data: rawptr, _: u64) {
 	free_str(app.eval_error)
 	app.eval_error = e.why
 	if e.info != nil {
-		info_destroy(app.info)
-		app.info = e.info
+		app_info_replace(app, e.info)
 		changes_update(app)
 	}
 	memory.free(e)
@@ -589,8 +588,7 @@ update_lost :: proc(data: rawptr) { memory.free((^Update)(data)) }
 @(private = "file")
 demo_load :: proc(app: ^App) {
 	info, _ := info_parse(DEMO_INFO)
-	info_destroy(app.info)
-	app.info = info
+	app_info_replace(app, info)
 	layer_destroy(&app.draft)
 	layer_destroy(&app.committed)
 	comparison_cancel(&app.comparison)
