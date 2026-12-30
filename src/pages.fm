@@ -126,6 +126,17 @@ loading_page :: proc(app: ^App, em: f32) {
 	}
 }
 
+missing_nix_page :: proc() -> int {
+	return ui.empty_state("missing_nix", {
+			icon = lucide.PACKAGE_OPEN, title = "Nix not found",
+			note = "Install Nix to use Home Manager.",
+			actions = {
+				{text = "Installation guide", icon = lucide.EXTERNAL_LINK, intent = .Primary},
+				{text = "Retry", icon = lucide.REFRESH_CW},
+			},
+		})
+}
+
 failed_page :: proc(app: ^App, em: f32) {
 	page_head(home_build_only(app) ?"Cannot open this home": "The configuration does not evaluate", app.folder, em)
 	ui.spacer(ui.px(em * 1.2))

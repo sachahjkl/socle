@@ -4,6 +4,7 @@
 fmt :: #import "std:format"
 #import "std:testing"
 #import "trame:testkit/session"
+#import "trame:ui"
 
 // Use the shape of socleInfo without a Nix store, real account or configuration.
 @(private)
@@ -41,7 +42,7 @@ home_overview_readiness_rejects_empty_or_unavailable_content :: proc(test: ^test
 		.info, home_trusted = true, home_overview_built = true}
 	testing.expect(test, home_overview_ready(&ready))
 
-	for state in ([Load_State.Loading, .Absent, .Untrusted, .Failed]) {
+	for state in ([Load_State.Loading, .Absent, .Untrusted, .Failed, .Nix_Missing]) {
 		app     := ready
 		app.load = state
 		testing.expect(test, !home_overview_ready(&app))
@@ -59,6 +60,34 @@ home_overview_readiness_rejects_empty_or_unavailable_content :: proc(test: ^test
 	app.source = .Folder
 	app.target = .System
 	testing.expect(test, !home_overview_ready(&app))
+}
+
+@(test)
+missing_nix_offers_installation_and_retry :: proc(test: ^testing.T) {
+	app := App {source = .Folder, target = .Home, load = .Nix_Missing, folder = HOME_FIXTURE_FOLDER}
+	s := session.start(test, {user = &app, size = {1024, 674}, no_renderer = true,
+			build = proc(s: ^session.Session) {
+				app         := (^App)(s.user)
+				app.main.win = s.win
+				app.main.user = app
+				build(&app.main, {f32(s.win.size.x), f32(s.win.size.y)})
+			}})
+	s.state.icon_font = ui.lucide_icons()
+
+	for width in ([1024, 320]) {
+		session.resize(s, {width, width == 320 ?480: 674})
+		session.frames(s, 2)
+		guide := session.find(s, "empty_action0")
+		retry := session.find(s, "empty_action1")
+		note  := session.find(s, "empty_note")
+		if !testing.expect(test, guide != nil && retry != nil && note != nil) do return
+		testing.expect(test, session.find_text(s, "Nix not found") != nil)
+		testing.expect(test, session.find_text(s, HOME_FIXTURE_FOLDER) == nil && session.find(s, "search") == nil)
+		testing.expect(test, guide.rect.min.y == retry.rect.min.y && guide.rect.max.x < retry.rect.min.x)
+		testing.expect(test, guide.rect.min.x > 0 && retry.rect.max.x < f32(width))
+		testing.expect(test, abs(guide.rect.min.x + retry.rect.max.x - f32(width)) <= 2)
+		testing.expect(test, note.rect.max.y < guide.rect.min.y && retry.rect.max.y < f32(s.win.size.y))
+	}
 }
 
 @(test)

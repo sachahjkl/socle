@@ -5,6 +5,10 @@ A Finder launch can then take the default path. A version query returns before s
 
 ## Reading a configuration
 
+When macOS cannot find Nix, changing folders cannot help. Give this state the full workspace.
+Offer the official installation guide and a retry of the same folder. Keep file selection in the File menu.
+Reserve configuration diagnostics and paths for a failure that concerns the selected configuration.
+
 Use Midnight's solid background and the Machined finish. Raised panels separate related controls without a second
 set of shape and spacing overrides. Small section titles leave room for the values and their sources.
 Keep the host and running version in one place. Use a short version label when the demo marker needs the space.

@@ -125,7 +125,12 @@ build :: proc(h: ^host.Host, size: host.Vec2) {
 	if ui.column(id = "###app") {
 		top_bar(app, em, size.x)
 		ui.next({width = ui.fill(), height = ui.fill(), axis = .X})
-		if ui.row(id = "###body") {
+		if app.load == .Nix_Missing && app.page != .Whats_New && !app.loading && !app.updating {
+			switch missing_nix_page() {
+			case 0: ui.open("https://nixos.org/download/#nix-install-macos", .Url)
+			case 1: load_start(app)
+			}
+		} else if ui.row(id = "###body") {
 			ready         := pages_ready(app)
 			content_width := size.x - em * 17.1
 			width_limit   := em * (app.page == .Desktop ?52: 64)
@@ -225,15 +230,17 @@ top_bar :: proc(app: ^App, em, width: f32) {
 				ui.label("socle###brand")
 				ui.spacer(ui.px(em * 1.4))
 			}
-			if native_caption && (search_disabled || width < em * TITLE_SEARCH_COMPACT_EM) {
-				if ui.button("###search", "", lucide.SEARCH, { face = .Ghost, .tip, disabled = search_disabled }).clicked { settings_search_open(app) }
-			} else {
-				ui.next({width = {kind = .Pixels, value = math.round(em * 22), strictness = 0, least = math.round(em * 10)}})
-				if ui.search_launcher("###search", hint, shortcut, tip).clicked && !search_disabled {
-					#if target.OS == .Darwin { settings_search_open(app) } else { app.page = .All_Settings }
+			if app.load != .Nix_Missing {
+				if native_caption && (search_disabled || width < em * TITLE_SEARCH_COMPACT_EM) {
+					if ui.button("###search", "", lucide.SEARCH, { face = .Ghost, .tip, disabled = search_disabled }).clicked { settings_search_open(app) }
+				} else {
+					ui.next({width = {kind = .Pixels, value = math.round(em * 22), strictness = 0, least = math.round(em * 10)}})
+					if ui.search_launcher("###search", hint, shortcut, tip).clicked && !search_disabled {
+						#if target.OS == .Darwin { settings_search_open(app) } else { app.page = .All_Settings }
+					}
 				}
+				ui.spacer(ui.px(em * 0.75))
 			}
-			ui.spacer(ui.px(em * 0.75))
 			ui.spacer(ui.fill())
 			if !native_caption || width >= em * TITLE_SHOW_HOST_EM {
 				if ui.tags("weak") {

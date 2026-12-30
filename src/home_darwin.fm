@@ -240,7 +240,10 @@ load_folder :: proc(load: ^Loaded) -> bool {
 	folder    := load.folder
 	root, err := os.lstat(folder, context.temp_allocator)
 	if err == .Not_Found {
-		if nix_executable() == "" { load.why = clone_str(NIX_MISSING); return false }
+		if nix_executable() == "" {
+			load.state, load.why = .Nix_Missing, clone_str(NIX_MISSING)
+			return false
+		}
 		load.state = .Absent
 		return false
 	}
@@ -287,7 +290,7 @@ load_folder :: proc(load: ^Loaded) -> bool {
 		return false
 	}
 	if nix_executable() == "" {
-		load.why = clone_str(NIX_MISSING)
+		load.state, load.why = .Nix_Missing, clone_str(NIX_MISSING)
 		return false
 	}
 	if !load.trusted {

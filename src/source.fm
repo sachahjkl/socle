@@ -47,6 +47,7 @@ Load_State :: enum {
 	Ready,
 	Absent, // the folder holds no configuration of socle's: the setup page
 	Failed, // read, but the evaluation failed (load_error says why)
+	Nix_Missing, // changing the configuration cannot fix a missing executable
 	Untrusted, // the user has not confirmed that Nix can evaluate the managed home
 }
 
@@ -206,7 +207,7 @@ load_done :: proc(data: rawptr, _: u64) {
 		l.info = nil
 	}
 	if home_build_only(app) || l.host != "" { free_str(app.host); app.host, l.host = l.host, "" }
-	if l.state == .Ready || l.state == .Failed {
+	if l.state == .Ready || l.state == .Failed || l.state == .Nix_Missing {
 		layer_destroy(&app.draft)
 		layer_destroy(&app.committed)
 		comparison_cancel(&app.comparison)
