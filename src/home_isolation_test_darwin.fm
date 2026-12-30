@@ -2,6 +2,7 @@
 
 #import "std:os"
 #import "std:testing"
+#import "trame:testkit"
 fixture :: #import "../tools/socletool/fixture"
 
 @(test)
@@ -35,4 +36,29 @@ home_macos_fixture_refuses_nix_and_history_without_isolation :: proc(test: ^test
 	testing.expect(test, !fixture_start({"--home-test-revision=example"}))
 	if !testing.expect(test, os.set_env(variable, "window") == .None) do return
 	testing.expect(test, nix_command("/synthetic/nix", {"nix", "build"}) == nil)
+}
+
+@(test)
+missing_nix_preserves_configuration_errors :: proc(test: ^testing.T) {
+	_ = testkit.run_worker(test, proc(data: rawptr) {
+			test := (^testing.T)(data)
+			// An invalid fixture mode excludes the runner's Nix installation.
+			variable :: fixture.MODE_VARIABLE
+			previous := os.get_env(variable, context.temp_allocator)
+			defer if previous == "" { _ = os.unset_env(variable) } else { _ = os.set_env(variable, previous) }
+			if !testing.expect(test, os.set_env(variable, "invalid-fixture-mode") == .None) do return
+			root, err := os.make_directory_temp("", "socle-missing-nix-", context.temp_allocator)
+			if !testing.expect(test, err == .None) do return
+			defer _ = os.remove_all(root)
+
+			// The same path becomes a configuration error if a file takes the place of the folder.
+			path   := join(root, "home")
+			absent := Loaded {folder = clone_str(path)}
+			defer { free_str(absent.folder); free_str(absent.why) }
+			testing.expect(test, !load_folder(&absent) && absent.state == .Nix_Missing && absent.why == NIX_MISSING)
+			if !testing.expect(test, os.write_entire_file(path, {}) == .None) do return
+			invalid := Loaded {folder = clone_str(path)}
+			defer { free_str(invalid.folder); free_str(invalid.why) }
+			testing.expect(test, !load_folder(&invalid) && invalid.state == .Failed && invalid.why != "" && invalid.why != NIX_MISSING)
+		}, test)
 }

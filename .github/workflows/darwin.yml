@@ -87,6 +87,7 @@ jobs:
             test "$(grep '^PASS ' "$log")" = "PASS $expected FAIL 0 TOTAL $expected"
           }
           expect_tests ./build/test_src home_macos_ 4
+          expect_tests ./build/test_src missing_nix_ 2
           expect_tests ./build/test_src home_overview_readiness_ 5
           expect_tests ./build/test_src home_devtools_headless_start_and_shutdown 1
           expect_tests ./build/test_src home_local_template_ 3
