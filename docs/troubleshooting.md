@@ -37,8 +37,8 @@ entry. Legacy BIOS is not supported yet.
 **"... is in use".** The chosen disk holds something mounted: it is the install medium, or a disk in use. Choose
 another disk.
 
-**The download stops.** The install needs the network for its whole length. Check it on the Network step, then click
-**Back to the review** and install again. An install that stops leaves the disk free for the next try.
+**The download stops.** Keep the computer connected until the installation finishes. Check the network connection.
+Click **Back to review**. If you start the installation again, Socle erases the entire selected disk again.
 
 **The computer refuses the stick.** Turn Secure Boot off in the firmware's settings.
 

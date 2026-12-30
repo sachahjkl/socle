@@ -370,7 +370,7 @@ changes_bar :: proc(app: ^App, em: f32) {
 				ui.spacer(ui.px(em * 0.9))
 				if ui.tags("weak") {
 					ui.next({width = ui.text_size(0, 0), height = ui.pct(1), text_pad = 0})
-					ui.label("They do not evaluate: the review says why###changes_invalid")
+					ui.label("Check failed. See review.###changes_invalid")
 				}
 			}
 			ui.spacer(ui.fill())

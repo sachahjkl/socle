@@ -114,15 +114,23 @@ export_view :: proc(v: ^ui.View, app: ^App) {
 			ui.line_edit("###export_title", &s.title, {placeholder = "Our family desktop"})
 		}
 		ui.spacer(ui.px(em * 0.6))
-		if ui.form_row("What it is") {
+		if ui.form_row("Description") {
 			ui.next({width = ui.fill(), height = ui.px(ui.control_height())})
 			ui.line_edit("###export_about", &s.about, {placeholder = "Krita for the drawings, no printer"})
 		}
 		ui.spacer(ui.px(em * 0.8))
-		#if target.OS == .Darwin {
-			weak(name != "" ?fmt.temp("Socle writes a new folder named {} at the location you choose.", name): "Enter a short title for the template.", "export_where")
-		} else {
-			weak(name != "" ?fmt.temp("socle writes {}/{}, a git repository to push to any git host.", templates_home(), name): "Give it a title.", "export_where")
+		if name != "" {
+			#if target.OS == .Darwin {
+				weak(fmt.temp("New folder: {}", name), "export_where")
+			} else {
+				weak(fmt.temp("Git repository: {}/{}", templates_home(), name), "export_where")
+			}
+		} else if strings.trim_space(title) != "" {
+			hint := "Include a letter from A to Z or a digit in the title."
+			#if target.OS == .Darwin {
+				if len(title) > HOME_TEMPLATE_TITLE_BYTES { hint = "Enter a shorter title." }
+			}
+			weak(hint, "export_where")
 		}
 	}
 	if ui.dialog_buttons("export_buttons") {

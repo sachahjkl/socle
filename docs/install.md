@@ -111,5 +111,5 @@ nix run github:sachahjkl/socle -- install
   tells what is in it.
 - The boot loader: systemd-boot.
 
-If the install stops, the window shows what went wrong. Click **Back to the review** to try again: the disk is erased
-again from the start. [When something fails](troubleshooting.md) lists the usual causes.
+If the installation stops, the window shows what went wrong. Click **Back to review** to check the selected disk.
+If you start the installation again, Socle erases the entire disk again. See [When something fails](troubleshooting.md).

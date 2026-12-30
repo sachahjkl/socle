@@ -140,14 +140,14 @@ missing_nix_page :: proc() -> int {
 failed_page :: proc(app: ^App, em: f32) {
 	page_head(home_build_only(app) ?"Cannot open this home": "The configuration does not evaluate", app.folder, em)
 	ui.spacer(ui.px(em * 1.2))
-	note_well("failed", lucide.ALERT_TRIANGLE, .Red, home_build_only(app) ?"Check the home configuration": "nix says", app.load_error, em)
+	note_well("failed", lucide.ALERT_TRIANGLE, .Red, "Error details", app.load_error, em)
 	ui.spacer(ui.px(em))
 	#if target.OS == .Darwin {
 		if ui.button("retry", "Reload configuration", lucide.REFRESH_CW, { busy = app.loading }).clicked { home_reload(app) }
 		if ui.button("open_another_home", "Open another folder…", lucide.FOLDER_OPEN).clicked { home_open_folder(app) }
 		if ui.button("open_home_file", "Open flake.nix…", lucide.FILE).clicked { home_open_folder(app, true) }
 	} else {
-		if ui.button("retry", "Read it again", lucide.REFRESH_CW, { busy = app.loading }).clicked { load_start(app) }
+		if ui.button("retry", "Reload configuration", lucide.REFRESH_CW, { busy = app.loading }).clicked { load_start(app) }
 	}
 }
 
@@ -170,7 +170,7 @@ setup_page :: proc(app: ^App, em: f32) {
 	if app.target == .Home {
 		page_head("socle does not manage your home yet", "", em)
 		ui.spacer(ui.px(em))
-		intro := home_build_only(app) ?"Socle writes a Home Manager configuration for this account to {}.": "Choose what to start from. socle then writes {}: your apps and settings, for this account on this computer. Nothing changes until you apply."
+		intro := home_build_only(app) ?"Socle writes this account's Home Manager configuration to {}.": "Socle saves this account's apps and settings in {}. They take effect when you apply."
 		weak(fmt.temp(intro, app.folder), "setup_intro")
 		section("Start from", em)
 		ui.segmented("###setup_template", collections.to_slice(&titles), &app.setup_ref)
@@ -184,19 +184,19 @@ setup_page :: proc(app: ^App, em: f32) {
 	}
 	page_head("socle does not manage this machine yet", "", em)
 	ui.spacer(ui.px(em))
-	weak(fmt.temp("Choose a system to start from. socle then writes {}: its settings, this machine's hardware and its people, in a folder of its own. Nothing changes until you apply.", app.folder), "setup_intro")
+	weak(fmt.temp("Socle saves the template settings, hardware details, and accounts in {}.", app.folder), "setup_intro")
 	section("Start from", em)
 	ui.segmented("###setup_template", collections.to_slice(&titles), &app.setup_ref)
 	ui.spacer(ui.px(em * 0.5))
 	weak(chosen.description, "setup_about")
 	section("This machine", em)
-	note_well("setup_warn", lucide.ALERT_TRIANGLE, .Yellow, "socle takes over this machine's system",
-		"Once you apply, the system comes from socle's folder, and the configuration you have now no longer applies. Keep a copy of it.", em)
+	note_well("setup_warn", lucide.ALERT_TRIANGLE, .Yellow, "Applying replaces the active configuration",
+		"Keep a copy of your current configuration before you apply.", em)
 	ui.spacer(ui.px(em * 0.8))
 	ui.next({width = ui.fill(), height = ui.px(em * 2.1)})
-	ui.toggle("###setup_sure", "I understand: socle manages this machine from now on", &app.setup_sure)
+	ui.toggle("###setup_sure", "I understand that applying replaces my configuration", &app.setup_sure)
 	ui.spacer(ui.px(em * 0.8))
-	if ui.button("setup_go", "Take this machine over", lucide.ARROW_RIGHT, { intent = .Primary, disabled = !app.setup_sure }).clicked {
+	if ui.button("setup_go", "Create configuration", lucide.ARROW_RIGHT, { intent = .Primary, disabled = !app.setup_sure }).clicked {
 		setup_start(app, chosen.ref)
 	}
 }
@@ -225,15 +225,13 @@ overview_page :: proc(app: ^App, em, width: f32) {
 	}
 	ui.spacer(ui.px(em * 1.2))
 	build_only := home_build_only(app)
-	running    := Overview_Card {"Running your settings", "What the pages show is what runs.", lucide.CHECK_CIRCLE, .Green, ""}
+	running    := Overview_Card {"Settings in use", "", lucide.CHECK_CIRCLE, .Green, ""}
 	if build_only {
 		running = {"Home Manager draft", "Review and build the package before applying it in Terminal.", lucide.CIRCLE_DOT, .Accent, ""}
 	} else if app.changes.count > 0 {
-		running = {fmt.temp("{} {} wait", app.changes.count, app.changes.count == 1 ?"change": "changes"),
-			"Review them in the bar under the page.", lucide.CIRCLE_DOT, .Accent, ""}
+		running = {"Showing your draft", "", lucide.CIRCLE_DOT, .Accent, ""}
 	} else if waiting := waiting_generation(app); waiting != nil {
-		running = {fmt.temp("Version {} waits for the next start", waiting.number),
-			"Restart the machine to run it.", lucide.POWER, .Yellow, ""}
+		running = {fmt.temp("Version {} starts at next boot", waiting.number), "", lucide.POWER, .Yellow, ""}
 	}
 	nixpkgs_ts, _ := collections.get(&app.lock_now, "nixpkgs")
 	status := [3]Overview_Card {
@@ -339,7 +337,8 @@ overview_cards :: proc(app: ^App, id: string, cards: []Overview_Card, columns: i
 			d      := (^Cards)(data)
 			c      := d.items[i]
 			words  := width - math.round(d.em * 1.9)
-			height := card_text_height(c.title, words) + card_text_height(c.line, words) + math.round(d.em * 0.25)
+			height := card_text_height(c.title, words)
+			if c.line != "" { height += card_text_height(c.line, words) + math.round(d.em * 0.25) }
 			if c.action != "" { height += math.round(d.em * 2.65) }
 			return height
 		}, proc(data: rawptr, i: int, _: f32) {
@@ -353,8 +352,10 @@ overview_cards :: proc(app: ^App, id: string, cards: []Overview_Card, columns: i
 				ui.next({width = ui.fill(), height = ui.children_sum(), axis = .Y})
 				if ui.column(id = "###overview_words") {
 					card_title(c.title, "overview_title", em)
-					ui.spacer(ui.px(em * 0.25))
-					weak(c.line, "overview_line")
+					if c.line != "" {
+						ui.spacer(ui.px(em * 0.25))
+						weak(c.line, "overview_line")
+					}
 					if c.action != "" {
 						ui.spacer(ui.px(em * 0.5))
 						if ui.button("overview_action", c.action, o = { size = .Small }).clicked {
@@ -499,23 +500,23 @@ apps_page :: proc(app: ^App, em, width: f32) {
 		index_search(app, &app.catalogue, "")
 		return
 	}
-	section("Every package", em)
 	if app.source == .Demo {
-		weak("The demo searches its popular apps only: a real system searches every package of its Nixpkgs.", "apps_demo")
+		weak("The demo searches popular apps only.", "apps_demo")
 		return
 	}
+	section("Every package", em)
 	index_need(app, &app.catalogue, .Packages)
 	index_search(app, &app.catalogue, query)
 	switch app.catalogue.state {
 	case .Absent, .Building:
-		ui.button("###catalogue_busy", "Reading the catalogue of Nixpkgs: a minute the first time", o = {face = ui.Button_Face.Ghost, busy = true})
+		ui.button("###catalogue_busy", "Loading the package catalogue", o = {face = ui.Button_Face.Ghost, busy = true})
 	case .Failed:
 		note_well("catalogue", lucide.ALERT_TRIANGLE, .Red, "The catalogue cannot be read", app.catalogue.why, em)
 	case .Ready:
 		// (while the newest query is searched, the last answer stays: an empty list at each key made the page blink)
 		hits := collections.to_slice(&app.catalogue.hits)
 		if len(hits) == 0 {
-			if index_answered(&app.catalogue, query) { weak("No package says that.", "catalogue_none") }
+			if index_answered(&app.catalogue, query) { weak("No matching packages.", "catalogue_none") }
 			return
 		}
 		if ui.list_card("###catalogue_hits") {
@@ -693,7 +694,7 @@ desktop_page :: proc(app: ^App, em, width: f32) {
 // People
 
 people_page :: proc(app: ^App, em: f32) {
-	page_head("People", "An account each; an administrator applies the changes.", em)
+	page_head("People", "An administrator must apply account changes.", em)
 	ui.spacer(ui.px(em * 1.2))
 	logins := people_logins(app)
 	if ui.list_card("###people") {
@@ -806,9 +807,9 @@ updates_page :: proc(app: ^App, em: f32) {
 		if ui.button("updates_look", "Look for updates", lucide.REFRESH_CW, { busy = app.updating, .disabled }).clicked { updates_start(app) }
 	}
 	ui.spacer(ui.px(em * 0.6))
-	weak(home_build_only(app) ?"Updates change the input lock. Review the draft, then build again.": "A newer source is a change like any other: it waits in the bar, and the review shows it before it applies.", "updates_intro")
+	if home_build_only(app) { weak("Updates change the input lock. Review and rebuild the package.", "updates_intro") }
 	if home_build_only(app) && app.home_lock_changed {
-		weak("To inspect the exact input changes, run git diff HEAD -- flake.lock in the configuration folder.", "updates_diff")
+		weak("To see the input changes, run git diff HEAD -- flake.lock in the configuration folder.", "updates_diff")
 	}
 	section("Sources", em)
 	names: []string

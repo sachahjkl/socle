@@ -718,7 +718,7 @@ install_heading :: proc(app: ^App, title, about: string, logo: Picture, em: f32)
 @(private = "file")
 language_page :: proc(app: ^App, em: f32) {
 	ins := app.installer
-	install_heading(app, "Welcome", "Choose your language, keyboard and time zone.", Picture_Asset.Socle, em)
+	install_heading(app, "Welcome", "", Picture_Asset.Socle, em)
 	ui.spacer(ui.px(em))
 	section("Language", em)
 	titles := collections.array_make(string, len(LANGUAGES), context.temp_allocator)
@@ -777,7 +777,7 @@ network_page :: proc(app: ^App, em: f32) {
 	}
 	wifis := collections.to_slice(&ins.wifis)
 	if len(wifis) == 0 {
-		weak("No network: plug in a cable, or turn the Wi-Fi on.", "no_network")
+		weak("No connection. Plug in a network cable or turn on Wi-Fi.", "no_network")
 	} else if ui.list_card("###wifis") {
 		for w, i in wifis {
 			if ui.card_row(fmt.temp("###wifi{}", i)) {
@@ -886,8 +886,8 @@ disk_page :: proc(app: ^App, em: f32) {
 	if ins.encrypt {
 		ui.spacer(ui.px(em * 0.8))
 		field(ins, "passphrase", "Passphrase", &ins.passphrase, {kind = .Secret, reveal = &ins.show_secret}, em)
-		field(ins, "passphrase2", "The same passphrase again", &ins.passphrase2, {kind = .Secret}, em)
-		weak("Nobody can read the disk without it, socle neither: keep it somewhere safe.", "passphrase_note")
+		field(ins, "passphrase2", "Confirm passphrase", &ins.passphrase2, {kind = .Secret}, em)
+		weak("Keep the passphrase safe. Without it, you cannot read the disk.", "passphrase_note")
 	}
 }
 
@@ -899,8 +899,8 @@ person_page :: proc(app: ^App, em: f32) {
 	field(ins, "full_name", "Your name", &ins.name, {placeholder = "Ada Lovelace"}, em)
 	field(ins, "login", "Login", &ins.login, {placeholder = "ada"}, em)
 	field(ins, "password", "Password", &ins.password, {kind = .Secret, reveal = &ins.show_pass}, em)
-	field(ins, "password2", "The same password again", &ins.password2, {kind = .Secret}, em)
-	field(ins, "machine_name", "This computer's name", &ins.machine, {placeholder = machine_name(ins)}, em)
+	field(ins, "password2", "Confirm password", &ins.password2, {kind = .Secret}, em)
+	field(ins, "machine_name", "Computer name", &ins.machine, {placeholder = machine_name(ins)}, em)
 }
 
 @(private = "file")
@@ -940,8 +940,8 @@ review_page :: proc(app: ^App, em: f32) {
 	p   := installer_plan(ins)
 	install_heading(app, "Review", "", lucide.LIST_CHECKS, em)
 	ui.spacer(ui.px(em * 1.2))
-	note_well("erase", lucide.ALERT_TRIANGLE, .Red, "All data on the disk will be lost.",
-		ins.encrypt ?"Then the disk is encrypted: its passphrase is asked at each start.": "", em)
+	note_well("erase", lucide.ALERT_TRIANGLE, .Red, "Installation erases all data on the selected disk",
+		ins.encrypt ?"The encrypted disk requires its passphrase at each startup.": "", em)
 	ui.spacer(ui.px(em))
 	install_template_summary(app, em, em * 2.8)
 	ui.spacer(ui.px(em * 0.7))
@@ -1024,8 +1024,8 @@ installing_page :: proc(app: ^App, em, width: f32) {
 	ins := app.installer
 	switch {
 	case ins.done: install_heading(app, "socle is installed", "Remove the install medium, then restart.", lucide.CHECK_CIRCLE, em)
-	case ins.why != "": install_heading(app, "The install stopped", "", lucide.ALERT_TRIANGLE, em)
-	case: install_heading(app, "Installing", "The computer can be left alone: it takes a few minutes.", lucide.DOWNLOAD, em)
+	case ins.why != "": install_heading(app, "Installation failed", "", lucide.ALERT_TRIANGLE, em)
+	case: install_heading(app, "Installing", "", lucide.DOWNLOAD, em)
 	}
 	ui.spacer(ui.px(em * 1.2))
 	install_template_summary(app, em, em * 3.7, apps_width = width)
@@ -1052,9 +1052,9 @@ installing_page :: proc(app: ^App, em, width: f32) {
 	case ins.done:
 		if ui.button("restart", "Restart", lucide.POWER, { intent = .Primary }).clicked { restart(app) }
 	case ins.why != "":
-		note_well("install_failed", lucide.ALERT_TRIANGLE, .Red, "What the install said", ins.why, em)
+		note_well("install_failed", lucide.ALERT_TRIANGLE, .Red, "Error details", ins.why, em)
 		ui.spacer(ui.px(em))
-		if ui.button("install_back", "Back to the review", lucide.ARROW_LEFT).clicked {
+		if ui.button("install_back", "Back to review", lucide.ARROW_LEFT).clicked {
 			ins.wizard.finished = false
 		}
 	}

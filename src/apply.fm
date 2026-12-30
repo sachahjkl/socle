@@ -730,7 +730,7 @@ review_view :: proc(v: ^ui.View, app: ^App) {
 	if ui.dialog_body("review_body") {
 		if home_build_only(app) && len(changes) == 0 { weak("No pending settings or input changes.", "home_no_changes") }
 		if home_build_only(app) && len(changes) > HOME_REVIEW_ROWS {
-			weak(fmt.temp("Showing the first {} changes. Compare settings to read the full draft diff.", HOME_REVIEW_ROWS), "home_review_limit")
+			weak(fmt.temp("Showing the first {} changes. Compare settings for the full diff.", HOME_REVIEW_ROWS), "home_review_limit")
 			changes = changes[:HOME_REVIEW_ROWS]
 		}
 		if ui.button("review_compare", "Compare settings").clicked {
@@ -761,7 +761,7 @@ review_view :: proc(v: ^ui.View, app: ^App) {
 		// (a home applies at once: no start of its own, no trial)
 		if home_build_only(app) {
 			ui.spacer(ui.px(em * 0.8))
-			weak("Socle builds the Home Manager package. Your active home stays as it is.", "review_home_build")
+			weak("Building leaves your active home unchanged.", "review_home_build")
 		} else if app.target == .System {
 			ui.spacer(ui.px(em * 0.8))
 			if ui.form_row("Apply") {
@@ -826,7 +826,7 @@ keep_view :: proc(v: ^ui.View, app: ^App) {
 				ui.label(fmt.temp("Version {} runs now.###keep_now", next))
 				if ui.tags("weak") {
 					ui.next({width = ui.fill(), height = ui.text_size(), text_pad = 0, flags = {.Text_Wrap}})
-					ui.label(fmt.temp("If nobody answers, the system goes back to version {} by itself.###keep_note", current_number(app)))
+					ui.label(fmt.temp("When the timer ends, the system returns to version {}.###keep_note", current_number(app)))
 				}
 			}
 		}

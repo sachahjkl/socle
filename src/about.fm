@@ -98,7 +98,7 @@ changelog_body :: proc(src: string) -> string {
 
 // Built-in What's new page: renders the releases of CHANGELOG.md via trame:markdown.
 whats_new_page :: proc(app: ^App, em: f32, has_sidebar: bool) {
-	page_head(i18n.tr("What's new"), i18n.tr("What changed in socle."), em)
+	page_head(i18n.tr("What's new"), "", em)
 	if !has_sidebar {
 		ui.spacer(ui.px(em * 0.6))
 		if ui.button("whats_new_back", "Back", lucide.ARROW_LEFT, { face = ui.Button_Face.Link }).clicked {

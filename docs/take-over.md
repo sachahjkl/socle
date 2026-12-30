@@ -26,8 +26,8 @@ Socle sees that it does not manage the machine, and offers to start from a templ
 ## 2. Choose a template and take over
 
 1. Choose what to start from: Family desktop, Gaming machine, Developer workstation, Home server or Minimal.
-2. Turn on **I understand: socle manages this machine from now on**.
-3. Click **Take this machine over**. Your administrator's password is asked.
+2. Turn on **I understand that applying replaces my configuration**.
+3. Click **Create configuration**. Enter your administrator password when prompted.
 
 Socle writes `/etc/socle`:
 
