@@ -25,7 +25,8 @@ A sidebar, as in classeur and inspecteur, with three groups:
 The search launcher opens All settings. On macOS, Command+K also opens that page and focuses its search field.
 The View and Go menus use the same search and page selection as the window. Go takes the Home pages from
 the loaded evaluation, in the sidebar's order. It sends a feature's page ID, not its title or position.
-Search and Go are disabled while the home is unavailable, loading or building, or a dialog owns the window.
+During a reload, keep the last evaluated Go entries visible but disabled. Disable Search and Go while the home is
+unavailable, loading or building, or a dialog owns the window. An initial load has no evaluated Go entries.
 Help remains available without a configuration. It waits during a load, a build or a dialog.
 Check the current state and page ID when AppKit delivers a command. An evaluation can remove a page after
 the menu was shown. Publish the native menu when the evaluation, availability or current language changes.

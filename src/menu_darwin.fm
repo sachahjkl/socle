@@ -29,7 +29,9 @@ darwin_menu_unblocked :: proc(app: ^App) -> bool {
 
 @(private = "file")
 darwin_menu_has_home :: proc(app: ^App) -> bool {
-	return app.source == .Folder && app.target == .Home && pages_ready(app) && app.info != nil
+	if app.source != .Folder || app.target != .Home || app.info == nil do return false
+	// A reload can keep its own evaluated pages visible. A new folder cannot borrow them.
+	return app.load == .Ready || (app.load == .Loading && app.loading && app.home_trusted)
 }
 
 darwin_menu_pages_available :: proc(app: ^App) -> bool {

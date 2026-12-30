@@ -271,8 +271,13 @@ window_prepare :: proc(data: rawptr) {
 		}
 	}
 	if ui.chores() == nil do return
-	startup.server, _ = devtools.start_prepare(APP_NAME)
-	startup.ready     = true
+	server, status := devtools.start_prepare(APP_NAME)
+	if status == .Refused {
+		stopped := ui.chores_stop(bound = 0)
+		assert(stopped, "Startup could not drain the chores.")
+		return
+	}
+	startup.server, startup.ready = server, true
 }
 
 // A page by its name on the command line.

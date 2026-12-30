@@ -3,6 +3,7 @@
 fmt :: #import "std:format"
 #import "std:memory"
 #import "std:os"
+#import "std:slice"
 #import "std:strings"
 #import "std:sync"
 #import "std:sys/darwin"
@@ -16,6 +17,7 @@ time :: #import "std:temporal"
 #import "trame:host"
 #import "trame:platform"
 #import "trame:process"
+#import "trame:tasks"
 #import "trame:ui"
 
 @(test)
@@ -36,7 +38,7 @@ darwin_home_close_cancels_package_search :: proc(test: ^testing.T) {
 		return
 	}
 	test_name :: "darwin_home_close_cancels_package_search"
-	execution_limit :: 30 * time.Second // Includes host setup, readiness and both shutdown phases.
+	execution_limit :: 40 * time.Second // Includes host setup and the bounded readiness, shutdown and exit checks.
 	child, error := process.start({
 			command = {executable},
 			env = {fmt.temp("{}={}", child_root_variable, folder),
@@ -79,13 +81,15 @@ home_search_close_fixture :: proc(test: ^testing.T, folder: string) {
 	fixture_command :: proc(directory: string) -> []string {
 		// The subshell holds the fake Nix stdout open while waiting on the test process.
 		body :: `(read -r ignored < "$2") & printf '%s %s\n' "$$" "$!" > "$1"; wait "$!"`
-		return []string {"/bin/sh", "-c", body, "fake-nix-search",
+		arguments := []string {"/bin/sh", "-c", body, "fake-nix-search",
 			join(directory, "search-started"), join(directory, "search-guard")}
+		// The caller spawns Nix after this callback's stack frame ends.
+		return slice.clone(arguments, context.temp_allocator) or_else nil
 	}
 	index_need(&app, &app.catalogue, .Packages, fixture_command)
 	// Failed admission has no worker and must leave no busy index.
 	if !testing.expect(test, app.catalogue.state == .Failed) do return
-	_ = index_drop(&app.catalogue)
+	if !testing.expect(test, index_drop(&app.catalogue)) do return
 
 	extent := [128, 128] // Enough for the blank offscreen frame.
 	blank :: proc(_: ^host.Host, _: host.Vec2) {}
@@ -120,23 +124,29 @@ home_search_close_fixture :: proc(test: ^testing.T, folder: string) {
 
 	base.interface_thread_mark()
 	before := base.blocking_count_here()
-	if !testing.expect(test, darwin_home_close(&app)) do return
+	if !testing.expect(test, darwin_home_close(&app)) { os.exit(1) }
 	testing.expect_value(test, base.blocking_count_here(), before)
+
+	Exited :: struct { test: ^testing.T, folder: string, parent, descendant: int }
+	exited := Exited {.test, .folder, .parent, .descendant}
 	exit_limit :: 2 * time.Second // Let the kernel finish retiring the signaled descendant.
-	began := time.monotonic_now()
-	gone :: proc(identifier: int) -> bool {
-		return darwin.getpgid(i32(identifier)) < 0 && darwin.__error()^ == darwin.ESRCH
-	}
+	testing.expect(test, platform.run_shutdown(proc(data: rawptr) {
+				exited := (^Exited)(data)
+				gone :: proc(identifier: int) -> bool {
+					return darwin.getpgid(i32(identifier)) < 0 && darwin.__error()^ == darwin.ESRCH
+				}
+				began := time.monotonic_now()
 
-	for time.monotonic_since(began) < exit_limit && (!gone(parent) || !gone(descendant)) {
-		threads.yield()
-	}
+				for time.monotonic_since(began) < exit_limit && (!gone(exited.parent) || !gone(exited.descendant)) {
+					threads.yield()
+				}
 
-	parent\   _gone := testing.expect(test, gone(parent), "The fake Nix process exited.")
-	descendant_gone := testing.expect(test, gone(descendant), "The stdout holder exited.")
-	if parent_gone && descendant_gone {
-		testing.expect(test, os.write_entire_file(join(folder, "search-closed"), []u8 {}) == .None)
-	}
+				parent\   _gone := testing.expect(exited.test, gone(exited.parent), "The fake Nix process exited.")
+				descendant_gone := testing.expect(exited.test, gone(exited.descendant), "The stdout holder exited.")
+				if parent_gone && descendant_gone {
+					testing.expect(exited.test, os.write_entire_file(join(exited.folder, "search-closed"), []u8 {}) == .None)
+				}
+			}, &exited, exit_limit + time.Second))
 }
 
 @(test)
@@ -155,37 +165,56 @@ darwin_home_nix_recovers_from_failed_spawn :: proc(test: ^testing.T) {
 
 @(test)
 darwin_home_close_joins_evaluation_and_saves_latest_draft :: proc(test: ^testing.T) {
-	// A refused launch cannot consume the close state or run the worker on the interface thread.
+	run_headless_fixture(test, "darwin_home_close_joins_evaluation_and_saves_latest_draft", home_evaluation_close_fixture)
+}
+
+@(private = "file")
+home_evaluation_close_fixture :: proc(test: ^testing.T) {
+	// A refused launch must stop close before it tries to destroy the host or save.
 	refused: App
 	refuse :: proc(_: proc(rawptr), _: rawptr, bound: time.Duration) -> bool {
 		assert(bound > 0)
 		return false
 	}
-	testing.expect(test, !darwin_home_close(&refused, refuse))
+	if !testing.expect(test, !darwin_home_close(&refused, refuse)) do return
 
 	folder, error := os.make_directory_temp("", "socle-shutdown-", context.temp_allocator)
 	if !testing.expect(test, error == .None) do return
 	defer _ = os.remove_all(folder)
 	if !testing.expect(test, os.make_directory_all(join(folder, "socle")) == .None) do return
-	ready_path := join(folder, "evaluation-started")
-	fifo       := run({"/usr/bin/mkfifo", ready_path}, allocator = context.temp_allocator)
+	ready_path, guard_path := join(folder, "evaluation-started"), join(folder, "evaluation-guard")
+	fifo := run({"/usr/bin/mkfifo", ready_path, guard_path}, allocator = context.temp_allocator)
 	if !testing.expect(test, fifo.ok, fifo.stderr) do return
 	path  := strings.clone_to_cstring(ready_path, context.temp_allocator) or { testing.expect(test, false); return }
-	ready := posix.open(path, {.NONBLOCK}) // Read-only is the default.
+	ready := posix.open(path, {.NONBLOCK, .CLOEXEC}) // Read-only is the default.
 	if !testing.expect(test, ready >= 0) do return
 	defer _ = posix.close(ready)
 	// Keep a writer open so poll does not report EOF before the fixture child starts.
-	writer := posix.open(path, {.WRONLY, .NONBLOCK})
+	writer := posix.open(path, {.WRONLY, .NONBLOCK, .CLOEXEC})
 	if !testing.expect(test, writer >= 0) do return
 	defer _ = posix.close(writer)
 
-	app := App {.folder}
+	guard_name := strings.clone_to_cstring(guard_path, context.temp_allocator) or { testing.expect(test, false); return }
+	guard      := posix.open(guard_name, {.NONBLOCK, .CLOEXEC})
+	if !testing.expect(test, guard >= 0) do return
+	defer _ = posix.close(guard)
+	guard_writer := posix.open(guard_name, {.WRONLY, .NONBLOCK, .CLOEXEC})
+	if !testing.expect(test, guard_writer >= 0) do return
+	defer _ = posix.close(guard_writer)
+
+	// Use the real preparation path before the host marks its interface thread.
+	startup: Window_Startup
+	if !testing.expect(test, tasks.run_startup(window_prepare, &startup) && startup.ready) do return
+	app := App {source = .Folder, target = .Home, .folder, devtools = startup.server}
 	defer layer_destroy(&app.draft)
 	// Give the offscreen host enough space for its empty frame without allocating a normal window.
 	extent := [128, 128]
 	blank :: proc(_: ^host.Host, _: host.Vec2) {}
 	if !testing.expect(test, host.host_open(&app.main, &app.shared,
-			{title = "Home shutdown test", size = extent, headless = true}, blank)) do return
+			{title = "Home shutdown test", size = extent, headless = true}, blank)) {
+		testing.expect(test, window_discard_prepared(&app.devtools))
+		return
+	}
 	defer if app.main.win != nil { testing.expect(test, darwin_home_close(&app)) }
 	views_path := join(folder, "views.dat")
 	view_id :: "shutdown_test"
@@ -196,20 +225,23 @@ darwin_home_close_joins_evaluation_and_saves_latest_draft :: proc(test: ^testing
 	app.home_requests = home_requests_open(&app.main.state)
 	if !testing.expect(test, app.home_requests != nil) do return
 
-	Job :: struct { folder, ready_path: string, request: Home_Nix_Request }
-	job := alloc_clone(Job {folder = clone_str(folder), ready_path = clone_str(ready_path), request = {owner = app.home_requests}})
+	Job :: struct { folder, ready_path, guard_path: string, request: Home_Nix_Request }
+	job := alloc_clone(Job {folder = clone_str(folder), ready_path = clone_str(ready_path), guard_path = clone_str(guard_path),
+			request = {owner = app.home_requests}})
 	if !testing.expect(test, job != nil) do return
 	lost :: proc(data: rawptr) {
 		job := (^Job)(data)
 		free_str(job.folder)
 		free_str(job.ready_path)
+		free_str(job.guard_path)
 		memory.free(job)
 	}
 
 	work :: proc(data: rawptr) {
 		job := (^Job)(data)
-		// Stop only this stand-in Nix process. It cannot finish until its owner cancels it.
-		result := darwin_run_home_nix({"/bin/sh", "-c", "printf ready > \"$1\"; kill -STOP \"$$\"", "fixture", job.ready_path},
+		// Keep the stand-in Nix alive until close cancels it or the test process exits.
+		body :: `{ printf ready > "$1"; read -r ignored; } < "$2"`
+		result := darwin_run_home_nix({"/bin/sh", "-c", body, "fake-nix-evaluation", job.ready_path, job.guard_path},
 			job.folder, job.request)
 		process.ran_destroy(&result)
 	}
@@ -232,18 +264,14 @@ darwin_home_close_joins_evaluation_and_saves_latest_draft :: proc(test: ^testing
 	// Allow the readiness worker to publish poll's result before the watchdog fires.
 	readiness_bound :: start_bound + time.Second
 	if !testing.expect(test, platform.run_shutdown(wait_ready, &signal, readiness_bound) && signal.started,
-		"The stand-in Nix process reached its stop point.") do return
+		"The stand-in Nix process reported readiness.") do return
 
 	app.draft = layer_parse("{\"draft\":false}")
 	// A prepared server that never reaches submission still belongs to the shutdown worker.
-	prepare_limit :: 3 * time.Second // Allow the native pump to admit the preparation worker.
-	if !testing.expect(test, platform.run_shutdown(proc(data: rawptr) {
-				app := (^App)(data)
-				_    = ui.chores()
-				app.devtools, _ = devtools.start_prepare("Unsubmitted shutdown test")
-			}, &app, prepare_limit)) do return
-	#if #config(TRAME_DEVTOOLS, #config(DEBUG, false) || #config(TEST, false)) {
-		if !testing.expect(test, devtools.start_status(app.devtools) == .Pending) do return
+	#if devtools.TRAME_DEVTOOLS {
+		if !testing.expect_value(test, devtools.start_status(app.devtools), devtools.Start_Status.Pending) do return
+	} else {
+		if !testing.expect(test, app.devtools == nil) do return
 	}
 	draft_changed(&app)
 	if !testing.expect(test, app.saving) do return
@@ -253,17 +281,18 @@ darwin_home_close_joins_evaluation_and_saves_latest_draft :: proc(test: ^testing
 	if !testing.expect(test, app.save_pending) do return
 	base.interface_thread_mark()
 	before := base.blocking_count_here()
-	if !testing.expect(test, darwin_home_close(&app)) do return
+	if !testing.expect(test, darwin_home_close(&app)) { os.exit(1) }
 	testing.expect_value(test, base.blocking_count_here(), before)
 	testing.expect(test, app.main.win == nil && !app.save_pending && app.devtools == nil)
-	testing.expect(test, strings.trim_space(read_text(join(folder, FIXTURE_LAYER), context.temp_allocator)) ==
-		strings.trim_space(layer_text(app.draft, context.temp_allocator)))
-	reopened: ui.Views
-	ui.views_init(&reopened, {path = views_path})
-	testing.expect(test, ui.view_was_open(&reopened, view_id))
-	joined: ui.Storage_Close
-	ui.views_destroy_begin(&reopened, &joined)
+	Saved :: struct { test: ^testing.T, app: ^App, views_path: string }
+	saved := Saved {.test, app = &app, .views_path}
 	testing.expect(test, platform.run_shutdown(proc(data: rawptr) {
-				ui.storage_close_finish((^ui.Storage_Close)(data))
-			}, &joined, readiness_bound))
+				saved := (^Saved)(data)
+				testing.expect(saved.test, strings.trim_space(read_text(join(saved.app.folder, FIXTURE_LAYER), context.temp_allocator)) ==
+					strings.trim_space(layer_text(saved.app.draft, context.temp_allocator)))
+				reopened: ui.Views
+				ui.views_init(&reopened, {path = saved.views_path})
+				testing.expect(saved.test, ui.view_was_open(&reopened, view_id))
+				ui.views_destroy(&reopened)
+			}, &saved, readiness_bound))
 }

@@ -20,15 +20,16 @@ check_devtools_headless_shutdown :: proc(test: ^testing.T) {
 	defer {
 		base.interface_thread_mark()
 		before := base.blocking_count_here()
-		testing.expect(test, close(app))
-		testing.expect(test, !ui.chore_submit(proc(_: rawptr) {}, nil))
-		testing.expect_value(test, base.blocking_count_here(), before)
+		if testing.expect(test, close(app)) {
+			testing.expect(test, !ui.chore_submit(proc(_: rawptr) {}, nil))
+			testing.expect_value(test, base.blocking_count_here(), before)
+		}
 	}
 	testing.expect(test, platform.is_offscreen(app.main.win))
-	#if #config(TRAME_DEVTOOLS, #config(DEBUG, false) || #config(TEST, false)) {
+	#if devtools.TRAME_DEVTOOLS {
 		if !testing.expect(test, app.devtools != nil) do return
 	} else {
-		testing.expect(test, app.devtools == nil)
+		if !testing.expect(test, app.devtools == nil) do return
 	}
 	// Let the chore publish its disabled phase. Its wake only announces completion.
 	LIMIT :: 3 * time.Second
@@ -40,7 +41,7 @@ check_devtools_headless_shutdown :: proc(test: ^testing.T) {
 		_ = platform.poll_events(app.main.win, true, max(1, int(time.duration_milliseconds(remaining))))
 	}
 
-	testing.expect_value(test, devtools.start_status(app.devtools), devtools.Start_Status.Disabled)
+	if !testing.expect_value(test, devtools.start_status(app.devtools), devtools.Start_Status.Disabled) do return
 	frame(app)
 }
 
@@ -53,10 +54,10 @@ window_failed_open_drains_prepared_devtools :: proc(test: ^testing.T) {
 check_prepared_devtools_shutdown :: proc(test: ^testing.T) {
 	startup: Window_Startup
 	if !testing.expect(test, tasks.run_startup(window_prepare, &startup) && startup.ready) do return
-	#if #config(TRAME_DEVTOOLS, #config(DEBUG, false) || #config(TEST, false)) {
-		testing.expect_value(test, devtools.start_status(startup.server), devtools.Start_Status.Pending)
+	#if devtools.TRAME_DEVTOOLS {
+		if !testing.expect_value(test, devtools.start_status(startup.server), devtools.Start_Status.Pending) do return
 	} else {
-		testing.expect(test, startup.server == nil)
+		if !testing.expect(test, startup.server == nil) do return
 	}
 	base.interface_thread_mark()
 	before := base.blocking_count_here()

@@ -18,8 +18,9 @@ The picker accepts a managed folder or its flake.nix. Both choices go through th
 step. A closed panel does not deliver a selection.
 
 The startup worker must open the chore queue before preparing DevTools. If allocation fails, startup ends before
-opening a window. A build without DevTools still needs the chore queue. The window submits the prepared server once
-after opening. Pending and refused servers remain owned until shutdown.
+opening a window. A build without DevTools still needs the chore queue. If preparation is refused, the startup
+worker drains the chores and stops startup. The window submits a prepared server once after opening. It owns the
+server until shutdown, including when submission is refused.
 
 If the host fails to open, the interface thread detaches the prepared server without a UI state. A shutdown worker
 finishes the server before draining chores. The interface uses an event wait for shutdown even without a live host.
@@ -39,5 +40,10 @@ detached persistence. AppKit can run native completions during both joins. Each 
 On expiry the process exits without freeing data that the worker can still use.
 Home requests own their inputs and reply link. A close does not wait for a package build or for a load that has
 not reached Nix.
+
+The shutdown tests run on a fresh process's main thread. The fixtures report readiness over a FIFO and block on
+a separate FIFO. They do not depend on terminal job control. If the test process exits early, closing its last
+writer lets the fixtures exit. The package search test checks the process group before close and checks that both
+the leader and its descendant exit before releasing that writer.
 
 See [Development](../../../docs/development.md#installed-app-with-a-loaded-home) for the installed bundle fixture.

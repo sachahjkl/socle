@@ -73,23 +73,27 @@ darwin_menu_rechecks_availability_after_delivery :: proc(test: ^testing.T) {
 	info, _ := info_parse(`{"pages":{"shell":{"title":"Shell","group":"System"}}}`)
 	if !testing.expect(test, info != nil) do return
 	defer info_destroy(info)
-	app := App {source = .Folder, target = .Home, load = .Ready, .info, page = .History}
+	app := App {source = .Folder, target = .Home, load = .Ready, .info, page = .History, home_trusted = true}
 	installed, pending := darwin_menu_update(&app)
 	app.native_menu     = installed
 	_, unchanged       := darwin_menu_update(&app)
 	testing.expect(test, unchanged == nil)
 
 	// These commands were queued while the window was ready.
-	Blocked_State :: struct { loading, updating, about_open: bool, stage: Stage }
+	Blocked_State :: struct { loading, updating, about_open: bool, stage: Stage, load: Load_State = .Ready }
 
 	for busy in ([]Blocked_State {
-			{loading = true}, {updating = true}, {stage = .Preparing}, {about_open = true},
+			{loading = true, load = .Loading}, {updating = true}, {stage = .Preparing}, {about_open = true},
 		}) {
 		app.loading, app.updating, app.apply.stage, app.about_open = busy.loading, busy.updating, busy.stage, busy.about_open
+		app.load      = busy.load
 		state, model := darwin_menu_update(&app)
 		testing.expect_value(test, len(model), len(pending))
 
-		for item in model { testing.expect(test, item.disabled) }
+		for item, index in model {
+			if index < len(pending) { testing.expect_value(test, item.command, pending[index].command) }
+			testing.expect(test, item.disabled)
+		}
 
 		for item in pending { testing.expect(test, !darwin_menu_choose(&app, item.command)) }
 
@@ -128,6 +132,12 @@ darwin_menu_rechecks_availability_after_delivery :: proc(test: ^testing.T) {
 	darwin_menu_input(&app)
 	darwin_menu_sync(&app)
 	testing.expect(test, app.native_menu == nil && app.page == .History)
+
+	app.load, app.loading, app.home_trusted = .Loading, true, false
+	selecting, _ := darwin_menu_update(&app)
+	testing.expect(test, !selecting.pages_listed && !selecting.pages_enabled && !selecting.help_enabled)
+	testing.expect(test, !darwin_menu_choose(&app, DARWIN_FEATURE_PREFIX + "shell"))
+	app.loading = false
 
 	Unavailable_Home :: struct { source: Source, target: Target, load: Load_State, info: ^Info }
 
