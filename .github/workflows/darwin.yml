@@ -77,7 +77,7 @@ jobs:
           # The tool forwards the filter and runs src before tools/socletool.
           FORMULA_TEST_FILTER=darwin_ ./build/socletool test | tee "$RUNNER_TEMP/socle-darwin-tests.log"
           # The package search shutdown test prints its child summary before the two package summaries.
-          diff -u <(printf '%s\n' 'PASS 1 FAIL 0 TOTAL 1' 'PASS 14 FAIL 0 TOTAL 14' 'PASS 1 FAIL 0 TOTAL 1') \
+          diff -u <(printf '%s\n' 'PASS 1 FAIL 0 TOTAL 1' 'PASS 15 FAIL 0 TOTAL 15' 'PASS 1 FAIL 0 TOTAL 1') \
             <(grep '^PASS ' "$RUNNER_TEMP/socle-darwin-tests.log")
 
           # Keep the two opt-in Nix fixtures out of these counts.

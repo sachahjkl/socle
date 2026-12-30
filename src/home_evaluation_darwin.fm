@@ -40,17 +40,17 @@ home_nix_join :: proc(owner: ^Home_Requests) {
 	sync.wait_group_wait(&owner.nix_jobs)
 }
 
-darwin_run_home_nix :: proc(args: []string, folder: string, request: Home_Nix_Request, allocator: Allocator = context.allocator) -> Ran {
+run_home_nix :: proc(args: []string, folder: string, request: Home_Nix_Request, allocator: Allocator = context.allocator) -> Ran {
 	cancelled :: "The Nix request was cancelled."
 	if !home_nix_begin(request) { return { code = -1, stderr = clone_str(cancelled, allocator) } }
 	defer if request.owner != nil { sync.wait_group_done(&request.owner.nix_jobs) }
 
 	command := args
 	if len(args) > 0 && args[0] == "nix" {
-		nix := darwin_nix()
-		if nix == "" { return { code = -1, stderr = clone_str(DARWIN_NIX_MISSING, allocator) } }
-		command = darwin_nix_command(nix, args)
-		if command == nil { return { code = -1, stderr = clone_str(DARWIN_FIXTURE_COMMAND_REFUSED, allocator) } }
+		nix := nix_executable()
+		if nix == "" { return { code = -1, stderr = clone_str(NIX_MISSING, allocator) } }
+		command = nix_command(nix, args)
+		if command == nil { return { code = -1, stderr = clone_str(FIXTURE_COMMAND_REFUSED, allocator) } }
 	}
 
 	// A full pipe or a descendant holding it open must not delay cancellation.

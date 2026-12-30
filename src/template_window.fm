@@ -129,7 +129,7 @@ export_view :: proc(v: ^ui.View, app: ^App) {
 		if ui.button("export_back", "Cancel").clicked { ui.view_end(v, ui.VIEW_CANCELLED) }
 		if ui.button("export_go", "Save", lucide.SAVE, { intent = .Primary, disabled = name == "" || s.saving }).clicked {
 			ui.view_end(v, 0)
-			#if target.OS == .Darwin { darwin_home_template_pick(app, true) }
+			#if target.OS == .Darwin { home_template_pick(app, true) }
 			else { template_save_start(app, name, title, strings.trim_space(ui.line_edit_string(&s.about))) }
 		}
 	}

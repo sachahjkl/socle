@@ -106,7 +106,7 @@ index_work :: proc(data: rawptr) {
 		r: Ran
 		#if target.OS == .Darwin {
 			if b.package_command != nil { command = b.package_command(b.from) }
-			r = darwin_run_home_nix(command, "", b.request, a)
+			r = run_home_nix(command, "", b.request, a)
 		} else {
 			r = run(command, allocator = a)
 		}
@@ -130,7 +130,7 @@ index_work :: proc(data: rawptr) {
 		output := fmt.temp("{}#socleOptions.\"{}\"", b.from, b.host)
 		r: Ran
 		#if target.OS == .Darwin {
-			if why := darwin_managed_flake(b.from); why != "" { b.why = clone_str(why); return }
+			if why := managed_flake(b.from); why != "" { b.why = clone_str(why); return }
 			r = run({"nix", "build", "--no-link", "--print-out-paths", "--no-warn-dirty", "--no-update-lock-file", output}, dir = b.from, allocator = a)
 		} else {
 			r = run({"nix", "build", "--no-link", "--print-out-paths", "--no-warn-dirty", output}, allocator = a)
@@ -470,7 +470,7 @@ value_work :: proc(data: rawptr) {
 	installable := fmt.temp("{}#{}.\"{}\".config.{}", o.folder, output, o.host, o.path)
 	r: Ran
 	#if target.OS == .Darwin {
-		if why := darwin_managed_flake(o.folder); why != "" { o.value = clone_str(why); return }
+		if why := managed_flake(o.folder); why != "" { o.value = clone_str(why); return }
 		r = run({"nix", "eval", "--json", "--no-warn-dirty", "--no-update-lock-file", installable}, dir = o.folder)
 	} else {
 		r = run({"nix", "eval", "--json", "--no-warn-dirty", installable})

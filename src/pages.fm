@@ -121,7 +121,7 @@ loading_page :: proc(app: ^App, em: f32) {
 	ui.button("###loading", label, o = {face = ui.Button_Face.Ghost, busy = true})
 	#if target.OS == .Darwin {
 		if app.loading && app.load == .Loading && ui.button("cancel_home_load", "Cancel").clicked {
-			darwin_home_cancel_load(app)
+			home_cancel_load(app)
 		}
 	}
 }
@@ -132,9 +132,9 @@ failed_page :: proc(app: ^App, em: f32) {
 	note_well("failed", lucide.ALERT_TRIANGLE, .Red, home_build_only(app) ?"Check the home configuration": "nix says", app.load_error, em)
 	ui.spacer(ui.px(em))
 	#if target.OS == .Darwin {
-		if ui.button("retry", "Reload configuration", lucide.REFRESH_CW, { busy = app.loading }).clicked { darwin_home_reload(app) }
-		if ui.button("open_another_home", "Open another folder…", lucide.FOLDER_OPEN).clicked { darwin_home_open_folder(app) }
-		if ui.button("open_home_file", "Open flake.nix…", lucide.FILE).clicked { darwin_home_open_folder(app, true) }
+		if ui.button("retry", "Reload configuration", lucide.REFRESH_CW, { busy = app.loading }).clicked { home_reload(app) }
+		if ui.button("open_another_home", "Open another folder…", lucide.FOLDER_OPEN).clicked { home_open_folder(app) }
+		if ui.button("open_home_file", "Open flake.nix…", lucide.FILE).clicked { home_open_folder(app, true) }
 	} else {
 		if ui.button("retry", "Read it again", lucide.REFRESH_CW, { busy = app.loading }).clicked { load_start(app) }
 	}
@@ -236,7 +236,7 @@ overview_page :: proc(app: ^App, em, width: f32) {
 	#if target.OS == .Darwin {
 		weak(app.folder, "home_configuration_path")
 		if ui.button("show_home_configuration", "Show configuration in Finder", lucide.FOLDER_OPEN).clicked {
-			darwin_home_reveal(app, app.folder)
+			home_reveal(app, app.folder)
 		}
 	}
 	if build_only && app.apply.stage == .Idle && app.apply.path != "" {
@@ -246,7 +246,7 @@ overview_page :: proc(app: ^App, em, width: f32) {
 		}
 		#if target.OS == .Darwin {
 			if ui.button("show_home_package", "Show package in Finder", lucide.FOLDER_OPEN).clicked {
-				darwin_home_reveal(app, app.apply.path)
+				home_reveal(app, app.apply.path)
 			}
 		}
 		weak("To apply this package, open Terminal and run its activate script as your account.", "home_apply_note")
@@ -791,7 +791,7 @@ updates_page :: proc(app: ^App, em: f32) {
 		ui.next({width = ui.fill(), height = ui.text_size(), font_size = math.round(em * 1.55), text_pad = 0})
 		ui.label("Updates###updates_title")
 		disabled := false
-		#if target.OS == .Darwin { disabled = darwin_home_busy(app) }
+		#if target.OS == .Darwin { disabled = home_busy(app) }
 		if ui.button("updates_look", "Look for updates", lucide.REFRESH_CW, { busy = app.updating, .disabled }).clicked { updates_start(app) }
 	}
 	ui.spacer(ui.px(em * 0.6))
@@ -871,7 +871,7 @@ history_page :: proc(app: ^App, em: f32) {
 				}
 				#if target.OS == .Darwin {
 					if ui.button(fmt.temp("show_generation{}", i), "Show in Finder", lucide.FOLDER_OPEN, { size = .Small }).clicked {
-						darwin_home_reveal(app, g.path)
+						home_reveal(app, g.path)
 					}
 				}
 				switch {
@@ -901,7 +901,7 @@ templates_page :: proc(app: ^App, em, width: f32) {
 	data.first = paravent_template_index(data.gallery)
 	columns   := width >= em * 44 ?3: (width >= em * 27 ?2: 1)
 	card_grid("template", len(data.gallery), columns, em, width, &data, template_card_height, template_card, uniform_height = true)
-	#if target.OS == .Darwin { darwin_home_templates(app, em) } else { templates_own(app, em) }
+	#if target.OS == .Darwin { home_templates(app, em) } else { templates_own(app, em) }
 }
 
 @(private = "file")

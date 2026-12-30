@@ -124,7 +124,7 @@ load_work :: proc(data: rawptr) {
 	l := (^Loaded)(data)
 	#if machine_target.OS == .Darwin {
 		if !home_requests_load_current(l.requests, l.revision) do return
-		if !darwin_load_folder(l) {
+		if !load_folder(l) {
 			if l.state == .Absent { l.setup_templates = templates_of(.Home) }
 			return
 		}
@@ -199,7 +199,7 @@ load_done :: proc(data: rawptr, _: u64) {
 	#if machine_target.OS == .Darwin {
 		free_str(app.eval_error)
 		app.eval_error = ""
-		darwin_home_clear_search(app)
+		home_clear_search(app)
 	}
 	if home_build_only(app) || l.info != nil || l.host == "" {
 		app_info_replace(app, l.info)
@@ -282,9 +282,9 @@ evaluate :: proc(folder, host: string, request: Home_Nix_Request = {}) -> (text:
 	// (the name quoted: a home's holds an @)
 	installable := fmt.temp("{}#socleInfo.\"{}\"", folder, host)
 	#if machine_target.OS == .Darwin {
-		if issue := darwin_managed_flake(folder); issue != "" { return "", clone_str(issue) }
+		if issue := managed_flake(folder); issue != "" { return "", clone_str(issue) }
 		command := []string {"nix", "eval", "--json", "--no-warn-dirty", "--no-update-lock-file", installable}
-		return evaluation_result(darwin_run_home_nix(command, folder, request))
+		return evaluation_result(run_home_nix(command, folder, request))
 	}
 	return evaluation_result(run({"nix", "eval", "--json", "--no-warn-dirty", installable}))
 }
@@ -382,7 +382,7 @@ generations_read :: proc(folder, host: string, target: Target) -> collections.Ar
 		link := join(profiles, e.name)
 		path := link_target(link)
 		#if machine_target.OS == .Darwin {
-			if !darwin_store_output(path) do continue
+			if !store_output(path) do continue
 		}
 		info, _   := os.lstat(link, context.temp_allocator)
 		g         := Generation {number = n, path = clone_str(path), date = info.modification_time}
@@ -437,7 +437,7 @@ generations_read :: proc(folder, host: string, target: Target) -> collections.Ar
 profile_of :: proc(target: Target) -> (folder, name: string) {
 	if target == .System do return PROFILES, "system"
 	#if machine_target.OS == .Darwin {
-		return darwin_profile_of()
+		return home_profile_location()
 	} else {
 		state := os.get_env("XDG_STATE_HOME", context.temp_allocator)
 		user  := os.get_env("USER", context.temp_allocator)
@@ -637,7 +637,7 @@ eval_done :: proc(data: rawptr, _: u64) {
 	if e.info != nil {
 		app_info_replace(app, e.info)
 		e.info = nil
-		#if machine_target.OS == .Darwin { darwin_home_clear_option_values(app) }
+		#if machine_target.OS == .Darwin { home_clear_option_values(app) }
 		changes_update(app)
 	}
 	eval_lost(data)
@@ -658,7 +658,7 @@ eval_lost :: proc(data: rawptr) {
 // Moves the folder's sources forward (nix flake update): the lock changes like any draft, and the review shows it.
 updates_start :: proc(app: ^App) {
 	#if machine_target.OS == .Darwin {
-		if app.load != .Ready || darwin_home_busy(app) do return
+		if app.load != .Ready || home_busy(app) do return
 	}
 	if app.source == .Demo {
 		prev, _ := collections.get(&app.lock_committed, "nixpkgs")
@@ -684,7 +684,7 @@ Update :: struct { app: ^App, folder: string, why: string }
 update_work :: proc(data: rawptr) {
 	u := (^Update)(data)
 	#if machine_target.OS == .Darwin {
-		if why := darwin_managed_flake(u.folder); why != "" { u.why = clone_str(why); return }
+		if why := managed_flake(u.folder); why != "" { u.why = clone_str(why); return }
 	}
 	r := run({"nix", "flake", "update", "--flake", u.folder}, dir = u.folder)
 	free_str(r.stdout)

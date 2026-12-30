@@ -239,7 +239,7 @@ open :: proc(o: Open_Options) -> ^App {
 			if strings.has_prefix(argument, prefix) { app.home_test_revision = argument[len(prefix):] }
 		}
 
-		if app.folder_named && darwin_folder_valid(app.folder) {
+		if app.folder_named && folder_valid(app.folder) {
 			for argument in o.args { if argument == "--trust-home" { app.home_trusted = true } }
 		}
 		app.home_requests = home_requests_open(&h.state)
@@ -247,14 +247,7 @@ open :: proc(o: Open_Options) -> ^App {
 	}
 	load_start(app)
 	page_open(app, page)
-	#if target.OS == .Darwin {
-		h.after_build = proc(h: ^host.Host) {
-			app := (^App)(h.user)
-			darwin_menu_sync(app)
-			platform.window_test_ready(h.win, home_overview_ready(app))
-		}
-		darwin_menu_sync(app)
-	}
+	#if target.OS == .Darwin { menu_attach(app) }
 	return app
 }
 
@@ -265,7 +258,7 @@ Window_Startup :: struct { args: []string, server: ^devtools.Server, ready: bool
 window_prepare :: proc(data: rawptr) {
 	startup := (^Window_Startup)(data)
 	#if target.OS == .Darwin {
-		if !darwin_fixture_start(startup.args) {
+		if !fixture_start(startup.args) {
 			_ = os.write_standard_error("socle: The installed Home check requires its private offline fixture environment.\n")
 			return
 		}
@@ -300,7 +293,7 @@ page_open :: proc(app: ^App, name: string) {
 close :: proc(app: ^App) -> bool {
 	comparison_cancel(&app.comparison)
 	#if target.OS == .Darwin {
-		stopped := darwin_home_close(app)
+		stopped := home_close(app)
 		the_app  = nil
 		if !stopped do return false
 	} else {
@@ -400,7 +393,7 @@ main :: proc() {
 		return
 	}
 	#if target.OS == .Darwin {
-		if why := darwin_cli_error(args); why != "" {
+		if why := cli_error(args); why != "" {
 			_ = os.write_standard_error(fmt.temp("socle: {}\n", why))
 			os.exit(1)
 		}

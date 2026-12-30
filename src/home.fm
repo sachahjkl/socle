@@ -90,8 +90,8 @@ home_setup_start :: proc(app: ^App, ref: string) {
 			home_dir := os.get_env("HOME", context.temp_allocator)
 			why: string
 			#if target.OS == .Darwin {
-				if darwin_nix() == "" { h.why = clone_str(DARWIN_NIX_MISSING); return }
-				why = darwin_home_write(h.folder, h.template, darwin_home_user(), home_dir, machine_hostname())
+				if nix_executable() == "" { h.why = clone_str(NIX_MISSING); return }
+				why = home_write_new(h.folder, h.template, home_user(), home_dir, machine_hostname())
 			} else {
 				user := os.get_env("USER", context.temp_allocator)
 				if user == "" || home_dir == "" { h.why = clone_str("HOME and USER are not set"); return }

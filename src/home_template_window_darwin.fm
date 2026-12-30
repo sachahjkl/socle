@@ -8,15 +8,15 @@ lucide :: #import "trame:lucide"
 
 HOME_IMPORT_VIEW :: "home_template_import"
 
-darwin_home_templates :: proc(app: ^App, em: f32) {
+home_templates :: proc(app: ^App, em: f32) {
 	section("Local templates", em)
 	weak("Share the draft's package and program switches. Templates do not include custom Nix or account settings.", "home_templates_about")
 	if ui.row(id = "###home_template_actions") {
-		if ui.button("home_template_export", "Export template…", lucide.SAVE, { busy = app.templates.saving, disabled = darwin_home_busy(app) }).clicked {
+		if ui.button("home_template_export", "Export template…", lucide.SAVE, { busy = app.templates.saving, disabled = home_busy(app) }).clicked {
 			ui.view_open(ui.state_views(&app.main.state), EXPORT_VIEW, app)
 		}
-		if ui.button("home_template_import", "Import template…", lucide.FOLDER_OPEN, { busy = app.templates.linking, disabled = darwin_home_busy(app) }).clicked {
-			darwin_home_template_pick(app, false)
+		if ui.button("home_template_import", "Import template…", lucide.FOLDER_OPEN, { busy = app.templates.linking, disabled = home_busy(app) }).clicked {
+			home_template_pick(app, false)
 		}
 	}
 }
@@ -29,8 +29,8 @@ Home_Template_Job :: struct {
 	export:         bool,
 }
 
-darwin_home_template_pick :: proc(app: ^App, export: bool) {
-	if darwin_home_busy(app) do return
+home_template_pick :: proc(app: ^App, export: bool) {
+	if home_busy(app) do return
 	app.home_picking = true
 	app.home_template_exporting = export
 	title := export ?"Choose where to save the template": "Choose a home template folder"
@@ -41,7 +41,7 @@ darwin_home_template_pick :: proc(app: ^App, export: bool) {
 			if result.status == .Failed || result.status == .Unsupported {
 				ui.announce(&app.announcer, .Bad, "The folder picker could not be opened", "Try again.")
 			}
-			if result.status != .Chosen || len(result.paths) != 1 || darwin_home_busy(app) do return
+			if result.status != .Chosen || len(result.paths) != 1 || home_busy(app) do return
 			darwin_home_template_start(app, result.paths[0], app.home_template_exporting)
 		}, app)
 }
@@ -111,7 +111,7 @@ home_template_lost :: proc(data: rawptr) {
 	memory.free(job)
 }
 
-darwin_home_import_view :: proc(view: ^ui.View, app: ^App) {
+home_import_view :: proc(view: ^ui.View, app: ^App) {
 	if ui.dialog_body("home_import_body") {
 		weak(app.home_template_title, "home_import_title")
 		weak("Import adds the template's switches to your draft, replacing any switches it sets. Review the result before building.", "home_import_note")

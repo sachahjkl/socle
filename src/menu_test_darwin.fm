@@ -2,7 +2,9 @@
 
 fmt :: #import "std:format"
 #import "std:testing"
+#import "trame:host"
 #import "trame:i18n"
+#import "trame:platform"
 #import "trame:ui"
 
 @(test)
@@ -20,23 +22,23 @@ darwin_menu_lists_the_loaded_home_pages_in_sidebar_order :: proc(test: ^testing.
 	defer info_destroy(info)
 	app := App {source = .Folder, target = .Home, load = .Ready, .info}
 	defer free_str(app.feature)
-	_, model := darwin_menu_update(&app)
+	_, model := menu_update(&app)
 
 	expected := [][2]string {
 		{SETTINGS_SEARCH.id, SETTINGS_SEARCH.label},
 		{"Overview", "Overview"},
 		{"Apps", "Apps"},
-		{DARWIN_FEATURE_PREFIX + "shell", "Shell"},
-		{DARWIN_FEATURE_PREFIX + "development", "Development"},
-		{DARWIN_FEATURE_PREFIX + "base", "Tools"},
+		{FEATURE_PREFIX + "shell", "Shell"},
+		{FEATURE_PREFIX + "development", "Development"},
+		{FEATURE_PREFIX + "base", "Tools"},
 		{"Updates", "Updates"},
 		{"History", "History"},
 		{"Templates", "Templates"},
 		{"All_Settings", "All settings"},
-		{DARWIN_OPEN_HOME, "Open Home Configuration…"},
-		{DARWIN_OPEN_HOME_FILE, "Open flake.nix…"},
-		{DARWIN_RELOAD_HOME, "Reload Configuration"},
-		{DARWIN_HELP_COMMAND, DARWIN_HELP_TITLE},
+		{OPEN_HOME, "Open Home Configuration…"},
+		{OPEN_HOME_FILE, "Open flake.nix…"},
+		{RELOAD_HOME, "Reload Configuration"},
+		{HELP_COMMAND, HELP_TITLE},
 	}
 	if !testing.expect_value(test, len(model), len(expected)) do return
 
@@ -45,8 +47,8 @@ darwin_menu_lists_the_loaded_home_pages_in_sidebar_order :: proc(test: ^testing.
 		testing.expect_value(test, item.title, expected[index][1])
 		testing.expect(test, !item.disabled)
 		switch item.command {
-		case DARWIN_OPEN_HOME, DARWIN_OPEN_HOME_FILE, DARWIN_RELOAD_HOME: testing.expect(test, item.menu == .File)
-		case SETTINGS_SEARCH.id, DARWIN_HELP_COMMAND:
+		case OPEN_HOME, OPEN_HOME_FILE, RELOAD_HOME: testing.expect(test, item.menu == .File)
+		case SETTINGS_SEARCH.id, HELP_COMMAND:
 		case: testing.expect(test, item.menu == .Go)
 		}
 	}
@@ -55,17 +57,17 @@ darwin_menu_lists_the_loaded_home_pages_in_sidebar_order :: proc(test: ^testing.
 	testing.expect(test, search.menu == .View && search.key == "k" && search.mods == {.Ctrl})
 	testing.expect_value(test, ui.chord_text(SETTINGS_SEARCH.keys[0]), "⌘K")
 	testing.expect(test, model[len(model) - 1].menu == .Help)
-	testing.expect(test, !darwin_menu_choose(&app, "apply") && !darwin_menu_choose(&app, "People"))
-	testing.expect(test, !darwin_menu_choose(&app, DARWIN_FEATURE_PREFIX + "hidden"))
-	testing.expect(test, darwin_menu_choose(&app, SETTINGS_SEARCH.id) && app.page == .All_Settings && app.focus_options_search)
+	testing.expect(test, !menu_choose(&app, "apply") && !menu_choose(&app, "People"))
+	testing.expect(test, !menu_choose(&app, FEATURE_PREFIX + "hidden"))
+	testing.expect(test, menu_choose(&app, SETTINGS_SEARCH.id) && app.page == .All_Settings && app.focus_options_search)
 
 	for id in ["shell", "development", "base"] {
-		testing.expect(test, darwin_menu_choose(&app, fmt.temp("{}{}", DARWIN_FEATURE_PREFIX, id)))
+		testing.expect(test, menu_choose(&app, fmt.temp("{}{}", FEATURE_PREFIX, id)))
 		testing.expect(test, app.page == .Feature && app.feature == id && !app.focus_options_search)
 	}
 
-	testing.expect(test, darwin_menu_choose(&app, "History") && app.page == .History)
-	testing.expect(test, darwin_menu_choose(&app, DARWIN_HELP_COMMAND) && app.page == .Whats_New && app.about_return == .History)
+	testing.expect(test, menu_choose(&app, "History") && app.page == .History)
+	testing.expect(test, menu_choose(&app, HELP_COMMAND) && app.page == .Whats_New && app.about_return == .History)
 }
 
 @(test)
@@ -74,9 +76,9 @@ darwin_menu_rechecks_availability_after_delivery :: proc(test: ^testing.T) {
 	if !testing.expect(test, info != nil) do return
 	defer info_destroy(info)
 	app := App {source = .Folder, target = .Home, load = .Ready, .info, page = .History, home_trusted = true}
-	installed, pending := darwin_menu_update(&app)
+	installed, pending := menu_update(&app)
 	app.native_menu     = installed
-	_, unchanged       := darwin_menu_update(&app)
+	_, unchanged       := menu_update(&app)
 	testing.expect(test, unchanged == nil)
 
 	// These commands were queued while the window was ready.
@@ -87,7 +89,7 @@ darwin_menu_rechecks_availability_after_delivery :: proc(test: ^testing.T) {
 		}) {
 		app.loading, app.updating, app.apply.stage, app.about_open = busy.loading, busy.updating, busy.stage, busy.about_open
 		app.load      = busy.load
-		state, model := darwin_menu_update(&app)
+		state, model := menu_update(&app)
 		testing.expect_value(test, len(model), len(pending))
 
 		for item, index in model {
@@ -95,7 +97,7 @@ darwin_menu_rechecks_availability_after_delivery :: proc(test: ^testing.T) {
 			testing.expect(test, item.disabled)
 		}
 
-		for item in pending { testing.expect(test, !darwin_menu_choose(&app, item.command)) }
+		for item in pending { testing.expect(test, !menu_choose(&app, item.command)) }
 
 		testing.expect(test, app.page == .History && !app.focus_options_search)
 		testing.expect(test, state.pages_listed && !state.pages_enabled && !state.help_enabled)
@@ -110,17 +112,17 @@ darwin_menu_rechecks_availability_after_delivery :: proc(test: ^testing.T) {
 
 	for id in [REVIEW_VIEW, COMPARISON_VIEW, KEEP_VIEW, EXPORT_VIEW, HOME_IMPORT_VIEW] {
 		ui.view_open(views, id, &app, owner = &app.main.state)
-		state, model := darwin_menu_update(&app)
+		state, model := menu_update(&app)
 		testing.expect_value(test, len(model), len(pending))
 		testing.expect(test, state.pages_listed && !state.pages_enabled && !state.help_enabled)
 
 		for item in model { testing.expect(test, item.disabled) }
 
-		for item in pending { testing.expect(test, !darwin_menu_choose(&app, item.command)) }
+		for item in pending { testing.expect(test, !menu_choose(&app, item.command)) }
 
 		app.native_menu = state
 		ui.view_close(views, id)
-		state, model = darwin_menu_update(&app)
+		state, model = menu_update(&app)
 		testing.expect_value(test, len(model), len(pending))
 		testing.expect(test, state.pages_enabled && state.help_enabled)
 		app.native_menu = state
@@ -129,14 +131,13 @@ darwin_menu_rechecks_availability_after_delivery :: proc(test: ^testing.T) {
 	testing.expect(test, app.page == .History && !app.focus_options_search)
 
 	app.native_menu = nil
-	darwin_menu_input(&app)
-	darwin_menu_sync(&app)
+	menu_sync(&app)
 	testing.expect(test, app.native_menu == nil && app.page == .History)
 
 	app.load, app.loading, app.home_trusted = .Loading, true, false
-	selecting, _ := darwin_menu_update(&app)
+	selecting, _ := menu_update(&app)
 	testing.expect(test, !selecting.pages_listed && !selecting.pages_enabled && !selecting.help_enabled)
-	testing.expect(test, !darwin_menu_choose(&app, DARWIN_FEATURE_PREFIX + "shell"))
+	testing.expect(test, !menu_choose(&app, FEATURE_PREFIX + "shell"))
 	app.loading = false
 
 	Unavailable_Home :: struct { source: Source, target: Target, load: Load_State, info: ^Info }
@@ -148,11 +149,11 @@ darwin_menu_rechecks_availability_after_delivery :: proc(test: ^testing.T) {
 		}) {
 		app.source, app.target, app.load, app.info = unavailable.source, unavailable.target, unavailable.load, unavailable.info
 		app.page  = .History
-		state, _ := darwin_menu_update(&app)
+		state, _ := menu_update(&app)
 		testing.expect(test, !state.pages_listed && !state.pages_enabled && state.help_enabled)
-		testing.expect(test, !darwin_menu_choose(&app, SETTINGS_SEARCH.id))
-		testing.expect(test, !darwin_menu_choose(&app, "Overview"))
-		testing.expect(test, darwin_menu_choose(&app, DARWIN_HELP_COMMAND) && app.page == .Whats_New)
+		testing.expect(test, !menu_choose(&app, SETTINGS_SEARCH.id))
+		testing.expect(test, !menu_choose(&app, "Overview"))
+		testing.expect(test, menu_choose(&app, HELP_COMMAND) && app.page == .Whats_New)
 	}
 }
 
@@ -166,31 +167,77 @@ darwin_menu_rejects_a_pending_page_removed_by_the_evaluation :: proc(test: ^test
 	defer free_str(app.feature)
 	after, _ := info_parse(`{"pages":{"History":{"title":"Tools","group":"System"}}}`)
 	if !testing.expect(test, after != nil) do return
-	state, old_model := darwin_menu_update(&app)
+	state, old_model := menu_update(&app)
 	app.native_menu   = state
 	pending := ""
 
 	for item in old_model { if item.title == "Tools" { pending = item.command } }
 
-	if !testing.expect_value(test, pending, DARWIN_FEATURE_PREFIX + "base") { info_destroy(after); return }
+	if !testing.expect_value(test, pending, FEATURE_PREFIX + "base") { info_destroy(after); return }
 
 	// The pending string belongs to the menu, not to the evaluation that it names.
 	app_info_replace(&app, after)
 	testing.expect(test, app.native_menu == nil)
-	state, model := darwin_menu_update(&app)
+	state, model := menu_update(&app)
 	testing.expect(test, state.pages_enabled)
-	testing.expect(test, !darwin_menu_choose(&app, pending) && app.page == .Overview)
-	testing.expect(test, !darwin_menu_choose(&app, "Apps") && app.page == .Overview)
+	testing.expect(test, !menu_choose(&app, pending) && app.page == .Overview)
+	testing.expect(test, !menu_choose(&app, "Apps") && app.page == .Overview)
 
 	for item in model {
 		if item.title != "Tools" do continue
-		testing.expect_value(test, item.command, DARWIN_FEATURE_PREFIX + "History")
-		testing.expect(test, darwin_menu_choose(&app, item.command) && app.page == .Feature && app.feature == "History")
+		testing.expect_value(test, item.command, FEATURE_PREFIX + "History")
+		testing.expect(test, menu_choose(&app, item.command) && app.page == .Feature && app.feature == "History")
 		break
 	}
 
 	testing.expect(test, app.page == .Feature)
-	testing.expect(test, darwin_menu_choose(&app, "History") && app.page == .History)
+	testing.expect(test, menu_choose(&app, "History") && app.page == .History)
+}
+
+#if #config(TRAME_DARWIN_DESKTOP_TEST, false) {
+	@(test)
+	darwin_menu_runs_between_input_builds :: proc(test: ^testing.T) {
+		info, _ := info_parse(`{"pages":{"shell":{"title":"Shell","group":"System"}}}`)
+		if !testing.expect(test, info != nil) do return
+		defer info_destroy(info)
+		app := App {source = .Folder, target = .Home, load = .Ready, .info, page = .History}
+		defer free_str(app.feature)
+
+		// A private window exercises the production Host hooks without a Nix request or native keyboard input.
+		if !testing.expect(test, host.host_open(&app.main, &app.shared, {
+					title = "Socle menu test", size = WINDOW_SIZE, headless = true,
+				}, proc(h: ^host.Host, _: host.Vec2) {
+					app := (^App)(h.user)
+					// Model an input that opens a modal, and one that can close it after seeing the accepted page.
+					if ui.key_press(.F8) { app.about_open = true }
+					if ui.key_press(.F9) && app.page == .All_Settings { app.about_open = false }
+				}, &app)) do return
+		defer host.host_close(&app.main)
+		menu_attach(&app)
+		win := app.main.win
+		platform.set_offscreen_active(win, true)
+		host.host_frame(&app.main)
+
+		// Search must precede the input. The first key then blocks Go. The second key releases the modal before Help.
+		platform.inject_event(win, {kind = .Key_Press, key = .F8})
+		platform.inject_event(win, {kind = .Key_Press, key = .F9})
+		before_input :: 0 // Search has no input prefix.
+		after_modal :: 1 // The open key is the only preceding input for Go.
+		after_input :: 2 // Both keys precede Help, which follows the last event.
+		if !testing.expect(test, platform.inject_menu_command(win, SETTINGS_SEARCH.id, before_input)) do return
+		if !testing.expect(test, platform.inject_menu_command(win, FEATURE_PREFIX + "shell", after_modal)) do return
+		if !testing.expect(test, platform.inject_menu_command(win, "unknown-command", after_input)) do return
+		if !testing.expect(test, platform.inject_menu_command(win, HELP_COMMAND, after_input)) do return
+		host.host_frame(&app.main)
+		testing.expect(test, app.feature == "" && !app.about_open, "Go must be refused while the modal owns the window")
+		testing.expect(test, app.page == .Whats_New && app.about_return == .All_Settings, "Help must follow the second key")
+
+		if !testing.expect(test, platform.inject_menu_command(win, SETTINGS_SEARCH.id, before_input)) do return
+		if !testing.expect(test, platform.request_close(win)) do return
+		host.host_frame(&app.main)
+		testing.expect(test, platform.is_closed(win) && app.page == .Whats_New, "close must retire the queued Search")
+		testing.expect(test, app.main.win == win, "the loop still owns the closing Host")
+	}
 }
 
 @(test)
@@ -224,10 +271,10 @@ fr Nouveautés et diagnostic
 	if !testing.expect(test, info != nil) do return
 	defer info_destroy(info)
 	app := App {source = .Folder, target = .Home, load = .Ready, .info}
-	state, english := darwin_menu_update(&app)
+	state, english := menu_update(&app)
 	app.native_menu = state
 	i18n.use(language)
-	state, french := darwin_menu_update(&app)
+	state, french := menu_update(&app)
 	if !testing.expect_value(test, len(french), len(english)) do return
 
 	for item, index in french {
@@ -235,16 +282,16 @@ fr Nouveautés et diagnostic
 		expected := english[index].title
 		switch item.command {
 		case "Overview": expected = "Aperçu"
-		case DARWIN_FEATURE_PREFIX + "shell": expected = "Terminal"
+		case FEATURE_PREFIX + "shell": expected = "Terminal"
 		case SETTINGS_SEARCH.id: expected = "Chercher un réglage…"
-		case DARWIN_OPEN_HOME: expected = "Ouvrir une configuration personnelle…"
-		case DARWIN_RELOAD_HOME: expected = "Recharger la configuration"
-		case DARWIN_HELP_COMMAND: expected = "Nouveautés et diagnostic"
+		case OPEN_HOME: expected = "Ouvrir une configuration personnelle…"
+		case RELOAD_HOME: expected = "Recharger la configuration"
+		case HELP_COMMAND: expected = "Nouveautés et diagnostic"
 		}
 		testing.expect_value(test, item.title, expected)
 	}
 
 	app.native_menu = state
-	_, unchanged   := darwin_menu_update(&app)
+	_, unchanged   := menu_update(&app)
 	testing.expect(test, unchanged == nil)
 }

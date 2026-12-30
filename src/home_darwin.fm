@@ -10,13 +10,13 @@ posix :: #import "std:sys/posix"
 #import "trame:ui"
 fixture :: #import "../tools/socletool/fixture"
 
-DARWIN_HOME_PLATFORM :: "aarch64-darwin"
-DARWIN_NIX_MISSING :: "Nix was not found. Install Nix for macOS, then reload this folder."
-DARWIN_FIXTURE_COMMAND_REFUSED :: "Cannot run this Nix command in the private fixture."
+HOME_PLATFORM :: "aarch64-darwin"
+NIX_MISSING :: "Nix was not found. Install Nix for macOS, then reload this folder."
+FIXTURE_COMMAND_REFUSED :: "Cannot run this Nix command in the private fixture."
 // Managed inputs are two short URLs. This bound also protects the generated flake comparison.
-DARWIN_MANAGED_INPUT_BYTES :: 16 * 1024
+MANAGED_INPUT_BYTES :: 16 * 1024
 
-darwin_cli_error :: proc(args: []string) -> string {
+cli_error :: proc(args: []string) -> string {
 	// A root process does not own the active person's Home Manager configuration.
 	if posix.getuid() == 0 do return "Open Socle from a normal macOS account."
 	if len(args) > 0 && (args[0] == "install" || args[0] == "helper") {
@@ -30,7 +30,7 @@ darwin_cli_error :: proc(args: []string) -> string {
 	return ""
 }
 
-darwin_fixture_start :: proc(args: []string) -> bool {
+fixture_start :: proc(args: []string) -> bool {
 	for arg in args {
 		if !strings.has_prefix(arg, "--home-test-revision=") do continue
 		if os.get_env(fixture.WINDOW_VARIABLE, context.temp_allocator) != "1" ||
@@ -50,7 +50,7 @@ darwin_fixture_start :: proc(args: []string) -> bool {
 }
 
 // Finder does not source the Nix profile. The profile paths also work with an empty PATH.
-darwin_nix_path :: proc(home, state, search_path: string, profiles := PROFILES) -> string {
+nix_path :: proc(home, state, search_path: string, profiles := PROFILES) -> string {
 	directories := collections.array_make(string, 0, context.temp_allocator)
 
 	for directory in strings.split_iterator(&search_path, ":") {
@@ -76,20 +76,20 @@ darwin_nix_path :: proc(home, state, search_path: string, profiles := PROFILES) 
 	return ""
 }
 
-darwin_nix :: proc() -> string {
+nix_executable :: proc() -> string {
 	if fixture.runtime_requested() do return fixture.runtime_nix()
 	home := os.get_env("HOME", context.temp_allocator)
-	return darwin_nix_path(home, darwin_state_directory(home), os.get_env("PATH", context.temp_allocator))
+	return nix_path(home, state_directory(home), os.get_env("PATH", context.temp_allocator))
 }
 
-darwin_state_directory :: proc(home: string) -> string {
+state_directory :: proc(home: string) -> string {
 	state := os.get_env("XDG_STATE_HOME", context.temp_allocator)
 	if !strings.has_prefix(state, "/") && strings.has_prefix(home, "/") { state = join(home, ".local", "state") }
 	return state
 }
 
 // Enable the features for this invocation. Do not edit the person's Nix configuration.
-darwin_nix_command :: proc(binary: string, args: []string) -> []string {
+nix_command :: proc(binary: string, args: []string) -> []string {
 	command := collections.array_make(string, len(args) + 2, context.temp_allocator)
 	if fixture.runtime_requested() {
 		root := os.get_env(fixture.ROOT_VARIABLE, context.temp_allocator)
@@ -114,8 +114,8 @@ darwin_nix_command :: proc(binary: string, args: []string) -> []string {
 	return collections.to_slice(&command)
 }
 
-darwin_home_profile :: proc(state, user, profiles: string) -> string {
-	if !darwin_home_name_valid(user) do return ""
+home_profile :: proc(state, user, profiles: string) -> string {
+	if !home_name_valid(user) do return ""
 	if strings.has_prefix(state, "/") {
 		folder := join(state, "nix", "profiles")
 		// A dangling profile still identifies the namespace of its surviving generations.
@@ -126,10 +126,10 @@ darwin_home_profile :: proc(state, user, profiles: string) -> string {
 	return join(profiles, "per-user", user)
 }
 
-darwin_profile_of :: proc() -> (string, string) {
+home_profile_location :: proc() -> (string, string) {
 	if fixture.runtime_requested() do return "", ""
-	state := darwin_state_directory(os.get_env("HOME", context.temp_allocator))
-	return darwin_home_profile(state, darwin_home_user(), PROFILES), "home-manager"
+	state := state_directory(os.get_env("HOME", context.temp_allocator))
+	return home_profile(state, home_user(), PROFILES), "home-manager"
 }
 
 machine_hostname :: proc() -> string {
@@ -137,24 +137,24 @@ machine_hostname :: proc() -> string {
 	return result.ok ?strings.trim_space(result.stdout): ""
 }
 
-darwin_home_user :: proc() -> string {
+home_user :: proc() -> string {
 	result := run({"/usr/bin/id", "-un"}, allocator = context.temp_allocator)
 	return result.ok ?strings.trim_space(result.stdout): ""
 }
 
-darwin_store_output :: proc(path: string) -> bool {
+store_output :: proc(path: string) -> bool {
 	prefix :: "/nix/store/"
 	return strings.has_prefix(path, prefix) && len(path) > len(prefix) &&
 	strings.index_any(path[len(prefix):], "/\\ \t\r\n") < 0 && filepath.normalize(path, context.temp_allocator) == path
 }
 
 // The folder becomes both an argv element and the path part of a Nix flake reference.
-darwin_folder_valid :: proc(folder: string) -> bool {
+folder_valid :: proc(folder: string) -> bool {
 	return strings.has_prefix(folder, "/") && folder != "/" && strings.index_any(folder, "#?%\\\x00\r\n") < 0
 }
 
 // These names are used as both a file name and a quoted Nix attribute name.
-darwin_home_name_valid :: proc(name: string) -> bool {
+home_name_valid :: proc(name: string) -> bool {
 	if name == "" do return false
 
 	for byte in transmute([]u8) name {
@@ -167,22 +167,22 @@ darwin_home_name_valid :: proc(name: string) -> bool {
 	return true
 }
 
-darwin_home_layer_matches :: proc(text, user, home: string) -> bool {
+home_layer_matches :: proc(text, user, home: string) -> bool {
 	layer := layer_parse(text)
 	defer layer_destroy(&layer)
-	return str(at(layer.tree, {"platform"})) == DARWIN_HOME_PLATFORM &&
+	return str(at(layer.tree, {"platform"})) == HOME_PLATFORM &&
 	str(layer_get(layer, {"home", "username"})) == user &&
 	str(layer_get(layer, {"home", "homeDirectory"})) == home
 }
 
 // Refuse external template inputs and Nix interpolation in a local path.
-darwin_home_inputs_valid :: proc(inputs: []Input) -> bool {
+home_inputs_valid :: proc(inputs: []Input) -> bool {
 	if len(inputs) != 2 || inputs[0].name != "nixpkgs" || inputs[1].name != "socle" do return false
 
 	for input, index in inputs {
 		expected := index == 0 ?NIXPKGS_URL: SOCLE_URL
 		if input.url == expected do continue
-		if !strings.has_prefix(input.url, "path:") || !darwin_folder_valid(input.url[len("path:"):]) ||
+		if !strings.has_prefix(input.url, "path:") || !folder_valid(input.url[len("path:"):]) ||
 		strings.index_any(input.url, "$\"\t") >= 0 do return false
 	}
 
@@ -190,7 +190,7 @@ darwin_home_inputs_valid :: proc(inputs: []Input) -> bool {
 }
 
 // Validate the owned files before using a named folder as a flake or as a write destination.
-darwin_managed_flake :: proc(folder: string) -> string {
+managed_flake :: proc(folder: string) -> string {
 	for directory in ([folder, join(folder, ".git"), join(folder, "socle")]) {
 		info, error := os.lstat(directory, context.temp_allocator)
 		if error != .None || info.type != .Directory {
@@ -200,13 +200,13 @@ darwin_managed_flake :: proc(folder: string) -> string {
 
 	for path in ([join(folder, "flake.nix"), join(folder, "socle", INPUTS_FILE)]) {
 		info, error := os.lstat(path, context.temp_allocator)
-		if error != .None || info.type != .Regular || info.size > DARWIN_MANAGED_INPUT_BYTES {
+		if error != .None || info.type != .Regular || info.size > MANAGED_INPUT_BYTES {
 			return "Restore the generated flake.nix and socle/inputs.json before continuing."
 		}
 	}
 
 	inputs := inputs_read(folder)
-	if !darwin_home_inputs_valid(inputs) {
+	if !home_inputs_valid(inputs) {
 		return "Use the two standard Socle inputs or absolute local sources. External template inputs are unavailable on macOS."
 	}
 	if read_text(join(folder, "flake.nix"), context.temp_allocator) != flake_text(inputs, context.temp_allocator) {
@@ -219,28 +219,28 @@ darwin_managed_flake :: proc(folder: string) -> string {
 	return ""
 }
 
-darwin_load_folder :: proc(load: ^Loaded) -> bool {
+load_folder :: proc(load: ^Loaded) -> bool {
 	load.target = .Home
 	free_str(load.host)
 	load.host = ""
 	home     := os.get_env("HOME", context.temp_allocator)
 	if load.pick {
 		free_str(load.folder)
-		load.folder = darwin_folder_valid(home) ?home_folder(): ""
+		load.folder = folder_valid(home) ?home_folder(): ""
 	} else if load.folder != "" {
 		absolute, err := os.absolute_path(load.folder, context.allocator)
 		free_str(load.folder)
 		load.folder = err == .None ?absolute: ""
 	}
 	load.state = .Failed
-	if !darwin_folder_valid(home) || !darwin_folder_valid(load.folder) {
+	if !folder_valid(home) || !folder_valid(load.folder) {
 		load.why = clone_str("Socle needs a valid home directory and configuration path without flake reference delimiters.")
 		return false
 	}
 	folder    := load.folder
 	root, err := os.lstat(folder, context.temp_allocator)
 	if err == .Not_Found {
-		if darwin_nix() == "" { load.why = clone_str(DARWIN_NIX_MISSING); return false }
+		if nix_executable() == "" { load.why = clone_str(NIX_MISSING); return false }
 		load.state = .Absent
 		return false
 	}
@@ -248,9 +248,9 @@ darwin_load_folder :: proc(load: ^Loaded) -> bool {
 		load.why = clone_str("Choose a configuration directory. The directory cannot be a symbolic link.")
 		return false
 	}
-	user, hostname := darwin_home_user(), machine_hostname()
+	user, hostname := home_user(), machine_hostname()
 	name := fmt.temp("{}@{}", user, hostname)
-	if !darwin_home_name_valid(user) || !darwin_home_name_valid(hostname) {
+	if !home_name_valid(user) || !home_name_valid(hostname) {
 		load.why = clone_str("The account or host name contains characters that Socle cannot use.")
 		return false
 	}
@@ -278,16 +278,16 @@ darwin_load_folder :: proc(load: ^Loaded) -> bool {
 		}
 	}
 
-	if why := darwin_managed_flake(folder); why != "" {
+	if why := managed_flake(folder); why != "" {
 		load.why = clone_str(why)
 		return false
 	}
-	if !darwin_home_layer_matches(read_text(layer, context.temp_allocator), user, home) {
+	if !home_layer_matches(read_text(layer, context.temp_allocator), user, home) {
 		load.why = clone_str("Choose an aarch64-darwin Home Manager configuration for this account and home directory.")
 		return false
 	}
-	if darwin_nix() == "" {
-		load.why = clone_str(DARWIN_NIX_MISSING)
+	if nix_executable() == "" {
+		load.why = clone_str(NIX_MISSING)
 		return false
 	}
 	if !load.trusted {
@@ -306,14 +306,14 @@ darwin_load_folder :: proc(load: ^Loaded) -> bool {
 }
 
 // Prepare the configuration beside the new folder, so a failed start leaves no partial configuration there.
-darwin_home_write :: proc(folder, template, user, home, hostname: string, inputs: []Input = {}) -> string {
-	if !darwin_folder_valid(folder) || !darwin_folder_valid(home) {
+home_write_new :: proc(folder, template, user, home, hostname: string, inputs: []Input = {}) -> string {
+	if !folder_valid(folder) || !folder_valid(home) {
 		return "Choose an absolute path for the home configuration."
 	}
-	if !darwin_home_name_valid(user) || !darwin_home_name_valid(hostname) {
+	if !home_name_valid(user) || !home_name_valid(hostname) {
 		return "The account or host name contains characters that Socle cannot use."
 	}
-	if len(inputs) > 0 && !darwin_home_inputs_valid(inputs) { return "The home needs two standard or local base inputs." }
+	if len(inputs) > 0 && !home_inputs_valid(inputs) { return "The home needs two standard or local base inputs." }
 	if !home_template_parent(template) { return "Choose a built-in home template." }
 	if _, err := os.lstat(folder, context.temp_allocator); err != .Not_Found {
 		return fmt.temp("{} already exists or cannot be checked", folder)
@@ -323,7 +323,7 @@ darwin_home_write :: proc(folder, template, user, home, hostname: string, inputs
 	temporary, err := os.make_directory_temp(parent, ".socle-", context.temp_allocator)
 	if err != .None { return fmt.temp("A temporary folder cannot be made in {}", parent) }
 	defer _ = os.remove_all(temporary)
-	if why := home_write_files(temporary, template, user, home, hostname, DARWIN_HOME_PLATFORM, inputs); why != "" { return why }
+	if why := home_write_files(temporary, template, user, home, hostname, HOME_PLATFORM, inputs); why != "" { return why }
 	// Pin the first inputs before Git records the baseline. Use a path flake so Nix cannot select a parent repository.
 	result := run({"nix", "flake", "lock", "path:."}, dir = temporary)
 	free_str(result.stdout)
@@ -345,8 +345,8 @@ darwin_home_write :: proc(folder, template, user, home, hostname: string, inputs
 }
 
 // Wait for saves and evaluation before restoring the recorded draft.
-darwin_discard_start :: proc(app: ^App) {
-	if darwin_home_busy(app) do return
+discard_start :: proc(app: ^App) {
+	if home_busy(app) do return
 	Discard :: struct { app: ^App, folder, error: string, eval_due_ms: f64 }
 	lost :: proc(data: rawptr) {
 		job := (^Discard)(data)
@@ -360,7 +360,7 @@ darwin_discard_start :: proc(app: ^App) {
 			job  := (^Discard)(data)
 			load := Loaded {folder = clone_str(job.folder), trusted = true}
 			defer { free_str(load.folder); free_str(load.host); free_str(load.why) }
-			if !darwin_load_folder(&load) {
+			if !load_folder(&load) {
 				job.error = clone_str(load.why != "" ?load.why: "The managed home is missing.")
 				return
 			}
@@ -371,7 +371,7 @@ darwin_discard_start :: proc(app: ^App) {
 			}
 			revision := strings.trim_space(head.stdout)
 			account  := home_draft_git(load.folder, {"show", fmt.temp("{}:socle/homes/{}.json", revision, load.host)})
-			if !account.ok || !darwin_home_layer_matches(account.stdout, darwin_home_user(), os.get_env("HOME", context.temp_allocator)) {
+			if !account.ok || !home_layer_matches(account.stdout, home_user(), os.get_env("HOME", context.temp_allocator)) {
 				job.error = clone_str("Git does not record a managed home for this account and home directory.")
 				return
 			}

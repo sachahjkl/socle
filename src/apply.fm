@@ -230,7 +230,7 @@ apply_fraction :: proc(app: ^App) -> f32 {
 apply_start :: proc(app: ^App) {
 	if apply_busy(app) do return
 	#if target.OS == .Darwin {
-		if app.load != .Ready || app.target != .Home || darwin_home_busy(app) || app.eval_due_ms != 0 || app.eval_error != "" do return
+		if app.load != .Ready || app.target != .Home || home_busy(app) || app.eval_due_ms != 0 || app.eval_error != "" do return
 	}
 	last_package := ""
 	if home_build_only(app) { last_package, app.apply.path = app.apply.path, "" }
@@ -479,7 +479,7 @@ build_work :: proc(data: rawptr) {
 	// (a flake in git sees only the files git knows: socle adds its own, and the person's code: README.md, "Subtleties")
 	#if target.OS == .Darwin {
 		if b.target != .Home { b.why = clone_str("Only Home Manager packages can be built on macOS."); return }
-		if why := darwin_managed_flake(b.folder); why != "" { b.why = clone_str(why); return }
+		if why := managed_flake(b.folder); why != "" { b.why = clone_str(why); return }
 	} else {
 		add := run({"git", "-C", b.folder, "add", "-A", "--", "socle", "custom", "flake.lock", "flake.nix"})
 		free_str(add.stdout); free_str(add.stderr)
@@ -493,7 +493,7 @@ build_work :: proc(data: rawptr) {
 	if r.ok {
 		b.path = clone_str(strings.trim_space(r.stdout))
 		#if target.OS == .Darwin {
-			if !darwin_store_output(b.path) || !os.is_file(join(b.path, "activate")) {
+			if !store_output(b.path) || !os.is_file(join(b.path, "activate")) {
 				b.why = clone_str("Nix did not return one Home Manager activation package.")
 			}
 		}
@@ -710,7 +710,7 @@ views_register_all :: proc(app: ^App) {
 			panel = {size_em = {32, 0}},
 			dialog = {width_em = 32}})
 	#if target.OS == .Darwin {
-		ui.view_register(vs, HOME_IMPORT_VIEW, darwin_home_import_view, {title = "Import a home template",
+		ui.view_register(vs, HOME_IMPORT_VIEW, home_import_view, {title = "Import a home template",
 				panel = {size_em = {32, 0}}, dialog = {width_em = 32}})
 	}
 }
@@ -774,7 +774,7 @@ review_view :: proc(v: ^ui.View, app: ^App) {
 		if ui.button("review_back", "Back").clicked { ui.view_end(v, ui.VIEW_CANCELLED) }
 		build_only := home_build_only(app)
 		disabled   := app.eval_error != "" || app.evaluating
-		#if target.OS == .Darwin { disabled ||= app.load != .Ready || darwin_home_busy(app) || app.eval_due_ms != 0 }
+		#if target.OS == .Darwin { disabled ||= app.load != .Ready || home_busy(app) || app.eval_due_ms != 0 }
 		if ui.button("review_go", build_only ?"Build package": "Prepare and apply", lucide.ARROW_RIGHT, { intent = .Primary, .disabled }).clicked {
 			ui.view_end(v, 0)
 			apply_start(app)

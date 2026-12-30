@@ -61,7 +61,7 @@ socle_prepare :: proc(p: toolbox.Project, release: bool = false) -> bool {
 
 socle_build :: proc(release: bool = false, debug: bool = false) -> bool {
 	p := project()
-	#if target.OS == .Darwin { return darwin_build(p, release, debug) }
+	#if target.OS == .Darwin { return build_application(p, release, debug) }
 	mode := release ?toolbox.Build_Mode.Release: toolbox.Build_Mode.Debug
 	_     = debug
 	if !socle_prepare(p, mode == .Release) do return false

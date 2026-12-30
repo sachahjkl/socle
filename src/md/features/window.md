@@ -30,6 +30,9 @@ unavailable, loading or building, or a dialog owns the window. An initial load h
 Help remains available without a configuration. It waits during a load, a build or a dialog.
 Check the current state and page ID when AppKit delivers a command. An evaluation can remove a page after
 the menu was shown. Publish the native menu when the evaluation, availability or current language changes.
+The main Host delivers each command between complete builds. Earlier input and evaluation replies can change
+which commands are valid. Later input sees the result of an accepted command.
+An unavailable page or unknown ID leaves later commands eligible. Closing the window retires its queue.
 
 Desktop choices share one card and one catalogue. Paravent appears first. It gets the same space as the other
 desktops so the page presents the choice without recommending one. A small preview sits beside the text, with their

@@ -95,7 +95,7 @@ home_search_close_fixture :: proc(test: ^testing.T, folder: string) {
 	blank :: proc(_: ^host.Host, _: host.Vec2) {}
 	if !testing.expect(test, host.host_open(&app.main, &app.shared,
 			{title = "Home search shutdown test", size = extent, headless = true}, blank)) do return
-	defer if app.main.win != nil { testing.expect(test, darwin_home_close(&app)) }
+	defer if app.main.win != nil { testing.expect(test, home_close(&app)) }
 	app.home_requests = home_requests_open(&app.main.state)
 	if !testing.expect(test, app.home_requests != nil) do return
 	index_need(&app, &app.catalogue, .Packages, fixture_command)
@@ -124,7 +124,7 @@ home_search_close_fixture :: proc(test: ^testing.T, folder: string) {
 
 	base.interface_thread_mark()
 	before := base.blocking_count_here()
-	if !testing.expect(test, darwin_home_close(&app)) { os.exit(1) }
+	if !testing.expect(test, home_close(&app)) { os.exit(1) }
 	testing.expect_value(test, base.blocking_count_here(), before)
 
 	Exited :: struct { test: ^testing.T, folder: string, parent, descendant: int }
@@ -157,7 +157,7 @@ darwin_home_nix_recovers_from_failed_spawn :: proc(test: ^testing.T) {
 	}
 	defer _ = os.remove_all(folder)
 	owner: Home_Requests
-	result := darwin_run_home_nix({join(folder, "missing-nix")}, folder, {owner = &owner})
+	result := run_home_nix({join(folder, "missing-nix")}, folder, {owner = &owner})
 	defer process.ran_destroy(&result)
 	testing.expect(test, !result.started && !result.ok && result.code == -1 && result.stderr != "")
 	testing.expect_value(test, sync.wait_group_count(&owner.nix_jobs), 0)
@@ -176,7 +176,7 @@ home_evaluation_close_fixture :: proc(test: ^testing.T) {
 		assert(bound > 0)
 		return false
 	}
-	if !testing.expect(test, !darwin_home_close(&refused, refuse)) do return
+	if !testing.expect(test, !home_close(&refused, refuse)) do return
 
 	folder, error := os.make_directory_temp("", "socle-shutdown-", context.temp_allocator)
 	if !testing.expect(test, error == .None) do return
@@ -215,7 +215,7 @@ home_evaluation_close_fixture :: proc(test: ^testing.T) {
 		testing.expect(test, window_discard_prepared(&app.devtools))
 		return
 	}
-	defer if app.main.win != nil { testing.expect(test, darwin_home_close(&app)) }
+	defer if app.main.win != nil { testing.expect(test, home_close(&app)) }
 	views_path := join(folder, "views.dat")
 	view_id :: "shutdown_test"
 	views := ui.state_views(&app.main.state)
@@ -241,7 +241,7 @@ home_evaluation_close_fixture :: proc(test: ^testing.T) {
 		job := (^Job)(data)
 		// Keep the stand-in Nix alive until close cancels it or the test process exits.
 		body :: `{ printf ready > "$1"; read -r ignored; } < "$2"`
-		result := darwin_run_home_nix({"/bin/sh", "-c", body, "fake-nix-evaluation", job.ready_path, job.guard_path},
+		result := run_home_nix({"/bin/sh", "-c", body, "fake-nix-evaluation", job.ready_path, job.guard_path},
 			job.folder, job.request)
 		process.ran_destroy(&result)
 	}
@@ -281,7 +281,7 @@ home_evaluation_close_fixture :: proc(test: ^testing.T) {
 	if !testing.expect(test, app.save_pending) do return
 	base.interface_thread_mark()
 	before := base.blocking_count_here()
-	if !testing.expect(test, darwin_home_close(&app)) { os.exit(1) }
+	if !testing.expect(test, home_close(&app)) { os.exit(1) }
 	testing.expect_value(test, base.blocking_count_here(), before)
 	testing.expect(test, app.main.win == nil && !app.save_pending && app.devtools == nil)
 	Saved :: struct { test: ^testing.T, app: ^App, views_path: string }

@@ -71,10 +71,10 @@ run :: proc(args: []string, dir: string = "", allocator: Allocator = context.all
 	command := args
 	#if target.OS == .Darwin {
 		if len(command) > 0 && command[0] == "nix" {
-			binary := darwin_nix()
-			if binary == "" { return { code = -1, stderr = clone_str(DARWIN_NIX_MISSING, allocator) } }
-			command = darwin_nix_command(binary, command)
-			if command == nil { return { code = -1, stderr = clone_str(DARWIN_FIXTURE_COMMAND_REFUSED, allocator) } }
+			binary := nix_executable()
+			if binary == "" { return { code = -1, stderr = clone_str(NIX_MISSING, allocator) } }
+			command = nix_command(binary, command)
+			if command == nil { return { code = -1, stderr = clone_str(FIXTURE_COMMAND_REFUSED, allocator) } }
 		}
 	}
 	return process.run(command, {.dir}, allocator)
@@ -135,9 +135,9 @@ run_lines :: proc(args: []string, dir: string, line: proc(user: rawptr, text: st
 	command := args
 	#if target.OS == .Darwin {
 		if len(command) > 0 && command[0] == "nix" {
-			binary := darwin_nix()
-			if binary == "" { r.stderr = clone_str(DARWIN_NIX_MISSING, allocator); return }
-			command = darwin_nix_command(binary, command)
+			binary := nix_executable()
+			if binary == "" { r.stderr = clone_str(NIX_MISSING, allocator); return }
+			command = nix_command(binary, command)
 		}
 	}
 	err_r, err_w, perr := process.pipe()

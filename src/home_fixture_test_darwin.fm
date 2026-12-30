@@ -75,12 +75,12 @@ home_manager_build_on_apple_silicon :: proc(test: ^testing.T) {
 	home := home_fixture_environment(test, root, "build")
 	if home == "" do return
 	folder := join(root, HOME_FIXTURE_FOLDER)
-	why    := darwin_home_write(folder, HOME_FIXTURE_TEMPLATE, HOME_FIXTURE_ACCOUNT, home, HOME_FIXTURE_HOST, inputs)
+	why    := home_write_new(folder, HOME_FIXTURE_TEMPLATE, HOME_FIXTURE_ACCOUNT, home, HOME_FIXTURE_HOST, inputs)
 	if !testing.expect(test, why == "", why) do return
 	lock := read_text(join(folder, "flake.lock"), context.temp_allocator)
 	if !testing.expect(test, lock != "") do return
 	owner := read_text(join(folder, "socle", "homes", HOME_FIXTURE_NAME + ".json"), context.temp_allocator)
-	if !testing.expect(test, darwin_home_layer_matches(owner, HOME_FIXTURE_ACCOUNT, home)) do return
+	if !testing.expect(test, home_layer_matches(owner, HOME_FIXTURE_ACCOUNT, home)) do return
 	head := home_draft_git(folder, {"rev-parse", "HEAD"})
 	if !testing.expect(test, head.ok, head.stderr) do return
 	draft_text := home_fixture_pending_draft(test, folder)
@@ -109,7 +109,7 @@ home_manager_build_on_apple_silicon :: proc(test: ^testing.T) {
 	build := alloc_clone(Build {folder = clone_str(folder), host = clone_str(HOME_FIXTURE_NAME), target = .Home})
 	defer build_lost(build)
 	build_work(build)
-	if !testing.expect(test, build.why == "" && darwin_store_output(build.path), build.why) do return
+	if !testing.expect(test, build.why == "" && store_output(build.path), build.why) do return
 	testing.expect(test, os.is_file(join(build.path, "activate")))
 	testing.expect(test, strings.trim_space(read_text(join(build.path, "socle-revision"), context.temp_allocator)) == revision)
 	testing.expect(test, home_draft_git(folder, {"rev-parse", "HEAD"}).stdout == head.stdout)
@@ -138,8 +138,8 @@ home_manager_prepare_installed_window_fixture :: proc(test: ^testing.T) {
 	if home == "" do return
 
 	folder       := join(root, HOME_FIXTURE_FOLDER)
-	person, host := darwin_home_user(), machine_hostname()
-	why := darwin_home_write(folder, HOME_FIXTURE_TEMPLATE, person, home, host, inputs)
+	person, host := home_user(), machine_hostname()
+	why := home_write_new(folder, HOME_FIXTURE_TEMPLATE, person, home, host, inputs)
 	if !testing.expect(test, why == "", why) do return
 	draft := home_fixture_pending_draft(test, folder)
 	if draft == "" do return

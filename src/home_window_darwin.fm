@@ -11,21 +11,21 @@ time :: #import "std:temporal"
 #import "trame:ui"
 lucide :: #import "trame:lucide"
 
-darwin_home_busy :: proc(app: ^App) -> bool {
+home_busy :: proc(app: ^App) -> bool {
 	return app.home_picking || app.loading || app.saving || app.evaluating || app.updating ||
 	apply_busy(app) || app.templates.saving || app.templates.linking ||
 	!index_idle(&app.catalogue) || !index_idle(&app.options_index)
 }
 
-darwin_home_clear_search :: proc(app: ^App) {
+home_clear_search :: proc(app: ^App) {
 	_ = index_drop(&app.catalogue)
 	_ = index_drop(&app.options_index)
 	free_str(app.option)
 	app.option = ""
-	darwin_home_clear_option_values(app)
+	home_clear_option_values(app)
 }
 
-darwin_home_clear_option_values :: proc(app: ^App) {
+home_clear_option_values :: proc(app: ^App) {
 	app.home_epoch += 1
 
 	for entry in app.option_values.entries {
@@ -40,11 +40,11 @@ darwin_home_clear_option_values :: proc(app: ^App) {
 	collections.clear(&app.option_asked)
 }
 
-darwin_home_reload :: proc(app: ^App) {
-	if !darwin_home_busy(app) { load_start(app) }
+home_reload :: proc(app: ^App) {
+	if !home_busy(app) { load_start(app) }
 }
 
-darwin_home_cancel_load :: proc(app: ^App) {
+home_cancel_load :: proc(app: ^App) {
 	if !app.loading || app.load != .Loading do return
 	app.load_revision += 1
 	home_requests_set_load(app.home_requests, app.load_revision)
@@ -55,8 +55,8 @@ darwin_home_cancel_load :: proc(app: ^App) {
 	host_settle(app)
 }
 
-darwin_home_open_folder :: proc(app: ^App, choose_file: bool = false) {
-	if darwin_home_busy(app) do return
+home_open_folder :: proc(app: ^App, choose_file: bool = false) {
+	if home_busy(app) do return
 	app.home_picking, app.home_picking_file = true, choose_file
 	kind: platform.File_Dialog_Kind         = .Folder
 	options := platform.File_Dialog {owner = app.main.win, title = "Open Home Configuration",
@@ -72,7 +72,7 @@ darwin_home_open_folder :: proc(app: ^App, choose_file: bool = false) {
 				ui.announce(&app.announcer, .Bad, "The folder picker could not be opened", "Try again.")
 			}
 			if result.status != .Chosen || len(result.paths) != 1 do return
-			if darwin_home_busy(app) {
+			if home_busy(app) {
 				ui.announce(&app.announcer, .Info, "Wait for Socle to finish", "Then choose the folder again.")
 				return
 			}
@@ -81,9 +81,9 @@ darwin_home_open_folder :: proc(app: ^App, choose_file: bool = false) {
 					ui.announce(&app.announcer, .Bad, "Choose the flake.nix file", "The file must belong to a managed home.")
 					return
 				}
-				darwin_home_select(app, filepath.parent(result.paths[0]))
+				home_select(app, filepath.parent(result.paths[0]))
 			} else {
-				darwin_home_select(app, result.paths[0])
+				home_select(app, result.paths[0])
 			}
 		}, app)
 }
@@ -103,7 +103,7 @@ window_discard_prepared :: proc(server: ^^devtools.Server) -> bool {
 	return true
 }
 
-darwin_home_close :: proc(app: ^App, run_shutdown: proc(work: proc(data: rawptr), data: rawptr, bound: time.Duration) -> bool = platform.run_shutdown) -> bool {
+home_close :: proc(app: ^App, run_shutdown: proc(work: proc(data: rawptr), data: rawptr, bound: time.Duration) -> bool = platform.run_shutdown) -> bool {
 	state := &app.main.state
 	devtools.stop_begin(app.devtools, state)
 	home_requests_close(app.home_requests, state)
@@ -145,8 +145,8 @@ darwin_home_close :: proc(app: ^App, run_shutdown: proc(work: proc(data: rawptr)
 		}, &shutdown, HOME_SHUTDOWN_BOUND)
 }
 
-darwin_home_select :: proc(app: ^App, folder: string) {
-	if darwin_home_busy(app) do return
+home_select :: proc(app: ^App, folder: string) {
+	if home_busy(app) do return
 	// Other workers own their path arguments. Discard the previous home's result and trust.
 	path := clone_str(folder)
 	free_str(app.folder)
@@ -161,21 +161,21 @@ darwin_home_select :: proc(app: ^App, folder: string) {
 	load_start(app)
 }
 
-darwin_home_trust_page :: proc(app: ^App, em: f32) {
+home_trust_page :: proc(app: ^App, em: f32) {
 	page_head("Open this home?", app.folder, em)
 	ui.spacer(ui.px(em))
 	weak("Nix evaluates the locked inputs and any custom Nix in this folder. Open it only if you trust them.", "home_trust")
 	ui.spacer(ui.px(em))
 	if ui.button("trust_home", "Open and evaluate", lucide.ARROW_RIGHT, { intent = .Primary, busy = app.loading }).clicked {
 		app.home_trusted = true
-		darwin_home_reload(app)
+		home_reload(app)
 	}
 }
 
 @(private = "file")
 Home_Finder_Reveal :: struct { app: ^App, path: string, found: bool }
 
-darwin_home_reveal :: proc(app: ^App, path: string) {
+home_reveal :: proc(app: ^App, path: string) {
 	if app.main.win == nil || platform.is_offscreen(app.main.win) || path == "" do return
 	lost :: proc(data: rawptr) {
 		job := (^Home_Finder_Reveal)(data)

@@ -121,7 +121,6 @@ build :: proc(h: ^host.Host, size: host.Vec2) {
 	if _, ended := ui.view_ended(ui.state_views(&app.main.state), COMPARISON_VIEW); ended {
 		comparison_cancel(&app.comparison)
 	}
-	#if target.OS == .Darwin { darwin_menu_input(app) }
 	ui.next({width = ui.fill(), height = ui.fill(), axis = .Y})
 	if ui.column(id = "###app") {
 		top_bar(app, em, size.x)
@@ -150,7 +149,7 @@ build :: proc(h: ^host.Host, size: host.Vec2) {
 							case home_build_only(app) && app.templates.linking:
 								page_head("Reading the home template", "", em)
 							case app.load == .Untrusted:
-								#if target.OS == .Darwin { darwin_home_trust_page(app, em) }
+								#if target.OS == .Darwin { home_trust_page(app, em) }
 							case app.load == .Absent: setup_page(app, em)
 							case !ready && app.load == .Failed: failed_page(app, em)
 							case !ready: loading_page(app, em)
@@ -210,7 +209,7 @@ top_bar :: proc(app: ^App, em, width: f32) {
 	search_disabled := false
 	#if target.OS == .Darwin {
 		hint, tip       = "Search settings", ui.command_tip(SETTINGS_SEARCH)
-		search_disabled = !darwin_menu_pages_available(app)
+		search_disabled = !menu_pages_available(app)
 		if !native_caption && ui.command_pressed(SETTINGS_SEARCH, search_disabled) {
 			settings_search_open(app)
 		}
@@ -375,7 +374,7 @@ changes_bar :: proc(app: ^App, em: f32) {
 			}
 			if !build_only || app.changes.count > 0 {
 				discard_disabled := false
-				#if target.OS == .Darwin { discard_disabled = darwin_home_busy(app) }
+				#if target.OS == .Darwin { discard_disabled = home_busy(app) }
 				if ui.button("changes_discard", "Discard", o = { face = ui.Button_Face.Ghost, disabled = discard_disabled }).clicked { draft_discard(app) }
 				ui.spacer(ui.px(em * 0.5))
 			}
@@ -389,7 +388,7 @@ changes_bar :: proc(app: ^App, em: f32) {
 // The draft brought back to the committed layer, and the lock to the committed one.
 draft_discard :: proc(app: ^App) {
 	#if target.OS == .Darwin {
-		if home_build_only(app) { darwin_discard_start(app); return }
+		if home_build_only(app) { discard_start(app); return }
 	}
 	layer_destroy(&app.draft)
 	app.draft = layer_clone(app.committed)

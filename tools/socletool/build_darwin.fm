@@ -5,7 +5,7 @@ fmt :: #import "std:format"
 #import "std:strings"
 toolbox :: #import "trame:toolbox"
 
-darwin_build :: proc(project: toolbox.Project, release, debug: bool) -> bool {
+build_application :: proc(project: toolbox.Project, release, debug: bool) -> bool {
 	if !toolbox.program_build({ .project }, release = release, debug = debug) do return false
 	version      := toolbox.project_version(project)
 	output, code := toolbox.capture({project.program, "--version"})

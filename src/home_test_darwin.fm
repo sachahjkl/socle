@@ -14,7 +14,7 @@ home_macos_refuses_or_cancels_a_load_without_waiting_for_a_reply :: proc(test: ^
 	app.home_requests, app.loading, app.load = &owner, true, .Loading
 	reading := app.load_revision
 	home_requests_set_load(&owner, reading)
-	darwin_home_cancel_load(&app)
+	home_cancel_load(&app)
 	testing.expect(test, !home_requests_load_current(&owner, reading))
 	testing.expect(test, !app.loading && app.load == .Failed)
 	cancelled := app.load_error
@@ -29,7 +29,7 @@ darwin_nix_resolution_uses_executable_files_and_profile_fallbacks :: proc(test: 
 	defer _ = os.remove_all(root)
 	home, state, profiles := join(root, "home"), join(root, "state"), join(root, "profiles")
 	search := join(root, "bin")
-	testing.expect(test, darwin_nix_path(home, state, ".::relative", profiles) == "")
+	testing.expect(test, nix_path(home, state, ".::relative", profiles) == "")
 
 	// Each file stands in for a Nix installation. No file is executed by this test.
 	home\  _bin := join(home, ".nix-profile", "bin")
@@ -45,11 +45,11 @@ darwin_nix_resolution_uses_executable_files_and_profile_fallbacks :: proc(test: 
 		}
 	}
 
-	testing.expect(test, darwin_nix_path(home, state, search, profiles) == join(home_bin, "nix"))
-	testing.expect(test, darwin_nix_path("", state, search, profiles) == join(state_bin, "nix"))
-	testing.expect(test, darwin_nix_path("", "", search, profiles) == join(default_bin, "nix"))
+	testing.expect(test, nix_path(home, state, search, profiles) == join(home_bin, "nix"))
+	testing.expect(test, nix_path("", state, search, profiles) == join(state_bin, "nix"))
+	testing.expect(test, nix_path("", "", search, profiles) == join(default_bin, "nix"))
 	if !testing.expect(test, os.chmod(join(search, "nix"), { .Read_User, .Execute_User }) == .None) do return
-	testing.expect(test, darwin_nix_path(home, state, search, profiles) == join(search, "nix"))
+	testing.expect(test, nix_path(home, state, search, profiles) == join(search, "nix"))
 }
 
 @(test)
@@ -58,7 +58,7 @@ darwin_home_creation_leaves_an_existing_directory_alone :: proc(test: ^testing.T
 	if !testing.expect(test, err == .None) do return
 	defer _ = os.remove_all(root)
 	// Refuse before invoking Git, even when the directory is empty.
-	why := darwin_home_write(root, "socle#home-minimal", "ada", "/Users/ada", "mac")
+	why := home_write_new(root, "socle#home-minimal", "ada", "/Users/ada", "mac")
 	testing.expect(test, why != "")
 	entries, read_error := os.read_directory(root, context.temp_allocator)
 	testing.expect(test, read_error == .None && len(entries) == 0)
@@ -69,7 +69,7 @@ darwin_nix_command_passes_the_installable_as_one_argument :: proc(test: ^testing
 	// Spaces in both paths must survive. No shell is needed to invoke Nix.
 	binary :: "/temporary/Nix profile/bin/nix"
 	installable :: "/temporary/Home draft#homeConfigurations.\"ada@mac\".activationPackage"
-	argv := darwin_nix_command(binary, {"nix", "build", installable})
+	argv := nix_command(binary, {"nix", "build", installable})
 	want := [binary, "--extra-experimental-features", "nix-command flakes", "build", installable]
 	if !testing.expect(test, len(argv) == len(want)) do return
 
@@ -84,18 +84,18 @@ darwin_home_rejects_foreign_accounts_platforms_and_paths :: proc(test: ^testing.
 	layer := home_configuration_layer(user, home, "aarch64-darwin")
 	defer layer_destroy(&layer)
 	text := layer_text(layer, context.temp_allocator)
-	testing.expect(test, darwin_home_layer_matches(text, user, home))
-	testing.expect(test, !darwin_home_layer_matches(text, "alex", home))
-	testing.expect(test, !darwin_home_layer_matches(text, user, "/Users/alex"))
+	testing.expect(test, home_layer_matches(text, user, home))
+	testing.expect(test, !home_layer_matches(text, "alex", home))
+	testing.expect(test, !home_layer_matches(text, user, "/Users/alex"))
 	other := home_configuration_layer(user, home, "")
 	defer layer_destroy(&other)
-	testing.expect(test, !darwin_home_layer_matches(layer_text(other, context.temp_allocator), user, home))
-	testing.expect(test, !darwin_home_name_valid("../ada"))
-	testing.expect(test, !darwin_folder_valid("/temporary/socle#other"))
-	testing.expect(test, !darwin_folder_valid("relative"))
-	testing.expect(test, darwin_folder_valid("/temporary/Home draft"))
-	testing.expect(test, !darwin_store_output("/nix/store/../activate"))
-	testing.expect(test, !darwin_store_output("/nix/store/first\n/nix/store/second"))
+	testing.expect(test, !home_layer_matches(layer_text(other, context.temp_allocator), user, home))
+	testing.expect(test, !home_name_valid("../ada"))
+	testing.expect(test, !folder_valid("/temporary/socle#other"))
+	testing.expect(test, !folder_valid("relative"))
+	testing.expect(test, folder_valid("/temporary/Home draft"))
+	testing.expect(test, !store_output("/nix/store/../activate"))
+	testing.expect(test, !store_output("/nix/store/first\n/nix/store/second"))
 }
 
 @(test)
@@ -109,13 +109,13 @@ home_macos_accepts_only_the_generated_flake_and_base_inputs :: proc(test: ^testi
 	if !testing.expect(test, os.make_directory_all(join(folder, ".git")) == .None) do return
 	// This test validates only the file shape. Nix does not read this placeholder.
 	lock := join(folder, "flake.lock")
-	testing.expect(test, darwin_managed_flake(folder) != "")
+	testing.expect(test, managed_flake(folder) != "")
 	if !testing.expect(test, os.write_entire_file(lock, transmute([]u8) FIXTURE_INITIAL_LOCK) == .None) do return
-	testing.expect(test, darwin_managed_flake(folder) == "")
+	testing.expect(test, managed_flake(folder) == "")
 	flake  := join(folder, "flake.nix")
 	inputs := join(folder, "socle", INPUTS_FILE)
 	if !testing.expect(test, os.write_entire_file(flake, transmute([]u8) "not Socle's flake") == .None) do return
-	testing.expect(test, darwin_managed_flake(folder) != "")
+	testing.expect(test, managed_flake(folder) != "")
 
 	for sources in ([][]Input {
 			{{"nixpkgs", NIXPKGS_URL}, {"socle", SOCLE_URL}, {"extra", "github:fixture/custom"}},
@@ -124,6 +124,6 @@ home_macos_accepts_only_the_generated_flake_and_base_inputs :: proc(test: ^testi
 		}) {
 		if !testing.expect(test, os.write_entire_file(flake, transmute([]u8) flake_text(sources, context.temp_allocator)) == .None &&
 			os.write_entire_file(inputs, transmute([]u8) inputs_text(sources, context.temp_allocator)) == .None) do return
-		testing.expect(test, darwin_managed_flake(folder) != "")
+		testing.expect(test, managed_flake(folder) != "")
 	}
 }
