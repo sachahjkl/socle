@@ -5,6 +5,7 @@ window job uses that image and proves that a private installation opens a truste
 in Overview. It requires the readiness marker from
 [the loaded Home window](../features/home-window.md) as well as Trame's visible frame and clean process exit.
 The capture is kept for inspection of the heading and pending settings bar.
+Both jobs use Trame's direct Metal renderer. A visible startup window alone cannot establish that Home Manager evaluated the draft.
 
 Only a disposable, offline Apple Silicon runner can use either real fixture. Its administrator provisions the
 inputs, an unprivileged fixture login and a private store at the real `/nix/store`. A rooted local store keeps
