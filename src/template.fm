@@ -196,10 +196,8 @@ json_merge :: proc(base, over: json.Value) -> json.Value {
 	return b
 }
 
-// The template written in `dir` (a new git repository). "" or what went wrong.
-template_export :: proc(dir: string, e: Template_Export) -> string {
-	if os.exists(dir) { return fmt.temp("{} exists already", dir) }
-	if os.make_directory_all(dir) != .None { return fmt.temp("{} cannot be made", dir) }
+// The same data files serve flake exports and local home templates.
+template_documents :: proc(e: Template_Export) -> (metadata, layer_text_value: string) {
 	meta := json_obj_make(context.temp_allocator)
 	json_obj_set(&meta, "title", json.String(e.title))
 	json_obj_set(&meta, "description", json.String(e.description))
@@ -211,10 +209,18 @@ template_export :: proc(dir: string, e: Template_Export) -> string {
 	json_obj_set(&tree, "socle", json.Integer(1))
 	json_obj_set(&tree, "values", e.values)
 	layer := Layer {.tree}
+	return meta_text, layer_text(layer, context.temp_allocator)
+}
+
+// The template written in `dir` (a new git repository). "" or what went wrong.
+template_export :: proc(dir: string, e: Template_Export) -> string {
+	if os.exists(dir) { return fmt.temp("{} exists already", dir) }
+	if os.make_directory_all(dir) != .None { return fmt.temp("{} cannot be made", dir) }
+	meta_text, layer := template_documents(e)
 	writes := [4][2]string {
 		{join(dir, "flake.nix"), fmt.temp(TEMPLATE_FLAKE, e.name, e.name)},
 		{join(dir, "template.json"), meta_text},
-		{join(dir, "layer.json"), layer_text(layer, context.temp_allocator)},
+		{join(dir, "layer.json"), layer},
 		{join(dir, "README.md"), fmt.temp(TEMPLATE_README, e.title, e.description, e.name)},
 	}
 

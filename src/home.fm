@@ -80,7 +80,12 @@ Home_Start :: struct { app: ^App, folder, template, why: string }
 home_setup_start :: proc(app: ^App, ref: string) {
 	if app.loading do return
 	app.loading = true
-	ui.task(&app.main.state, proc(d: rawptr) {
+	lost :: proc(d: rawptr) {
+		h := (^Home_Start)(d)
+		free_str(h.folder); free_str(h.template); free_str(h.why)
+		memory.free(h)
+	}
+	if !ui.task(&app.main.state, proc(d: rawptr) {
 			h        := (^Home_Start)(d)
 			home_dir := os.get_env("HOME", context.temp_allocator)
 			why: string
@@ -98,8 +103,13 @@ home_setup_start :: proc(app: ^App, ref: string) {
 			app := h.app
 			app.loading = false
 			if h.why != "" { ui.announce(&app.announcer, .Bad, "Your home could not be started", h.why, stays = true) }
-			else { load_start(app) }
-			free_str(h.folder); free_str(h.template); free_str(h.why)
-			memory.free(h)
-		}, alloc_clone(Home_Start { .app, folder = clone_str(app.folder), template = clone_str(ref) }), proc(d: rawptr) { memory.free((^Home_Start)(d)) })
+			else {
+				#if target.OS == .Darwin { app.home_trusted = true }
+				load_start(app)
+			}
+			lost(d)
+		}, alloc_clone(Home_Start {.app, folder = clone_str(app.folder), template = clone_str(ref)}), lost) {
+		app.loading = false
+		ui.announce(&app.announcer, .Bad, "Your home could not be started", "Try again.", stays = true)
+	}
 }

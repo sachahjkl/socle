@@ -229,8 +229,12 @@ apply_fraction :: proc(app: ^App) -> f32 {
 // The review accepted: the stage that prepares the new system.
 apply_start :: proc(app: ^App) {
 	if apply_busy(app) do return
-	if home_build_only(app) && (app.load != .Ready || app.target != .Home || app.loading || app.updating || app.saving || app.evaluating || app.eval_due_ms != 0 || app.eval_error != "") do return
-	apply_reset(app, {stage = .Preparing, now = app.apply.now, started_ms = ui.now_ms(), summary = summary_of(app)})
+	#if target.OS == .Darwin {
+		if app.load != .Ready || app.target != .Home || darwin_home_busy(app) || app.eval_due_ms != 0 || app.eval_error != "" do return
+	}
+	last_package := ""
+	if home_build_only(app) { last_package, app.apply.path = app.apply.path, "" }
+	apply_reset(app, {stage = .Preparing, now = app.apply.now, started_ms = ui.now_ms(), summary = summary_of(app), path = last_package})
 	build_log_clear(&app.apply.log)
 	if app.source == .Demo do return
 	job := alloc_clone(Build {
@@ -321,7 +325,8 @@ apply_built :: proc(app: ^App, path: string) {
 	app.apply.path = clone_str(path)
 	if home_build_only(app) {
 		app.apply.stage = .Idle
-		ui.announce(&app.announcer, .Good, "Home Manager package built", "Find its path on Overview.")
+		app.page        = .Overview
+		ui.announce(&app.announcer, .Good, "Home Manager package built", "The active home has not changed.")
 		return
 	}
 	app.apply.stage, app.apply.started_ms = .Starting, ui.now_ms()
@@ -369,7 +374,8 @@ apply_failed :: proc(app: ^App, why: string) {
 	app.apply.stage = .Idle
 	free_str(app.apply.failure)
 	app.apply.failure = clone_str(why)
-	ui.announce(&app.announcer, .Bad, "The new version was not applied", why, stays = true)
+	title := home_build_only(app) ?"The Home Manager package could not be built": "The new version was not applied"
+	ui.announce(&app.announcer, .Bad, title, why, stays = true)
 }
 
 // The version is kept (or set for the next start): the folder commits the layers; the history shows it first.
@@ -420,6 +426,10 @@ apply_finished :: proc(app: ^App, at_boot: bool, why: string) {
 }
 
 current_number :: proc(app: ^App) -> int {
+	if home_build_only(app) {
+		running := running_generation(app)
+		return running != nil ?running.number: 0
+	}
 	sl := collections.to_slice(&app.generations)
 
 	for g in sl { if g.running do return g.number }
@@ -455,11 +465,11 @@ Build_Post :: struct {
 @(private = "file")
 BUILD_PROGRESS_INTERVAL :: 100 * time.Millisecond
 
-build_arguments :: proc(folder, host: string, kind: Target, no_write_lock: bool) -> []string {
+build_arguments :: proc(folder, host: string, kind: Target, locked: bool) -> []string {
 	installable := kind == .Home ?fmt.temp("{}#homeConfigurations.\"{}\".activationPackage", folder, host): fmt.temp("{}#nixosConfigurations.{}.config.system.build.toplevel", folder, host)
 	arguments   := collections.array_make(string, 0, context.temp_allocator)
 	_ = collections.append_slice(&arguments, []string {"nix", "build", "--no-link", "--print-out-paths", "--no-warn-dirty"})
-	if no_write_lock { _ = collections.append(&arguments, "--no-write-lock-file") }
+	if locked { _ = collections.append(&arguments, "--no-update-lock-file") }
 	_ = collections.append_slice(&arguments, []string {"--log-format", "internal-json", "-v", installable})
 	return collections.to_slice(&arguments)
 }
@@ -467,28 +477,25 @@ build_arguments :: proc(folder, host: string, kind: Target, no_write_lock: bool)
 build_work :: proc(data: rawptr) {
 	b := (^Build)(data)
 	// (a flake in git sees only the files git knows: socle adds its own, and the person's code: README.md, "Subtleties")
-	add: Ran
 	#if target.OS == .Darwin {
-		add = run({"git", "-C", b.folder, "add", "--", "flake.lock", "socle/system.json"})
-		if !add.ok {
-			b.why = fmt.to_string("Git could not stage the draft and lock file: {}", strings.trim_space(add.stderr))
-			free_str(add.stdout); free_str(add.stderr)
-			return
-		}
+		if b.target != .Home { b.why = clone_str("Only Home Manager packages can be built on macOS."); return }
+		if why := darwin_managed_flake(b.folder); why != "" { b.why = clone_str(why); return }
 	} else {
-		add = run({"git", "-C", b.folder, "add", "-A", "--", "socle", "custom", "flake.lock", "flake.nix"})
+		add := run({"git", "-C", b.folder, "add", "-A", "--", "socle", "custom", "flake.lock", "flake.nix"})
+		free_str(add.stdout); free_str(add.stderr)
 	}
-	free_str(add.stdout); free_str(add.stderr)
 	b.log.keep_lines = true
 	nix_log_init(&b.log)
 	directory := ""
 	#if target.OS == .Darwin { directory = b.folder }
-	arguments := build_arguments(b.folder, b.host, b.target, no_write_lock = target.OS == .Darwin)
+	arguments := build_arguments(b.folder, b.host, b.target, locked = target.OS == .Darwin)
 	r         := run_lines(arguments, directory, build_line, b)
 	if r.ok {
 		b.path = clone_str(strings.trim_space(r.stdout))
 		#if target.OS == .Darwin {
-			if !darwin_store_output(b.path) { b.why = clone_str("Nix did not return one activation package path.") }
+			if !darwin_store_output(b.path) || !os.is_file(join(b.path, "activate")) {
+				b.why = clone_str("Nix did not return one Home Manager activation package.")
+			}
 		}
 	} else {
 		msg := nix_log_errors(&b.log)
@@ -702,6 +709,10 @@ views_register_all :: proc(app: ^App) {
 	ui.view_register(vs, EXPORT_VIEW, export_view, ui.View_Options {title = "Save as a template", icon = lucide.SAVE,
 			panel = {size_em = {32, 0}},
 			dialog = {width_em = 32}})
+	#if target.OS == .Darwin {
+		ui.view_register(vs, HOME_IMPORT_VIEW, darwin_home_import_view, {title = "Import a home template",
+				panel = {size_em = {32, 0}}, dialog = {width_em = 32}})
+	}
 }
 
 review_open :: proc(app: ^App) {
@@ -710,10 +721,18 @@ review_open :: proc(app: ^App) {
 }
 
 @(private = "file")
+// The comparison view shows the full diff. Keep the summary short enough to draw each frame.
+HOME_REVIEW_ROWS :: 20
+
 review_view :: proc(v: ^ui.View, app: ^App) {
 	em      := ui.font_size()
 	changes := collections.to_slice(&app.changes)
 	if ui.dialog_body("review_body") {
+		if home_build_only(app) && len(changes) == 0 { weak("No pending settings or input changes.", "home_no_changes") }
+		if home_build_only(app) && len(changes) > HOME_REVIEW_ROWS {
+			weak(fmt.temp("Showing the first {} changes. Compare settings to read the full draft diff.", HOME_REVIEW_ROWS), "home_review_limit")
+			changes = changes[:HOME_REVIEW_ROWS]
+		}
 		if ui.button("review_compare", "Compare settings").clicked {
 			ui.view_open(ui.state_views(&app.main.state), COMPARISON_VIEW, app)
 		}
@@ -735,7 +754,7 @@ review_view :: proc(v: ^ui.View, app: ^App) {
 		if app.eval_error != "" {
 			ui.spacer(ui.px(em * 0.8))
 			note_well("eval", lucide.ALERT_TRIANGLE, .Red, "The settings do not evaluate", app.eval_error, em)
-		} else if changes_restart(app) {
+		} else if !home_build_only(app) && changes_restart(app) {
 			ui.spacer(ui.px(em * 0.8))
 			note_well("restart", lucide.ALERT_TRIANGLE, .Yellow, "The session restarts", "A new desktop closes the open apps. Save your work first, or apply at the next start.", em)
 		}
@@ -754,7 +773,8 @@ review_view :: proc(v: ^ui.View, app: ^App) {
 	if ui.dialog_buttons("review_buttons") {
 		if ui.button("review_back", "Back").clicked { ui.view_end(v, ui.VIEW_CANCELLED) }
 		build_only := home_build_only(app)
-		disabled   := app.eval_error != "" || app.evaluating || (build_only && (app.saving || app.eval_due_ms != 0 || app.loading || app.updating))
+		disabled   := app.eval_error != "" || app.evaluating
+		#if target.OS == .Darwin { disabled ||= app.load != .Ready || darwin_home_busy(app) || app.eval_due_ms != 0 }
 		if ui.button("review_go", build_only ?"Build package": "Prepare and apply", lucide.ARROW_RIGHT, { intent = .Primary, .disabled }).clicked {
 			ui.view_end(v, 0)
 			apply_start(app)

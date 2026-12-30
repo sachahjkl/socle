@@ -2,6 +2,7 @@
 
 #import "std:os"
 #import "std:testing"
+#import "trame:testkit"
 
 // Use a private repository with a small stand-in for the lock Nix supplies during setup.
 FIXTURE_INITIAL_LOCK :: "{\"nodes\":{},\"root\":\"initial\"}\n"
@@ -11,6 +12,30 @@ FIXTURE\       _LAYER :: "socle/system.json"
 FIXTURE_PENDING_LAYER :: "{\"draft\":true}\n"
 FIXTURE_CUSTOM :: "custom/local.nix"
 FIXTURE_CUSTOM_TEXT :: "{ ... }: { }\n"
+
+@(test)
+home_draft_close_writes_the_latest_pending_snapshot :: proc(test: ^testing.T) {
+	_ = testkit.run_worker(test, proc(data: rawptr) { check_pending_draft_save((^testing.T)(data)) }, test)
+}
+
+@(private = "file")
+check_pending_draft_save :: proc(test: ^testing.T) {
+	folder, error := os.make_directory_temp("", "socle-close-draft-", context.temp_allocator)
+	if !testing.expect(test, error == .None) do return
+	defer _ = os.remove_all(folder)
+	if !testing.expect(test, os.make_directory_all(join(folder, "socle")) == .None) do return
+	app := App {.folder, draft = layer_parse(FIXTURE_PENDING_LAYER), save_pending = true}
+	defer layer_destroy(&app.draft)
+	path := join(folder, FIXTURE_LAYER)
+	previous :: "{\"draft\":false}\n"
+	if !testing.expect(test, os.write_entire_file(path, transmute([]u8) previous) == .None) do return
+
+	save_finish_pending(&app)
+	testing.expect(test, !app.save_pending)
+	contents := read_text(path, context.temp_allocator)
+	testing.expect(test, contents == layer_text(app.draft, context.temp_allocator))
+	testing.expect(test, contents != previous)
+}
 
 write_home_fixture :: proc(test: ^testing.T, folder: string, locked: bool) -> bool {
 	// The account and path are labels in the layer. The fixture never accesses that home directory.
@@ -25,6 +50,11 @@ write_home_fixture :: proc(test: ^testing.T, folder: string, locked: bool) -> bo
 
 @(test)
 home_discard_restores_recorded_lock_and_settings_only :: proc(test: ^testing.T) {
+	_ = testkit.run_worker(test, proc(data: rawptr) { check_discard_recorded_draft((^testing.T)(data)) }, test)
+}
+
+@(private = "file")
+check_discard_recorded_draft :: proc(test: ^testing.T) {
 	folder, error := os.make_directory_temp("", "socle-discard-", context.temp_allocator)
 	if !testing.expect(test, error == .None) do return
 	defer _ = os.remove_all(folder)
@@ -35,7 +65,7 @@ home_discard_restores_recorded_lock_and_settings_only :: proc(test: ^testing.T) 
 		if !testing.expect(test, os.write_entire_file(join(folder, value[0]), transmute([]u8) value[1]) == .None) do return
 	}
 
-	// Build can stage the draft. Discard must restore the index as well as the worktree.
+	// Discard restores the index as well as the worktree if someone stages the draft.
 	if !testing.expect(test, home_draft_git(folder, { "add", "--", FIXTURE_LOCK, FIXTURE_LAYER, FIXTURE_CUSTOM }).ok) do return
 	why := home_restore_recorded_draft(folder, "HEAD")
 	testing.expect(test, why == "", why)
@@ -49,6 +79,11 @@ home_discard_restores_recorded_lock_and_settings_only :: proc(test: ^testing.T) 
 
 @(test)
 home_discard_preserves_a_lock_with_no_recorded_baseline :: proc(test: ^testing.T) {
+	_ = testkit.run_worker(test, proc(data: rawptr) { check_discard_without_lock((^testing.T)(data)) }, test)
+}
+
+@(private = "file")
+check_discard_without_lock :: proc(test: ^testing.T) {
 	folder, error := os.make_directory_temp("", "socle-legacy-home-", context.temp_allocator)
 	if !testing.expect(test, error == .None) do return
 	defer _ = os.remove_all(folder)
@@ -72,6 +107,11 @@ home_discard_preserves_a_lock_with_no_recorded_baseline :: proc(test: ^testing.T
 
 @(test)
 home_discard_refuses_an_untracked_replacement_at_a_recorded_path :: proc(test: ^testing.T) {
+	_ = testkit.run_worker(test, proc(data: rawptr) { check_discard_untracked_replacement((^testing.T)(data)) }, test)
+}
+
+@(private = "file")
+check_discard_untracked_replacement :: proc(test: ^testing.T) {
 	folder, error := os.make_directory_temp("", "socle-user-lock-", context.temp_allocator)
 	if !testing.expect(test, error == .None) do return
 	defer _ = os.remove_all(folder)
@@ -93,6 +133,11 @@ home_discard_refuses_an_untracked_replacement_at_a_recorded_path :: proc(test: ^
 
 @(test)
 home_discard_refuses_a_symbolic_link_at_a_recorded_path :: proc(test: ^testing.T) {
+	_ = testkit.run_worker(test, proc(data: rawptr) { check_discard_symbolic_link((^testing.T)(data)) }, test)
+}
+
+@(private = "file")
+check_discard_symbolic_link :: proc(test: ^testing.T) {
 	folder, error := os.make_directory_temp("", "socle-linked-lock-", context.temp_allocator)
 	if !testing.expect(test, error == .None) do return
 	defer _ = os.remove_all(folder)
@@ -109,6 +154,11 @@ home_discard_refuses_a_symbolic_link_at_a_recorded_path :: proc(test: ^testing.T
 
 @(test)
 home_discard_does_not_use_a_parent_repository :: proc(test: ^testing.T) {
+	_ = testkit.run_worker(test, proc(data: rawptr) { check_discard_parent_repository((^testing.T)(data)) }, test)
+}
+
+@(private = "file")
+check_discard_parent_repository :: proc(test: ^testing.T) {
 	folder, error := os.make_directory_temp("", "socle-foreign-home-", context.temp_allocator)
 	if !testing.expect(test, error == .None) do return
 	defer _ = os.remove_all(folder)

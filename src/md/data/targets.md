@@ -15,29 +15,37 @@ A NixOS machine has both: the system target, and a home target for each person w
 The Apple Silicon program uses Trame's AppKit window and Metal renderer. It opens only local Home Manager
 configurations for the current account and records `aarch64-darwin` in each new home layer. A named folder for
 NixOS, Linux or another account must fail before Socle evaluates its flake.
+Opening a different folder requires confirmation before Nix can read its dependencies or custom modules. The folder
+must contain the generated flake, its two base inputs and a lock. A deliberate command-line launch can confirm this
+trust for the named folder. Reload reads from disk and keeps the selected folder.
 
 Finder does not load shell profiles. Resolve Nix on a worker from the Nix profile locations and absolute PATH
 entries. Run the selected binary with fixed arguments. Enable flakes for those commands without changing Nix
 configuration. If Nix is absent, give the prerequisite before offering to create a folder.
 
-The review builds an activation package and reports its path. It leaves the draft pending and never runs the
-package. The person applies or returns to a generation from their own terminal. The program can read the home
-profile for history, but does not delete generations or collect the store on macOS.
+The review builds an activation package from tracked settings, with no change to the lock or Git index.
+Finder can reveal the result. The build leaves the draft pending and never runs the package. History prefers the
+Home Manager profile under the person's state directory. A custom XDG state directory still permits the legacy
+per-user profile when there is no current profile in that directory. Offline fixtures skip history entirely.
+The person uses Terminal to apply or return to a generation.
 
 Creating a home uses a new folder. Publish it only after Git records its initial files in a temporary sibling
 folder. Resolve and record the first `flake.lock` there so Discard has the same baseline for settings and inputs.
 If locking fails, the destination stays absent. An existing managed home keeps its platform and account.
-The window can choose templates already in the flake. Import and export stay outside this path.
-Custom Nix has the same trust rules as on Linux.
+The gallery selects built-in templates. A local import reads only `template.json` and `layer.json`, with no Nix
+evaluation of the template folder. It merges settings into the draft and can select a built-in home parent.
+Review and Discard use the same draft as an edit from a form. Export saves the draft's shareable settings and
+built-in parent; it omits identity, account settings and custom Nix. It publishes a new folder without replacement.
 
-Apple Silicon CI checks Nix discovery and the Home Manager command with private fixtures, then verifies a window
-from the installed disk image without requiring Nix. The shared command test uses a generated home without Nix.
+The installed app check without Nix is separate from the loaded-window check with real Nix and a private home.
+The loaded-window check requires readiness from the rendered Overview.
+See [Installed Home window](../infrastructure/installed-home-window.md).
 
-The real build check is separate and opt-in. It needs Apple Silicon, an existing Nix store and the local fixture
+The real build check is separate and opt-in. It needs Apple Silicon, a dedicated local Nix store and the local fixture
 inputs. It creates a new managed home and lock through the same code as the window. It evaluates a pending draft
 and checks that its revision reaches the Home Manager activation package. It runs with a temporary home and checkout.
-It never starts the window or reads Home Manager profiles. Use a runner without network access so a missing input
-or build dependency fails without a fetch. See [Development](../../../docs/development.md#home-manager-build-check).
+It never starts the window or reads Home Manager profiles. It uses the same offline store policy as the window check.
+See [Development](../../../docs/development.md#home-manager-build-check).
 
 ## One library, one model per target
 

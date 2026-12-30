@@ -1,0 +1,38 @@
+#module socle
+
+#import "std:os"
+#import "std:testing"
+fixture :: #import "../tools/socletool/fixture"
+
+@(test)
+home_macos_profile_prefers_custom_state_and_falls_back_to_legacy :: proc(test: ^testing.T) {
+	root := os.make_directory_temp("/private/tmp", "socle-profile-test-", context.temp_allocator) or {
+		testing.expect(test, false, "Cannot create the synthetic profile directory.")
+		return
+	}
+	defer _ = os.remove_all(root)
+	state    := join(root, "custom-state")
+	profiles := join(root, "profiles")
+	legacy   := join(profiles, "per-user", "fixture")
+	modern   := join(state, "nix", "profiles")
+	if !testing.expect(test, os.make_directory_all(legacy) == .None && os.make_directory_all(modern) == .None) do return
+	testing.expect_value(test, darwin_home_profile(state, "fixture", profiles), legacy)
+	testing.expect_value(test, darwin_home_profile(state, "../other", profiles), "")
+	if !testing.expect(test, os.symlink("home-manager-7-link", join(modern, "home-manager")) == .None) do return
+	testing.expect_value(test, darwin_home_profile(state, "fixture", profiles), modern)
+}
+
+@(test)
+home_macos_fixture_refuses_nix_and_history_without_isolation :: proc(test: ^testing.T) {
+	// A partial fixture request must not turn into a normal personal session.
+	variable :: fixture.MODE_VARIABLE
+	previous := os.get_env(variable, context.temp_allocator)
+	defer if previous == "" { _ = os.unset_env(variable) } else { _ = os.set_env(variable, previous) }
+	if !testing.expect(test, os.set_env(variable, "invalid-fixture-mode") == .None) do return
+	testing.expect_value(test, darwin_nix(), "")
+	profiles, name := profile_of(.Home)
+	testing.expect(test, profiles == "" && name == "")
+	testing.expect(test, !darwin_fixture_start({"--home-test-revision=example"}))
+	if !testing.expect(test, os.set_env(variable, "window") == .None) do return
+	testing.expect(test, darwin_nix_command("/synthetic/nix", {"nix", "build"}) == nil)
+}

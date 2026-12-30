@@ -1,0 +1,67 @@
+#module socle
+
+time :: #import "std:temporal"
+#import "std:testing"
+#import "trame:base"
+#import "trame:devtools"
+#import "trame:platform"
+#import "trame:tasks"
+#import "trame:ui"
+
+@(test)
+home_devtools_headless_start_and_shutdown :: proc(test: ^testing.T) {
+	run_headless_fixture(test, "home_devtools_headless_start_and_shutdown", check_devtools_headless_shutdown)
+}
+
+@(private = "file")
+check_devtools_headless_shutdown :: proc(test: ^testing.T) {
+	app := open({args = {"--demo"}, headless = true})
+	if !testing.expect(test, app != nil) do return
+	defer {
+		base.interface_thread_mark()
+		before := base.blocking_count_here()
+		testing.expect(test, close(app))
+		testing.expect(test, !ui.chore_submit(proc(_: rawptr) {}, nil))
+		testing.expect_value(test, base.blocking_count_here(), before)
+	}
+	testing.expect(test, platform.is_offscreen(app.main.win))
+	#if #config(TRAME_DEVTOOLS, #config(DEBUG, false) || #config(TEST, false)) {
+		if !testing.expect(test, app.devtools != nil) do return
+	} else {
+		testing.expect(test, app.devtools == nil)
+	}
+	// Let the chore publish its disabled phase. Its wake only announces completion.
+	LIMIT :: 3 * time.Second
+	start := time.monotonic_now()
+
+	for devtools.start_status(app.devtools) == .Pending {
+		remaining := LIMIT - time.monotonic_since(start)
+		if remaining <= 0 do break
+		_ = platform.poll_events(app.main.win, true, max(1, int(time.duration_milliseconds(remaining))))
+	}
+
+	testing.expect_value(test, devtools.start_status(app.devtools), devtools.Start_Status.Disabled)
+	frame(app)
+}
+
+@(test)
+window_failed_open_drains_prepared_devtools :: proc(test: ^testing.T) {
+	run_headless_fixture(test, "window_failed_open_drains_prepared_devtools", check_prepared_devtools_shutdown)
+}
+
+@(private = "file")
+check_prepared_devtools_shutdown :: proc(test: ^testing.T) {
+	startup: Window_Startup
+	if !testing.expect(test, tasks.run_startup(window_prepare, &startup) && startup.ready) do return
+	#if #config(TRAME_DEVTOOLS, #config(DEBUG, false) || #config(TEST, false)) {
+		testing.expect_value(test, devtools.start_status(startup.server), devtools.Start_Status.Pending)
+	} else {
+		testing.expect(test, startup.server == nil)
+	}
+	base.interface_thread_mark()
+	before := base.blocking_count_here()
+	if !testing.expect(test, window_discard_prepared(&startup.server)) do return
+	testing.expect(test, startup.server == nil)
+	testing.expect(test, !ui.chore_submit(proc(_: rawptr) {}, nil))
+	testing.expect_value(test, base.blocking_count_here(), before)
+}

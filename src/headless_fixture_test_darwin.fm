@@ -1,0 +1,62 @@
+#module socle
+
+fmt :: #import "std:format"
+#import "std:os"
+#import "std:strings"
+time :: #import "std:temporal"
+#import "std:testing"
+#import "trame:process"
+#import "trame:testkit"
+
+@(private)
+run_headless_fixture :: proc(test: ^testing.T, name: string, work: proc(test: ^testing.T)) {
+	child_variable :: "SOCLE_TEST_HEADLESS_CHILD"
+	if os.get_env(child_variable, context.temp_allocator) == name {
+		if !testing.expect(test, os.get_env("TRAME_DEVTOOLS", context.temp_allocator) == "", "Unset TRAME_DEVTOOLS.") do return
+		work(test)
+		return
+	}
+
+	// Shutdown pumps AppKit on the main thread. A separate process gives startup a fresh main thread.
+	Fixture :: struct { test: ^testing.T, name: string }
+	fixture := Fixture {.test, .name}
+	_ = testkit.run_worker(test, proc(data: rawptr) {
+			fixture := (^Fixture)(data)
+			test    := fixture.test
+			executable := os.executable_path(context.temp_allocator) or {
+				testing.expect(test, false, "Cannot locate the test executable.")
+				return
+			}
+			folder, error := os.make_directory_temp("", "socle-headless-", context.temp_allocator)
+			if !testing.expect_value(test, error, os.Error.None) do return
+			defer _ = os.remove_all(folder)
+
+			// Keep the child's test count separate from the suite's count. Keep stderr visible.
+			output_path        := join(folder, "stdout")
+			output, open_error := os.create(output_path)
+			if !testing.expect_value(test, open_error, os.Error.None) do return
+			defer _ = os.close(output)
+			child, spawn_error := process.start({
+					command = {executable},
+					env = {fmt.temp("{}={}", child_variable, fixture.name), fmt.temp("{}={}", testing.TEST_FILTER_VARIABLE, fixture.name),
+						fmt.temp("HOME={}", folder), fmt.temp("TMPDIR={}", folder), fmt.temp("XDG_CONFIG_HOME={}", folder),
+						fmt.temp("XDG_DATA_HOME={}", folder), fmt.temp("XDG_CACHE_HOME={}", folder), fmt.temp("XDG_STATE_HOME={}", folder),
+						fmt.temp("XDG_RUNTIME_DIR={}", folder)},
+					stdout = output, stderr = os.stderr,
+					kill_tree = true,
+				}, independent = true)
+			if !testing.expect_value(test, spawn_error, os.Error.None) do return
+			defer _ = os.process_close(&child)
+
+			execution_limit :: 90 * time.Second // Cover one session barrier and both bounded shutdown phases.
+			state, wait_error := os.process_wait(&child, execution_limit)
+			if wait_error != .None {
+				_ = os.process_kill(&child)
+				reap_limit :: time.Second // Let the kernel report the killed child as exited.
+				_ = os.process_wait(&child, reap_limit)
+			}
+			text := strings.trim_space(read_text(output_path, context.temp_allocator))
+			testing.expectf(test, wait_error == .None && state.exited && state.exit_code == 0 &&
+				text == "PASS 1 FAIL 0 TOTAL 1", "Headless fixture result ({}, exit {}): {}", wait_error, state.exit_code, text)
+		}, &fixture)
+}

@@ -1,0 +1,133 @@
+#module socletool
+
+fmt :: #import "std:format"
+#import "std:os"
+filepath :: #import "std:path"
+#import "std:strings"
+time :: #import "std:temporal"
+#import "std:testing"
+toolbox :: #import "trame:toolbox"
+fixture :: #import "fixture"
+
+installed_window_darwin :: proc(args: []string) -> (why: string) {
+	allocator := context.temp_allocator
+	if os.get_env(fixture.WINDOW_VARIABLE, allocator) != "1" || os.get_env("GITHUB_ACTIONS", allocator) != "true" ||
+	os.get_env("RUNNER_OS", allocator) != "macOS" || os.get_env("RUNNER_ENVIRONMENT", allocator) != "self-hosted" {
+		return "set SOCLE_OFFLINE_WINDOW_FIXTURE=1 only on a disposable offline self-hosted macOS runner with a dedicated local Nix store"
+	}
+	if os.get_env("TRAME_DEVTOOLS", allocator) != "" do return "disable TRAME_DEVTOOLS before the installed window test"
+	nix_bin   := os.get_env(fixture.NIX_BIN_VARIABLE, allocator)
+	isolation := os.get_env(fixture.ISOLATION_VARIABLE, allocator)
+	store     := os.get_env(fixture.STORE_VARIABLE, allocator)
+	if why = fixture.prerequisite_error(isolation, store, nix_bin); why != "" do return
+	nixpkgs := os.get_env(fixture.NIXPKGS_VARIABLE, allocator)
+	socle   := os.get_env(fixture.SOCLE_VARIABLE, allocator)
+	if !fixture.inputs_valid(nixpkgs, socle) do return "supply canonical local Nixpkgs and Socle flakes and the Socle lock"
+	if !strings.has_suffix(args[0], ".dmg") || !strings.has_suffix(args[1], ".png") {
+		return "supply a Socle disk image and a new .png destination"
+	}
+	image := os.canonical_path(args[0], allocator) or { return "cannot resolve the disk image" }
+	if !os.is_file(image) do return "the disk image is not a regular file"
+	screenshot := os.absolute_path(args[1], allocator) or { return "cannot resolve the screenshot destination" }
+	if _, error := os.lstat(screenshot, allocator); error != .Not_Found {
+		return "the screenshot destination must be a new file"
+	}
+	fixture_test := os.canonical_path(args[2], allocator) or { return "cannot resolve the fixture test binary" }
+	if !os.is_file(fixture_test) do return "the fixture test binary is not a regular file"
+
+	root := os.make_directory_temp("/private/tmp", "socle-home-window-*", allocator) or {
+		return "cannot create the private window fixture"
+	}
+	defer {
+		// If detach failed, do not traverse the remaining mount point.
+		if _, status := os.lstat(filepath.join(root, "volume", allocator = allocator), allocator); status != .Not_Found {
+			fmt.eprintln("installed-window: kept the installation directory at {}", root)
+		} else if os.remove_all(root) != .None {
+			if why != "" { fmt.eprintln("installed-window: {}", why) }
+			why = fmt.temp("cannot remove the private fixture at {}", root)
+		}
+	}
+	bundle := filepath.join(root, "Socle.app", allocator = allocator)
+	if why = installed_window_install(image, root, bundle); why != "" do return
+	// Keep the preparation log outside the empty directory required by the fixture test.
+	fixture_root := filepath.join(root, "fixture", allocator = allocator)
+	if os.make_directory(fixture_root) != .None do return "cannot create the empty fixture directory"
+	log := filepath.join(root, "preparation.log", allocator = allocator)
+	if why = installed_window_prepare(fixture_test, fixture_root, log, nix_bin, nixpkgs, socle); why != "" do return
+	revision := os.read_entire_file(filepath.join(fixture_root, "fixture-home-revision", allocator = allocator), allocator) or {
+		return "the fixture did not provide its pending Home revision"
+	}
+	SHA256_HEX_LENGTH :: 64
+	if len(revision) != SHA256_HEX_LENGTH do return "the fixture provided an invalid pending Home revision"
+	home_draft := filepath.join(fixture_root, "Home draft", allocator = allocator)
+	if !os.is_dir(home_draft) do return "the fixture did not create its managed Home Manager folder"
+	environment := fixture.environment(fixture_root, nix_bin, "window", launch_only = true)
+	if environment == nil do return "cannot prepare the fixture environment"
+	return toolbox.window_test(bundle, screenshot, {fmt.temp("--folder={}", home_draft), "--trust-home", "--page=overview",
+			fmt.temp("--home-test-revision={}", string(revision))},
+		require_ready = true, environment = environment)
+}
+
+@(private = "file")
+installed_window_install :: proc(image, root, bundle: string) -> (why: string) {
+	// Bound each disk image operation, including cleanup after a failed attach.
+	DISK_IMAGE_TOOL :: "/usr/bin/hdiutil"
+	DISK_IMAGE_LIMIT :: 2 * time.Minute
+	mount := filepath.join(root, "volume", allocator = context.temp_allocator)
+	if os.make_directory(mount) != .None do return "cannot prepare the disk image mount point"
+	attached := false
+	defer {
+		// If attach failed partway, removing an empty mount directory is safe.
+		if !attached {
+			if status := os.remove(mount); status != .None && status != .Not_Found { attached = true }
+		}
+		if attached && !toolbox.run({ DISK_IMAGE_TOOL, "detach", "-force", mount }, { limit = DISK_IMAGE_LIMIT }) {
+			if why != "" { fmt.eprintln("installed-window: {}", why) }
+			why = "cannot detach the disk image"
+		} else if attached {
+			if status := os.remove(mount); status != .None && status != .Not_Found { why = "cannot remove the mount point" }
+		}
+	}
+	if !toolbox.run({ DISK_IMAGE_TOOL, "verify", image }, { limit = DISK_IMAGE_LIMIT }) do return "cannot verify the disk image"
+	if !toolbox.run({ DISK_IMAGE_TOOL, "attach", "-readonly", "-nobrowse", "-noautoopen", "-mountpoint", mount, image },
+		{limit = DISK_IMAGE_LIMIT}) do return "cannot mount the disk image"
+	attached = true
+	source  := filepath.join(mount, "Socle.app", allocator = context.temp_allocator)
+	if !toolbox.run({ "/usr/bin/ditto", source, bundle }, { limit = DISK_IMAGE_LIMIT }) do return "cannot install Socle.app"
+	if !toolbox.run({ DISK_IMAGE_TOOL, "detach", mount }, { limit = DISK_IMAGE_LIMIT }) do return "cannot detach the disk image"
+	attached = false
+	if !toolbox.run({ "/usr/bin/codesign", "--verify", "--deep", "--strict", bundle }, { limit = DISK_IMAGE_LIMIT }) {
+		return "the installed bundle has an invalid signature"
+	}
+	return ""
+}
+
+@(private = "file")
+installed_window_prepare :: proc(binary, fixture_root, log, nix_bin, nixpkgs, socle: string) -> string {
+	// Locking local inputs can copy their source trees into the prepared store.
+	FIXTURE_LIMIT :: 120 * time.Second
+	TEST_NAME :: "home_manager_prepare_installed_window_fixture"
+	command := []string {
+		"/usr/bin/env", "-i", "PATH=/usr/bin:/bin",
+		fixture.ISOLATION_VARIABLE + "=" + fixture.ISOLATION_VALUE, fixture.STORE_VARIABLE + "=" + fixture.STORE,
+		fmt.temp("{}={}", fixture.NIX_BIN_VARIABLE, nix_bin), fmt.temp("{}={}", fixture.NIXPKGS_VARIABLE, nixpkgs),
+		fmt.temp("{}={}", fixture.SOCLE_VARIABLE, socle),
+		fmt.temp("SOCLE_FIXTURE_WINDOW_ROOT={}", fixture_root), testing.TEST_FILTER_VARIABLE + "=" + TEST_NAME, binary,
+	}
+	output_file := os.open(log, { .Write, .Create, .Trunc }) or { return "cannot open the fixture preparation log" }
+	child, start_error := os.process_start({
+			.command, working_dir = fixture_root, stdin = os.null_file, stdout = output_file, stderr = output_file,
+			kill_tree = true,
+		})
+	_ = os.close(output_file)
+	if start_error != .None do return "cannot start the fixture test"
+	state, wait_error := os.process_wait(&child, FIXTURE_LIMIT)
+	close_error       := os.process_close(&child)
+	output := os.read_entire_file(log, context.temp_allocator) or { return "cannot read fixture preparation output" }
+	_       = os.write_standard_output(string(output))
+	if wait_error == .Timeout do return "fixture preparation exceeded its time limit"
+	if wait_error != .None || close_error != .None || !toolbox.succeeded(state) || !installed_window_fixture_passed(string(output)) {
+		return "fixture preparation did not pass exactly one test; verify the offline store, Nix and both local inputs"
+	}
+	return ""
+}

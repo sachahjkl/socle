@@ -101,6 +101,7 @@ These tests come before any window, because each one can break the design:
   values data can hold and which ones go to `custom/`
 - [features/window.md](features/window.md): the pages, the bar of changes, the words that the window uses for Nix's
   concepts
+- [features/home-window.md](features/home-window.md): the loaded Home frame, request ownership and native shutdown
 - [features/installer.md](features/installer.md): the install from the live image, the disk, the hardware, the first
   start
 - [features/region.md](features/region.md): the time zone, the language and the keyboard after the install: why they
@@ -109,5 +110,7 @@ These tests come before any window, because each one can break the design:
   nix-output-monitor), the command line
 - [infrastructure/helper.md](infrastructure/helper.md): the root service, its verbs, its checks, polkit, the switch
   that outlives the window
+- [infrastructure/installed-home-window.md](infrastructure/installed-home-window.md): the disk image checks and
+  the private Home draft used by the installed bundle
 - [infrastructure/debug-panels.md](infrastructure/debug-panels.md): the debug panels, one per state machine; values
   watched where a change would lie, acts that simulate through the real paths, the demo's own simulations

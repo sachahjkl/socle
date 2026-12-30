@@ -603,6 +603,15 @@ changes_update :: proc(app: ^App) {
 		_ = collections.append(&app.changes, Change {clone_str(page), text, restart})
 	}
 
+	// Darwin reviews the lock itself: a changed input can keep the same timestamp.
+	if home_build_only(app) {
+
+		if app.home_lock_changed {
+			_ = collections.append(&app.changes, {clone_str("Updates"), clone_str("The input lock differs from Git."), false})
+		}
+		return
+	}
+
 	// the update of a source: a newer lock than the committed one
 	for entry in app.lock_now.entries {
 		if entry.state != .Occupied do continue

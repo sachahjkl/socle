@@ -29,8 +29,8 @@ home_fixture_plans_activation_package :: proc(test: ^testing.T) {
 	testing.expect(test, str(layer_get(layer, {"home", "username"})) == "fixture")
 	testing.expect(test, str(layer_get(layer, {"home", "homeDirectory"})) == directory)
 
-	arguments := build_arguments(folder, HOME_FIXTURE_NAME, .Home, no_write_lock = true)
-	want := ["nix", "build", "--no-link", "--print-out-paths", "--no-warn-dirty", "--no-write-lock-file",
+	arguments := build_arguments(folder, HOME_FIXTURE_NAME, .Home, locked = true)
+	want := ["nix", "build", "--no-link", "--print-out-paths", "--no-warn-dirty", "--no-update-lock-file",
 		"--log-format", "internal-json", "-v", fmt.temp("{}#homeConfigurations.\"fixture@mac\".activationPackage", folder)]
 	if !testing.expect(test, len(arguments) == len(want)) do return
 

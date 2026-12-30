@@ -1,0 +1,138 @@
+#module socle
+
+#import "std:collections"
+#import "std:encoding/json"
+fmt :: #import "std:format"
+#import "std:os"
+#import "std:strings"
+
+// A portable home template contains switches and package names. Bound local imports before parsing.
+HOME_TEMPLATE_BYTES :: 64 * 1024
+// Keep titles short enough for a folder name and the import review.
+HOME_TEMPLATE_TITLE_BYTES :: 120
+HOME_TEMPLATE_METADATA :: "template.json"
+HOME_TEMPLATE_LAYER :: "layer.json"
+
+home_template_parent :: proc(ref: string) -> bool {
+	if ref == "" do return true
+	gallery := templates_of(.Home, context.temp_allocator)
+
+	for entry in collections.to_slice(&gallery) {
+		if entry.ref == ref && !entry.code do return true
+	}
+
+	return false
+}
+
+// Only import settings that cannot embed commands, files, account data or Nix modules.
+home_template_settings :: proc(source: json.Value) -> json.Object {
+	values := json_obj_make(context.temp_allocator)
+
+	for section in (["socle", "programs"]) {
+		tree, object := at(source, {section}).(json.Object)
+		if !object do continue
+		accepted := json_obj_make(context.temp_allocator)
+
+		for entry in json.object_entries(&tree) {
+			if entry.state != .Occupied do continue
+			group, is_group := entry.value.(json.Object)
+			if !is_group do continue
+			if section == "socle" && entry.key != "packages" && entry.key != "unfree" && entry.key != "base" do continue
+			settings := json_obj_make(context.temp_allocator)
+
+			for setting in json.object_entries(&group) {
+				if setting.state != .Occupied do continue
+				if section == "programs" && setting.key != "enable" do continue
+				if section == "socle" && entry.key == "base" &&
+				setting.key != "enable" && setting.key != "nh" && setting.key != "outputMonitor" do continue
+				if value, boolean := setting.value.(json.Boolean); boolean { json_obj_set(&settings, setting.key, value) }
+			}
+
+			if json.object_len(&settings) > 0 { json_obj_set(&accepted, entry.key, settings) }
+		}
+
+		if json.object_len(&accepted) > 0 { json_obj_set(&values, section, accepted) }
+	}
+
+	return values
+}
+
+@(private = "file")
+home_template_document :: proc(folder, name: string) -> json.Value {
+	path        := join(folder, name)
+	info, error := os.lstat(path, context.temp_allocator)
+	if error != .None || info.type != .Regular || info.size > HOME_TEMPLATE_BYTES do return nil
+	value, parse_error := json.parse(read_text(path, context.temp_allocator), allocator = context.temp_allocator)
+	return parse_error.kind == .None ?value: nil
+}
+
+// Fold the template into a copy of the draft. The source folder is never passed to Nix.
+home_template_import :: proc(folder: string, draft: Layer) -> (merged: Layer, title, why: string) {
+	info, error := os.lstat(folder, context.temp_allocator)
+	if error != .None || info.type != .Directory { return {}, "", "Choose a local template directory, not a symbolic link." }
+	metadata := home_template_document(folder, HOME_TEMPLATE_METADATA)
+	document := home_template_document(folder, HOME_TEMPLATE_LAYER)
+	title     = str(at(metadata, {"title"}))
+	if str(at(metadata, { "target" })) != "home" || title == "" || len(title) > HOME_TEMPLATE_TITLE_BYTES {
+		return {}, "", "Choose a home template with a readable template.json and a title."
+	}
+	version, version_ok := at(document, {"socle"}).(json.Integer)
+	source, object      := at(document, {"values"}).(json.Object)
+	if !version_ok || version != 1 || !object {
+		return {}, "", "The template needs a readable version 1 layer.json with settings."
+	}
+	parent_value := at(metadata, {"parent"})
+	parent       := str(parent_value)
+	if parent_value != nil {
+		#partial switch value in parent_value {
+		case json.Null, json.String:
+		case: return {}, "", "The template's parent must be a built-in home template."
+		}
+	}
+	if !home_template_parent(parent) {
+		return {}, "", "The template's parent must be a built-in home template."
+	}
+	values := home_template_settings(source)
+	if !json_equal(values, source) {
+		return {}, "", "This template contains settings other than portable package and program switches."
+	}
+
+	// Merge in temporary memory because json_merge reuses the values in both objects.
+	base, _ := json.clone(draft.tree, context.temp_allocator)
+	root, _ := base.(json.Object)
+	if settings := json_obj_get_ptr(&root, "values"); settings != nil {
+		settings^ = json_merge(settings^, values)
+	} else { json_obj_set(&root, "values", values) }
+	if parent != "" { json_obj_set(&root, "template", json.String(parent)) }
+	tree, clone_error := json.clone(root)
+	if clone_error != nil { return {}, "", "Socle could not prepare the template." }
+	return {.tree}, title, ""
+}
+
+home_template_export :: proc(parent, title, description: string, draft: Layer) -> (folder, why: string) {
+	if len(title) > HOME_TEMPLATE_TITLE_BYTES || len(description) > HOME_TEMPLATE_BYTES {
+		return "", "Use a shorter title or description."
+	}
+	name := template_name(title)
+	if name == "" || !strings.has_prefix(parent, "/") { return "", "Choose an absolute folder and give the template a title." }
+	info, error := os.lstat(parent, context.temp_allocator)
+	if error != .None || info.type != .Directory { return "", "Choose a local directory, not a symbolic link." }
+	ref := layer_template(draft)
+	if !home_template_parent(ref) { return "", "Select a built-in home template before exporting." }
+
+	destination := join(parent, name)
+	temporary, temp_error := os.make_directory_temp(parent, ".socle-template-", context.temp_allocator)
+	if temp_error != .None { return "", "Socle could not create a temporary folder at this location." }
+	defer _ = os.remove_all(temporary)
+	meta, layer := template_documents({.name, .title, .description, target = .Home, parent = ref,
+			values = home_template_settings(at(draft.tree, {"values"}))})
+	if len(meta) > HOME_TEMPLATE_BYTES || len(layer) > HOME_TEMPLATE_BYTES {
+		return "", "The template is too large to share as a local folder."
+	}
+	if os.write_entire_file(join(temporary, HOME_TEMPLATE_METADATA), transmute([]u8) meta) != .None ||
+	os.write_entire_file(join(temporary, HOME_TEMPLATE_LAYER), transmute([]u8) layer) != .None {
+		return "", "Socle could not write the template."
+	}
+	if os.rename_new(temporary, destination) != .None { return "", fmt.temp("Socle could not publish {}. Choose another title or folder.", destination) }
+	return destination, ""
+}

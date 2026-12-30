@@ -5,11 +5,28 @@
 time :: #import "std:temporal"
 #import "std:testing"
 #import "trame:font"
+#import "trame:tasks"
 #import "trame:ui"
 
 // Bound failures without requiring a fixed delay or a real Nix child.
 @(private = "file")
 HOME_REQUEST_TEST_BOUND :: 5 * time.Second
+
+@(test)
+darwin_home_requests_refuse_unavailable_and_closed_owners :: proc(test: ^testing.T) {
+	closed := Home_Requests {closed = true}
+	disposals: int
+	work :: proc(_: rawptr) { panic("A refused home request ran.") }
+
+	done :: proc(_: rawptr, _: u64) { panic("A refused home request delivered a reply.") }
+
+	lost :: proc(data: rawptr) { (^int)(data)^ += 1 }
+	testing.expect(test, !home_request_submit(nil, work, done, &disposals, lost))
+	testing.expect(test, !home_request_submit(&closed, work, done, &disposals, lost))
+	testing.expect(test, !home_request_submit(&closed, work, done, nil, lost))
+	testing.expect_value(test, disposals, 2)
+	testing.expect_value(test, closed.references, 0)
+}
 
 @(private = "file")
 Home_Request_Test :: struct {
@@ -50,7 +67,8 @@ darwin_home_requests_outlive_the_closed_window :: proc(test: ^testing.T) {
 	defer font.destroy(&fonts)
 	ui.init(&state, &fonts, &theme)
 	owner := home_requests_open(&state)
-	job   := memory.new(Home_Request_Test) or_else nil
+	defer home_requests_release(owner)
+	job := memory.new(Home_Request_Test) or_else nil
 	if !testing.expect(test, job != nil) { home_requests_close(owner, &state); ui.destroy(&state); return }
 	submitted := home_request_submit(owner, proc(data: rawptr) {
 			running := (^Home_Request_Test)(data)
@@ -75,4 +93,53 @@ darwin_home_requests_outlive_the_closed_window :: proc(test: ^testing.T) {
 		testing.expect(test, !job.done)
 		memory.free(job)
 	}
+}
+
+@(test)
+home_request_reply_survives_a_full_post_queue :: proc(test: ^testing.T) {
+	fonts: font.State
+	theme: ui.Theme
+	state: ui.State
+	font.init(&fonts)
+	defer font.destroy(&fonts)
+	ui.init(&state, &fonts, &theme)
+	defer ui.destroy(&state)
+	// Fill the whole ring and forbid overflow from ordinary, unreserved posts.
+	post_capacity :: 2
+	ui.post_configure(&state, post_capacity, .Fail)
+	ignored :: proc(_: rawptr, _: u64) {}
+
+	for _ in 0..<post_capacity {
+		if !testing.expect(test, ui.post(&state, ignored)) do return
+	}
+
+	owner := home_requests_open(&state)
+	if !testing.expect(test, owner != nil) do return
+	defer home_requests_release(owner)
+	defer home_requests_close(owner, &state)
+	Reply :: struct { worked, delivered, lost: bool }
+	Work :: struct { pool: tasks.Pool, accepted: Reply }
+	request := memory.new(Work) or_else nil
+	if !testing.expect(test, request != nil) do return
+	// Only the submission and its reply need room.
+	worker_count :: 1
+	submission_capacity :: 1
+	tasks.start(&request.pool, {threads = worker_count, .submission_capacity})
+	refused: Reply
+	work :: proc(data: rawptr) { (^Reply)(data).worked = true }
+
+	done :: proc(data: rawptr, _: u64) { (^Reply)(data).delivered = true }
+
+	lost :: proc(data: rawptr) { (^Reply)(data).lost = true }
+	testing.expect(test, !home_request_submit(owner, work, done, &refused, lost, queue = nil))
+	testing.expect(test, refused.lost && !refused.worked && !refused.delivered)
+	submitted := home_request_submit(owner, work, done, &request.accepted, lost, queue = &request.pool)
+	if !testing.expect(test, tasks.stop(&request.pool, bound = HOME_REQUEST_TEST_BOUND)) do return
+	testing.expect(test, submitted && request.accepted.worked && !request.accepted.lost)
+	testing.expect_value(test, ui.post_stats(&state).spilled, u64(1))
+	testing.expect_value(test, ui.drain_posts(&state), post_capacity + 1)
+	testing.expect(test, request.accepted.delivered && !request.accepted.lost)
+	ui.post_close(&state)
+	_ = ui.post_discard_closed(&state)
+	memory.free(request)
 }

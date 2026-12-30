@@ -1,0 +1,198 @@
+#module socle
+
+#import "std:collections"
+#import "trame:devtools"
+host :: #import "trame:host"
+#import "std:memory"
+#import "std:os"
+filepath :: #import "std:path"
+time :: #import "std:temporal"
+#import "trame:platform"
+#import "trame:ui"
+lucide :: #import "trame:lucide"
+
+darwin_home_busy :: proc(app: ^App) -> bool {
+	return app.home_picking || app.loading || app.saving || app.evaluating || app.updating ||
+	apply_busy(app) || app.templates.saving || app.templates.linking ||
+	!index_idle(&app.catalogue) || !index_idle(&app.options_index)
+}
+
+darwin_home_clear_search :: proc(app: ^App) {
+	_ = index_drop(&app.catalogue)
+	_ = index_drop(&app.options_index)
+	free_str(app.option)
+	app.option = ""
+	darwin_home_clear_option_values(app)
+}
+
+darwin_home_clear_option_values :: proc(app: ^App) {
+	app.home_epoch += 1
+
+	for entry in app.option_values.entries {
+		if entry.state == .Occupied { free_str(entry.key); free_str(entry.value) }
+	}
+
+	for entry in app.option_asked.entries {
+		if entry.state == .Occupied { free_str(entry.key) }
+	}
+
+	collections.clear(&app.option_values)
+	collections.clear(&app.option_asked)
+}
+
+darwin_home_reload :: proc(app: ^App) {
+	if !darwin_home_busy(app) { load_start(app) }
+}
+
+darwin_home_cancel_load :: proc(app: ^App) {
+	if !app.loading || app.load != .Loading do return
+	app.load_revision += 1
+	home_requests_set_load(app.home_requests, app.load_revision)
+	app.loading, app.load = false, .Failed
+	home_readiness_reset(app)
+	free_str(app.load_error)
+	app.load_error = clone_str("The configuration load was cancelled.")
+	host_settle(app)
+}
+
+darwin_home_open_folder :: proc(app: ^App, choose_file: bool = false) {
+	if darwin_home_busy(app) do return
+	app.home_picking, app.home_picking_file = true, choose_file
+	kind: platform.File_Dialog_Kind         = .Folder
+	options := platform.File_Dialog {owner = app.main.win, title = "Open Home Configuration",
+		start_known = .Home, remember_id = "socle.home"}
+	if choose_file {
+		kind = .Open
+		options.filters = []platform.File_Filter {{name = "Nix files", patterns = []string {"*.nix"}}}
+	}
+	ui.file_dialog(&app.main.state, kind, options, proc(result: platform.Dialog_Result, data: rawptr) {
+			app := (^App)(data)
+			app.home_picking = false
+			if result.status == .Failed || result.status == .Unsupported {
+				ui.announce(&app.announcer, .Bad, "The folder picker could not be opened", "Try again.")
+			}
+			if result.status != .Chosen || len(result.paths) != 1 do return
+			if darwin_home_busy(app) {
+				ui.announce(&app.announcer, .Info, "Wait for Socle to finish", "Then choose the folder again.")
+				return
+			}
+			if app.home_picking_file {
+				if filepath.base_name(result.paths[0]) != "flake.nix" {
+					ui.announce(&app.announcer, .Bad, "Choose the flake.nix file", "The file must belong to a managed home.")
+					return
+				}
+				darwin_home_select(app, filepath.parent(result.paths[0]))
+			} else {
+				darwin_home_select(app, result.paths[0])
+			}
+		}, app)
+}
+
+// Allow time for child cleanup, native completions and final writes. A stuck worker cannot hold the process open.
+@(private = "file")
+HOME_SHUTDOWN_BOUND :: 10 * time.Second
+
+window_discard_prepared :: proc(server: ^^devtools.Server) -> bool {
+	devtools.stop_begin(server^)
+	if !platform.run_shutdown(proc(data: rawptr) {
+			devtools.stop_finish((^devtools.Server)(data))
+			stopped := ui.chores_stop(bound = 0)
+			assert(stopped, "The shutdown worker did not join the chores.")
+		}, server^, HOME_SHUTDOWN_BOUND) do return false
+	server^ = nil
+	return true
+}
+
+darwin_home_close :: proc(app: ^App, run_shutdown: proc(work: proc(data: rawptr), data: rawptr, bound: time.Duration) -> bool = platform.run_shutdown) -> bool {
+	state := &app.main.state
+	devtools.stop_begin(app.devtools, state)
+	home_requests_close(app.home_requests, state)
+	platform.darwin_close_panels(app.main.win)
+	// No AppKit panel or direct post producer can deliver to the closed owner after the drain.
+	Shutdown :: struct {
+		app:       ^App,
+		requests:  ^Home_Requests,
+		storage:   ui.Storage_Close,
+		allocator: Allocator,
+	}
+	shutdown         := Shutdown {.app, requests = app.home_requests, allocator = context.allocator}
+	app.home_requests = nil
+	ui.file_pickers_destroy_begin(state, &shutdown.storage)
+	ui.views_destroy_begin(ui.state_views(state), &shutdown.storage)
+	if !run_shutdown(proc(data: rawptr) {
+			shutdown := (^Shutdown)(data)
+			app      := shutdown.app
+			worker_context := context
+			worker_context.allocator = shutdown.allocator
+			context = worker_context
+			devtools.stop_finish(app.devtools)
+			app.devtools = nil
+			home_nix_join(shutdown.requests)
+			home_requests_release(shutdown.requests)
+			// The platform watchdog owns the deadline. Do not return while a chore can still use app data.
+			stopped := ui.chores_stop(bound = 0)
+			assert(stopped, "The shutdown worker did not join the chores.")
+			discarded := ui.post_discard_closed(&app.main.state)
+			assert(discarded, "The shutdown worker requires a closed post queue.")
+		}, &shutdown, HOME_SHUTDOWN_BOUND) do return false
+
+	release_window_assets(app)
+	host.host_close(&app.main)
+	return run_shutdown(proc(data: rawptr) {
+			shutdown := (^Shutdown)(data)
+			save_finish_pending(shutdown.app)
+			ui.storage_close_finish(&shutdown.storage)
+		}, &shutdown, HOME_SHUTDOWN_BOUND)
+}
+
+darwin_home_select :: proc(app: ^App, folder: string) {
+	if darwin_home_busy(app) do return
+	// Other workers own their path arguments. Discard the previous home's result and trust.
+	path := clone_str(folder)
+	free_str(app.folder)
+	app.folder = path
+	app.folder_named, app.home_trusted = true, false
+	app.page, app.load, app.setup_sure, app.setup_ref = .Overview, .Loading, false, 0
+	free_str(app.apply.path)
+	app.apply.path = ""
+	free_str(app.apply.failure)
+	app.apply.failure = ""
+	build_log_clear(&app.apply.log)
+	load_start(app)
+}
+
+darwin_home_trust_page :: proc(app: ^App, em: f32) {
+	page_head("Open this home?", app.folder, em)
+	ui.spacer(ui.px(em))
+	weak("Nix evaluates the locked inputs and any custom Nix in this folder. Open it only if you trust them.", "home_trust")
+	ui.spacer(ui.px(em))
+	if ui.button("trust_home", "Open and evaluate", lucide.ARROW_RIGHT, { intent = .Primary, busy = app.loading }).clicked {
+		app.home_trusted = true
+		darwin_home_reload(app)
+	}
+}
+
+@(private = "file")
+Home_Finder_Reveal :: struct { app: ^App, path: string, found: bool }
+
+darwin_home_reveal :: proc(app: ^App, path: string) {
+	if app.main.win == nil || platform.is_offscreen(app.main.win) || path == "" do return
+	lost :: proc(data: rawptr) {
+		job := (^Home_Finder_Reveal)(data)
+		free_str(job.path)
+		memory.free(job)
+	}
+	job := alloc_clone(Home_Finder_Reveal {.app, path = clone_str(path)})
+	if !home_request_submit(app.home_requests, proc(data: rawptr) {
+			job      := (^Home_Finder_Reveal)(data)
+			job.found = os.is_dir(job.path) && platform.reveal_in_folder(job.path)
+		}, proc(data: rawptr, _: u64) {
+			job := (^Home_Finder_Reveal)(data)
+			if !job.found {
+				ui.announce(&job.app.announcer, .Bad, "Finder could not show this folder", job.path, stays = true)
+			}
+			lost(data)
+		}, job, lost) {
+		ui.announce(&app.announcer, .Bad, "Finder request could not be started", "Try again.")
+	}
+}

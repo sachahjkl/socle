@@ -1,0 +1,129 @@
+#module socle
+
+#import "std:memory"
+#import "std:strings"
+#import "trame:platform"
+#import "trame:ui"
+lucide :: #import "trame:lucide"
+
+HOME_IMPORT_VIEW :: "home_template_import"
+
+darwin_home_templates :: proc(app: ^App, em: f32) {
+	section("Local templates", em)
+	weak("Share the draft's package and program switches. Templates do not include custom Nix or account settings.", "home_templates_about")
+	if ui.row(id = "###home_template_actions") {
+		if ui.button("home_template_export", "Export template…", lucide.SAVE, { busy = app.templates.saving, disabled = darwin_home_busy(app) }).clicked {
+			ui.view_open(ui.state_views(&app.main.state), EXPORT_VIEW, app)
+		}
+		if ui.button("home_template_import", "Import template…", lucide.FOLDER_OPEN, { busy = app.templates.linking, disabled = darwin_home_busy(app) }).clicked {
+			darwin_home_template_pick(app, false)
+		}
+	}
+}
+
+@(private = "file")
+Home_Template_Job :: struct {
+	app: ^App,
+	parent, title, about, folder, why: string,
+	draft, preview: Layer,
+	export:         bool,
+}
+
+darwin_home_template_pick :: proc(app: ^App, export: bool) {
+	if darwin_home_busy(app) do return
+	app.home_picking = true
+	app.home_template_exporting = export
+	title := export ?"Choose where to save the template": "Choose a home template folder"
+	ui.file_dialog(&app.main.state, .Folder, {.title, owner = app.main.win, start_known = .Home, remember_id = "socle.template"},
+		proc(result: platform.Dialog_Result, data: rawptr) {
+			app := (^App)(data)
+			app.home_picking = false
+			if result.status == .Failed || result.status == .Unsupported {
+				ui.announce(&app.announcer, .Bad, "The folder picker could not be opened", "Try again.")
+			}
+			if result.status != .Chosen || len(result.paths) != 1 || darwin_home_busy(app) do return
+			darwin_home_template_start(app, result.paths[0], app.home_template_exporting)
+		}, app)
+}
+
+@(private = "file")
+darwin_home_template_start :: proc(app: ^App, folder: string, export: bool) {
+	job := alloc_clone(Home_Template_Job {.app, parent = clone_str(folder), .export, draft = layer_snapshot(&app.draft)})
+	if export {
+		title := ui.line_edit_string(&app.templates.title)
+		about := ui.line_edit_string(&app.templates.about)
+		if len(title) > HOME_TEMPLATE_TITLE_BYTES || len(about) > HOME_TEMPLATE_BYTES {
+			home_template_lost(job)
+			ui.announce(&app.announcer, .Bad, "The template could not be saved", "Use a shorter title or description.")
+			return
+		}
+		job.title = clone_str(strings.trim_space(title))
+		job.about = clone_str(strings.trim_space(about))
+	}
+	app.templates.saving, app.templates.linking = export, !export
+	// Published exports are writes. The ordinary chores drain them even if the window closes.
+	submitted := export ?ui.task(&app.main.state, home_template_work, home_template_done, job, home_template_lost):
+	home_request_submit(app.home_requests, home_template_work, home_template_done, job, home_template_lost)
+	if !submitted {
+		app.templates.saving, app.templates.linking = false, false
+		ui.announce(&app.announcer, .Bad, "The template task could not be started", "Try again.")
+	}
+}
+
+@(private = "file")
+home_template_work :: proc(data: rawptr) {
+	job := (^Home_Template_Job)(data)
+	if job.export {
+		folder, why        := home_template_export(job.parent, job.title, job.about, job.draft)
+		job.folder, job.why = clone_str(folder), clone_str(why)
+	} else {
+		preview, title, why := home_template_import(job.parent, job.draft)
+		job.preview, job.title, job.why = preview, clone_str(title), clone_str(why)
+	}
+}
+
+@(private = "file")
+home_template_done :: proc(data: rawptr, _: u64) {
+	job := (^Home_Template_Job)(data)
+	defer home_template_lost(job)
+	app := job.app
+	app.templates.saving, app.templates.linking = false, false
+	if job.why != "" {
+		ui.announce(&app.announcer, .Bad, "The template task failed", job.why, stays = true)
+	} else if job.export {
+		ui.announce(&app.announcer, .Good, "Template exported", job.folder, stays = true)
+	} else {
+		layer_destroy(&app.home_template_preview)
+		free_str(app.home_template_title)
+		app.home_template_preview, job.preview = job.preview, {}
+		app.home_template_title, job.title     = job.title, ""
+		ui.view_open(ui.state_views(&app.main.state), HOME_IMPORT_VIEW, app)
+	}
+	host_settle(app)
+}
+
+@(private = "file")
+home_template_lost :: proc(data: rawptr) {
+	job := (^Home_Template_Job)(data)
+	free_str(job.parent); free_str(job.title); free_str(job.about); free_str(job.folder); free_str(job.why)
+	layer_destroy(&job.draft)
+	layer_destroy(&job.preview)
+	memory.free(job)
+}
+
+darwin_home_import_view :: proc(view: ^ui.View, app: ^App) {
+	if ui.dialog_body("home_import_body") {
+		weak(app.home_template_title, "home_import_title")
+		weak("Import adds the template's switches to your draft, replacing any switches it sets. Review the result before building.", "home_import_note")
+	}
+	if ui.dialog_buttons("home_import_buttons") {
+		if ui.button("home_import_cancel", "Cancel").clicked { ui.view_end(view, ui.VIEW_CANCELLED) }
+		if ui.button("home_import_confirm", "Add to draft", lucide.ARROW_RIGHT, { intent = .Primary }).clicked {
+			layer_destroy(&app.draft)
+			app.draft, app.home_template_preview = app.home_template_preview, {}
+			draft_changed(app)
+			ui.view_end(view, 0)
+			review_open(app)
+		}
+	}
+}

@@ -28,6 +28,7 @@ TITLE_SHOW_BRAND\   _EM :: 32
 TITLE_SHOW_HOST\    _EM :: 54
 
 pages_ready :: proc(app: ^App) -> bool {
+	if home_build_only(app) do return app.load == .Ready && app.info != nil && !app.loading
 	return app.load == .Ready || (app.load == .Failed && app.info != nil)
 }
 
@@ -107,7 +108,8 @@ feature_open :: proc(app: ^App, id: string) {
 
 build :: proc(h: ^host.Host, size: host.Vec2) {
 	app := (^App)(h.user)
-	em  := ui.font_size()
+	app.home_overview_built = false
+	em := ui.font_size()
 	if app.installer != nil {
 		installer_build(app, em, size.x, size.y)
 		ui.set_toast_area({{0, ui.dense(em * 2.8)}, {size.x, size.y - ui.dense(em * 3.6)}})
@@ -144,13 +146,16 @@ build :: proc(h: ^host.Host, size: host.Vec2) {
 							ui.spacer(ui.px(em * 1.4))
 							switch {
 							case app.page == .Whats_New: whats_new_page(app, em, ready)
+							case home_build_only(app) && (app.loading || app.updating): loading_page(app, em)
+							case home_build_only(app) && app.templates.linking:
+								page_head("Reading the home template", "", em)
+							case app.load == .Untrusted:
+								#if target.OS == .Darwin { darwin_home_trust_page(app, em) }
 							case app.load == .Absent: setup_page(app, em)
 							case !ready && app.load == .Failed: failed_page(app, em)
 							case !ready: loading_page(app, em)
 							case home_build_only(app) && apply_busy(app):
 								page_head("Home Manager", "Read the build details below.", em)
-							case home_build_only(app) && (app.loading || app.updating):
-								loading_page(app, em)
 							case:
 								if app.load == .Failed { failure_note(app, em) }
 								page_build(app, em, content_width)
@@ -235,7 +240,7 @@ top_bar :: proc(app: ^App, em, width: f32) {
 				if ui.tags("weak") {
 					ui.next({width = ui.text_size(0, 0), height = ui.pct(1), text_pad = 0})
 					place := ""
-					if app.page != .Overview || app.load != .Ready {
+					if (app.page != .Overview || app.load != .Ready) && (!home_build_only(app) || pages_ready(app)) {
 						place = app.host
 						if n := current_number(app); n > 0 {
 							compact := app.source == .Demo && width < em * 60
@@ -369,10 +374,12 @@ changes_bar :: proc(app: ^App, em: f32) {
 				ui.spacer(ui.px(em * 0.5))
 			}
 			if !build_only || app.changes.count > 0 {
-				if ui.button("changes_discard", "Discard", o = { face = ui.Button_Face.Ghost, disabled = build_only && (app.loading || app.saving || app.evaluating || app.updating) }).clicked { draft_discard(app) }
+				discard_disabled := false
+				#if target.OS == .Darwin { discard_disabled = darwin_home_busy(app) }
+				if ui.button("changes_discard", "Discard", o = { face = ui.Button_Face.Ghost, disabled = discard_disabled }).clicked { draft_discard(app) }
 				ui.spacer(ui.px(em * 0.5))
 			}
-			disabled := build_only ? (app.load != .Ready || app.loading || app.updating): app.changes.count == 0
+			disabled := build_only ? (app.load != .Ready || app.loading || app.updating || app.templates.linking): app.changes.count == 0
 			if ui.button("changes_review", build_only ?"Review and build": "Review and apply", lucide.ARROW_RIGHT, { intent = .Primary, .disabled }).clicked { review_open(app) }
 		}
 		ui.spacer(ui.px(em * 1.2))

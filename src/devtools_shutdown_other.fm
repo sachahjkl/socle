@@ -1,0 +1,67 @@
+#module socle
+
+#import "base:target"
+#import "std:os"
+time :: #import "std:temporal"
+#import "std:threads"
+#import "trame:devtools"
+#import "trame:platform"
+#import "trame:ui"
+
+#if target.OS != .Darwin {
+	Desktop_Shutdown :: struct {
+		server: ^devtools.Server,
+		wake:   platform.Wake_Target,
+		done:   Atomic(bool),
+		all:    bool,
+	}
+
+	desktop_stop_workers :: proc(app: ^App) -> bool {
+		// Close the post queue before detaching the interface. Producers can leave a full queue.
+		ui.post_close(&app.main.state)
+		devtools.stop_begin(app.devtools, &app.main.state)
+		return desktop_finish_shutdown(app.main.win, &app.devtools)
+	}
+
+	window_discard_prepared :: proc(server: ^^devtools.Server) -> bool {
+		devtools.stop_begin(server^)
+		// A failed host has no event source. Use an offscreen event source without a native window.
+		wait_source := platform.open_window_offscreen(APP_TITLE, {1, 1})
+		if wait_source == nil do return false
+		defer platform.destroy_window(wait_source)
+		return desktop_finish_shutdown(wait_source, server)
+	}
+
+	@(private = "file")
+	desktop_finish_shutdown :: proc(win: ^platform.Window, server: ^^devtools.Server) -> bool {
+		shutdown := Desktop_Shutdown {server = server^, wake = platform.wake_target_acquire(win)}
+		if threads.create_and_start_with_data(&shutdown, desktop_finish_workers, self_cleanup = true) == nil {
+			platform.wake_target_release(shutdown.wake)
+			return false
+		}
+		server^ = nil
+		// Keep pumping native events without building more frames. Allow time for the chore queue's drain bound.
+		DEADLINE :: 10 * time.Second
+		start := time.monotonic_now()
+
+		for !shutdown.done.load(.Acquire) {
+			remaining := DEADLINE - time.monotonic_since(start)
+			// The worker still borrows shutdown data. Do not return or free the window on expiry.
+			if remaining <= 0 { os.exit(124) }
+			_ = platform.poll_events(win, true, max(1, int(time.duration_milliseconds(remaining))))
+		}
+
+		return shutdown.all
+	}
+
+	@(private = "file")
+	desktop_finish_workers :: proc(data: rawptr) {
+		shutdown := (^Desktop_Shutdown)(data)
+		devtools.stop_finish(shutdown.server)
+		shutdown.all = ui.chores_stop()
+		wake        := shutdown.wake
+		shutdown.done.store(true, .Release)
+		platform.wake_target_signal(wake)
+		platform.wake_target_release(wake)
+	}
+}

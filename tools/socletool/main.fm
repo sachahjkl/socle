@@ -35,7 +35,7 @@ project :: proc() -> toolbox.Project {
 
 commands :: proc() -> []toolbox.Command {
 	p    := project()
-	list := collections.array_make(toolbox.Command, 12, context.temp_allocator)
+	list := collections.array_make(toolbox.Command, 13, context.temp_allocator)
 	b    := socle_build_commands()
 	_     = collections.append_slice(&list, []toolbox.Command {b[0], b[1], b[2]})
 	_     = collections.append(&list, changelog.command(p))
@@ -48,6 +48,7 @@ commands :: proc() -> []toolbox.Command {
 	_  = collections.append(&list, toolbox.Command {name = "icons", usage = "Refresh the embedded app icons and their notices from nix/popular.nix", run = icons_run, checked = true})
 	_  = collections.append(&list, toolbox.Command {name = "film", usage = "[out.mp4]  the presentation film: socle's window driven headless on the graphics card (site/socle.mp4)", run = film_run})
 	_  = collections.append(&list, toolbox.Command {name = "mockups", usage = "[names]  docs/mockups/*.html drawn to PNG by a headless Chromium", run = mockups_run})
+	_  = collections.append(&list, installed_window_command())
 	return collections.to_slice(&list)
 }
 

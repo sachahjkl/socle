@@ -40,6 +40,9 @@ hardware and your people, and nothing changes until you apply. From then on, the
 On any other Linux with Nix, `nix run github:sachahjkl/socle` manages your home instead: your apps, shell and tools
 through Home Manager, in `~/.config/socle`, with no administrator. On NixOS, `socle --home` opens it.
 
+On Apple Silicon with macOS 13 or later, Socle manages a local Home Manager draft and builds its activation package.
+Install Nix and Git first. Apply the package from Terminal. See [Home on macOS](docs/home.md#on-macos).
+
 To install a computer, start it from one of socle's images, from the
 [releases](https://github.com/sachahjkl/socle/releases): the Desktop image opens the installer, the Minimal image
 gives a console. The installer erases one whole disk, encrypted or not, and needs UEFI and the network. From any NixOS

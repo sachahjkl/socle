@@ -1,0 +1,28 @@
+#module socle
+
+#import "base:target"
+#import "std:encoding/json"
+#import "trame:platform"
+
+home_info_matches :: proc(info: ^Info, host: string) -> bool {
+	return host != "" && info != nil && info.release != "" &&
+	str(at(info.effective, {"host"})) == host && str(at(info.effective, {"revision"})) != ""
+}
+
+home_overview_ready :: proc(app: ^App) -> bool {
+	if !(app.home_overview_built && app.source == .Folder && app.target == .Home &&
+		app.page == .Overview && app.load == .Ready && app.load_error == "" && !app.loading && app.home_trusted &&
+		!app.updating && !app.templates.linking && !apply_busy(app) && !app.about_open && !app.home_picking &&
+		!app.saving && !app.evaluating && app.eval_due_ms == 0 && app.eval_error == "" &&
+		home_info_matches(app.info, app.host)) do return false
+	if revision, required := app.home_test_revision.?; required {
+		base_enabled, is_boolean := at(app.info.effective, {"base", "enable"}).(json.Boolean)
+		return str(at(app.info.effective, {"revision"})) == revision && is_boolean && !base_enabled
+	}
+	return true
+}
+
+home_readiness_reset :: proc(app: ^App) {
+	app.home_overview_built = false
+	#if target.OS == .Darwin { platform.window_test_ready(app.main.win, false) }
+}

@@ -1,5 +1,7 @@
 #module socle
 
+#import "base:target"
+
 // The pages. Each reads the values through value_at and the evaluation, and writes the draft through set_value,
 // set_app or the layer's procedures: the list of changes is made again then, never in a frame.
 
@@ -115,7 +117,13 @@ letter_tile :: proc(id, name: string, em: f32) {
 loading_page :: proc(app: ^App, em: f32) {
 	page_head("Reading the configuration", "", em)
 	ui.spacer(ui.px(em * 1.2))
-	ui.button("###loading", fmt.temp("Evaluating {}", app.folder), o = {face = ui.Button_Face.Ghost, busy = true})
+	label := app.folder != "" ?fmt.temp("Evaluating {}", app.folder): "Home Manager"
+	ui.button("###loading", label, o = {face = ui.Button_Face.Ghost, busy = true})
+	#if target.OS == .Darwin {
+		if app.loading && app.load == .Loading && ui.button("cancel_home_load", "Cancel").clicked {
+			darwin_home_cancel_load(app)
+		}
+	}
 }
 
 failed_page :: proc(app: ^App, em: f32) {
@@ -123,7 +131,13 @@ failed_page :: proc(app: ^App, em: f32) {
 	ui.spacer(ui.px(em * 1.2))
 	note_well("failed", lucide.ALERT_TRIANGLE, .Red, home_build_only(app) ?"Check the home configuration": "nix says", app.load_error, em)
 	ui.spacer(ui.px(em))
-	if ui.button("retry", "Read it again", lucide.REFRESH_CW, { busy = app.loading }).clicked { load_start(app) }
+	#if target.OS == .Darwin {
+		if ui.button("retry", "Reload configuration", lucide.REFRESH_CW, { busy = app.loading }).clicked { darwin_home_reload(app) }
+		if ui.button("open_another_home", "Open another folder…", lucide.FOLDER_OPEN).clicked { darwin_home_open_folder(app) }
+		if ui.button("open_home_file", "Open flake.nix…", lucide.FILE).clicked { darwin_home_open_folder(app, true) }
+	} else {
+		if ui.button("retry", "Read it again", lucide.REFRESH_CW, { busy = app.loading }).clicked { load_start(app) }
+	}
 }
 
 // The last evaluation failed but an earlier one shows: the pages work, the note says why.
@@ -195,6 +209,7 @@ overview_page :: proc(app: ^App, em, width: f32) {
 			line    := app.info != nil ?fmt.temp("{} {}", app.target == .Home ?"Home Manager": "NixOS", app.info.release): ""
 			if running != nil { line = fmt.temp("Version {}, applied {}  ·  {}", running.number, when_words(running.date), line) }
 			ui.label(fmt.temp("{}###applied", line))
+			app.home_overview_built = app.target == .Home
 		}
 	}
 	ui.spacer(ui.px(em * 1.2))
@@ -218,17 +233,33 @@ overview_page :: proc(app: ^App, em, width: f32) {
 	if build_only { status[2].line = "History reads the Home Manager profile." }
 	status_columns := width >= em * 40 ?3: 1
 	overview_cards(app, "status", status, status_columns, em, width)
+	#if target.OS == .Darwin {
+		weak(app.folder, "home_configuration_path")
+		if ui.button("show_home_configuration", "Show configuration in Finder", lucide.FOLDER_OPEN).clicked {
+			darwin_home_reveal(app, app.folder)
+		}
+	}
 	if build_only && app.apply.stage == .Idle && app.apply.path != "" {
 		note_well("home_package", lucide.CHECK_CIRCLE, .Green, "Last package built", app.apply.path, em)
 		if ui.button("copy_home_package", "Copy package path").clicked {
 			if copy := ui.current_state().clipboard_set; copy != nil { copy(app.apply.path) }
 		}
+		#if target.OS == .Darwin {
+			if ui.button("show_home_package", "Show package in Finder", lucide.FOLDER_OPEN).clicked {
+				darwin_home_reveal(app, app.apply.path)
+			}
+		}
+		weak("To apply this package, open Terminal and run its activate script as your account.", "home_apply_note")
 	}
 	tiles := collections.array_make([4]string, 8, context.temp_allocator) // page, title, text, glyph
 	if app.target == .Home {
 		section("Your home", em)
-		cnt := apps_count(app)
-		_    = collections.append(&tiles, [4]string {"apps", "Apps", fmt.temp("{} {}", cnt, cnt == 1 ?"app": "apps"), PAGE_ICONS[.Apps]})
+		line := "Packages in your draft"
+		if !build_only {
+			count := apps_count(app)
+			line   = fmt.temp("{} {}", count, count == 1 ?"app": "apps")
+		}
+		_ = collections.append(&tiles, [4]string {"apps", "Apps", line, PAGE_ICONS[.Apps]})
 	} else {
 		section("Your system", em)
 		_ = collections.append(&tiles, [4]string {"desktop", "Desktop", fmt.temp("{}, {}", desktop_title(text_at(app, "socle.desktop.environment")), bool_at(app, "socle.desktop.dark") ?"dark": "light"), PAGE_ICONS[.Desktop]})
@@ -326,6 +357,11 @@ overview_cards :: proc(app: ^App, id: string, cards: []Overview_Card, columns: i
 }
 
 running_generation :: proc(app: ^App) -> ^Generation {
+	if home_build_only(app) {
+		generations := collections.to_slice(&app.generations)
+		return app.home_generation > 0 && app.home_generation <= len(generations) ? & generations[app.home_generation - 1]: nil
+	}
+
 	for &g in collections.to_slice(&app.generations) { if g.running do return &g }
 
 	return nil
@@ -754,19 +790,29 @@ updates_page :: proc(app: ^App, em: f32) {
 	if ui.row(id = "###updates_head") {
 		ui.next({width = ui.fill(), height = ui.text_size(), font_size = math.round(em * 1.55), text_pad = 0})
 		ui.label("Updates###updates_title")
-		if ui.button("updates_look", "Look for updates", lucide.REFRESH_CW, { busy = app.updating }).clicked { updates_start(app) }
+		disabled := false
+		#if target.OS == .Darwin { disabled = darwin_home_busy(app) }
+		if ui.button("updates_look", "Look for updates", lucide.REFRESH_CW, { busy = app.updating, .disabled }).clicked { updates_start(app) }
 	}
 	ui.spacer(ui.px(em * 0.6))
-	weak("A newer source is a change like any other: it waits in the bar, and the review shows it before it applies.", "updates_intro")
+	weak(home_build_only(app) ?"Updates change the input lock. Review the draft, then build again.": "A newer source is a change like any other: it waits in the bar, and the review shows it before it applies.", "updates_intro")
+	if home_build_only(app) && app.home_lock_changed {
+		weak("To inspect the exact input changes, run git diff HEAD -- flake.lock in the configuration folder.", "updates_diff")
+	}
 	section("Sources", em)
-	names := collections.array_make(string, app.lock_now.count, context.temp_allocator)
+	names: []string
+	if home_build_only(app) {
+		names = {"nixpkgs", "socle"}
+	} else {
+		entries := collections.array_make(string, app.lock_now.count, context.temp_allocator)
 
-	for entry in app.lock_now.entries { if entry.state == .Occupied { _ = collections.append(&names, entry.key) } }
+		for entry in app.lock_now.entries { if entry.state == .Occupied { _ = collections.append(&entries, entry.key) } }
 
-	name_sl := collections.to_slice(&names)
-	slice.sort(name_sl)
+		names = collections.to_slice(&entries)
+		slice.sort(names)
+	}
 	if ui.list_card("###sources") {
-		for n, i in name_sl {
+		for n, i in names {
 			if ui.card_row(fmt.temp("###source{}", i)) {
 				was, _ := collections.get(&app.lock_committed, n)
 				now, _ := collections.get(&app.lock_now, n)
@@ -783,13 +829,16 @@ updates_page :: proc(app: ^App, em: f32) {
 ////////////////////////////////
 // History
 
+// Limit the number of generation rows drawn per frame. The profile keeps the full history.
+HOME_HISTORY_ROWS :: 20
+
 history_page :: proc(app: ^App, em: f32) {
 	build_only := home_build_only(app)
 	page_head("History", build_only ?"Manage generations with Home Manager in Terminal.": "Each version stays until you free its space.", em)
 	ui.spacer(ui.px(em * 1.2))
 	gens := collections.to_slice(&app.generations)
 	if len(gens) == 0 {
-		weak(build_only ?"Home Manager has no recorded version.": app.target == .Home ?"This home has no version yet: apply it once.": "This machine has no version of its system yet.", "history_none")
+		weak(build_only ?"No Home Manager generations were found. Reload after you apply one in Terminal.": app.target == .Home ?"This home has no version yet: apply it once.": "This machine has no version of its system yet.", "history_none")
 		return
 	}
 	// (only when there is something to remove: the newest keep_versions always stay)
@@ -799,6 +848,10 @@ history_page :: proc(app: ^App, em: f32) {
 			apply_free_space(app)
 		}
 		ui.spacer(ui.px(em * 0.8))
+	}
+	if build_only && len(gens) > HOME_HISTORY_ROWS {
+		weak(fmt.temp("Showing the newest {} generations. Use Home Manager in Terminal for the full list.", HOME_HISTORY_ROWS), "history_limit")
+		gens = gens[:HOME_HISTORY_ROWS]
 	}
 	if ui.list_card("###versions") {
 		for g, i in gens {
@@ -815,6 +868,11 @@ history_page :: proc(app: ^App, em: f32) {
 					ui.next({width = ui.fill(), height = ui.text_size(), text_pad = 0})
 					ui.label(fmt.temp("{}###version_what{}", generation_title(g), i))
 					if g.revision == "" { weak(app.target == .Home ?"Made outside Socle: no saved settings to compare.": "Made by nixos-rebuild or another tool: no settings to compare.", fmt.temp("version_detail{}", i)) }
+				}
+				#if target.OS == .Darwin {
+					if ui.button(fmt.temp("show_generation{}", i), "Show in Finder", lucide.FOLDER_OPEN, { size = .Small }).clicked {
+						darwin_home_reveal(app, g.path)
+					}
 				}
 				switch {
 				case g.running:
@@ -843,7 +901,7 @@ templates_page :: proc(app: ^App, em, width: f32) {
 	data.first = paravent_template_index(data.gallery)
 	columns   := width >= em * 44 ?3: (width >= em * 27 ?2: 1)
 	card_grid("template", len(data.gallery), columns, em, width, &data, template_card_height, template_card, uniform_height = true)
-	if !home_build_only(app) { templates_own(app, em) }
+	#if target.OS == .Darwin { darwin_home_templates(app, em) } else { templates_own(app, em) }
 }
 
 @(private = "file")

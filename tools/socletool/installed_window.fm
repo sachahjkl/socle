@@ -1,0 +1,37 @@
+#module socletool
+
+#import "base:target"
+#import "std:strings"
+cli :: #import "trame:cli"
+toolbox :: #import "trame:toolbox"
+
+installed_window_command :: proc() -> toolbox.Command {
+	return {
+		name        = "installed-window",
+		usage       = "<Socle.dmg> <new .png> <fixture test binary>: verify a loaded Home Manager window on an offline macOS runner",
+		run         = installed_window_run,
+		checked     = true,
+		positionals = 3,
+	}
+}
+
+@(private = "file")
+installed_window_run :: proc(args: []string) -> cli.Exit {
+	#if target.OS == .Darwin {
+		return toolbox.done(installed_window_darwin(args))
+	} else {
+		return toolbox.done("requires an isolated Apple Silicon macOS runner with a prepared local Nix store")
+	}
+}
+
+// Formula's filter matches substrings, and a run with no matching tests can exit successfully.
+installed_window_fixture_passed :: proc(output: string) -> bool {
+	SUMMARY :: "PASS 1 FAIL 0 TOTAL 1"
+	report := strings.trim_space(output)
+
+	for line in strings.lines_iterator(&report) {
+		if strings.has_prefix(line, "PASS ") do return line == SUMMARY && report == ""
+	}
+
+	return false
+}

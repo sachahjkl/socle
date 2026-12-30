@@ -88,7 +88,9 @@ comparison_free :: proc(data: rawptr) {
 comparison_view :: proc(v: ^ui.View, app: ^App) {
 	c := &app.comparison
 	if !c.started {
-		ui.view_task_latest(v, "settings", comparison_work, comparison_done, comparison_job(app), comparison_free)
+		if !ui.task(&app.main.state, comparison_work, comparison_done, comparison_job(app), comparison_free) {
+			c.message, c.ready = "The comparison could not be started.", true
+		}
 	}
 	if ui.dialog_body("comparison_body") {
 		if !c.ready {

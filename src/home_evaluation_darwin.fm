@@ -1,0 +1,93 @@
+#module socle
+
+#import "base:intrinsics"
+fmt :: #import "std:format"
+#import "std:os"
+#import "std:sync"
+time :: #import "std:temporal"
+#import "trame:process"
+
+// Check for cancellation this often while waiting for Nix to exit.
+@(private = "file")
+HOME_NIX_WAIT :: 100 * time.Millisecond
+
+@(private = "file")
+home_nix_current :: proc(request: Home_Nix_Request) -> bool {
+	if request.owner == nil do return true
+	if !home_requests_load_current(request.owner, request.load_revision) do return false
+	if revision, ok := request.draft_revision.?; ok {
+		return intrinsics.atomic_load(&request.owner.draft_revision) == revision
+	}
+	return true
+}
+
+@(private = "file")
+home_nix_begin :: proc(request: Home_Nix_Request) -> bool {
+	owner := request.owner
+	if owner == nil do return true
+	sync.mutex_lock(&owner.nix_lock)
+	defer sync.mutex_unlock(&owner.nix_lock)
+	if !home_nix_current(request) do return false
+	sync.wait_group_add(&owner.nix_jobs, 1)
+	return true
+}
+
+// The close flag is already set. Take the admission lock before waiting for active Nix jobs.
+home_nix_join :: proc(owner: ^Home_Requests) {
+	if owner == nil do return
+	sync.mutex_lock(&owner.nix_lock)
+	sync.mutex_unlock(&owner.nix_lock)
+	sync.wait_group_wait(&owner.nix_jobs)
+}
+
+darwin_run_home_nix :: proc(args: []string, folder: string, request: Home_Nix_Request, allocator: Allocator = context.allocator) -> Ran {
+	cancelled :: "The Nix request was cancelled."
+	if !home_nix_begin(request) { return { code = -1, stderr = clone_str(cancelled, allocator) } }
+	defer if request.owner != nil { sync.wait_group_done(&request.owner.nix_jobs) }
+
+	command := args
+	if len(args) > 0 && args[0] == "nix" {
+		nix := darwin_nix()
+		if nix == "" { return { code = -1, stderr = clone_str(DARWIN_NIX_MISSING, allocator) } }
+		command = darwin_nix_command(nix, args)
+		if command == nil { return { code = -1, stderr = clone_str(DARWIN_FIXTURE_COMMAND_REFUSED, allocator) } }
+	}
+
+	// A full pipe or a descendant holding it open must not delay cancellation.
+	directory := os.make_directory_temp("", "socle-nix-", context.temp_allocator) or {
+		return {code = -1, stderr = clone_str("The Nix output directory could not be created.", allocator)}
+	}
+	defer _ = os.remove_all(directory)
+	output_path, error_path := join(directory, "output"), join(directory, "error")
+	output := os.open(output_path, { .Write, .Create }) or {
+		return {code = -1, stderr = clone_str("The Nix output file could not be opened.", allocator)}
+	}
+	defer _ = os.close(output)
+	errors := os.open(error_path, { .Write, .Create }) or {
+		return {code = -1, stderr = clone_str("The Nix error file could not be opened.", allocator)}
+	}
+	defer _ = os.close(errors)
+
+	if !home_nix_current(request) { return { code = -1, stderr = clone_str(cancelled, allocator) } }
+	tree, error := process.tree_start({.command, working_dir = folder, stdin = os.null_file, stdout = output, stderr = errors})
+	if error != .None {
+		return {code = -1, stderr = fmt.to_string("Nix could not start: {}", error, allocator = allocator)}
+	}
+	defer process.tree_close(&tree)
+
+	for home_nix_current(request) {
+		end := process.tree_wait(&tree, HOME_NIX_WAIT) or_continue
+		if !home_nix_current(request) do break
+		stderr := read_text(error_path, allocator)
+		if end.signaled { return { started = true, code = -1, .stderr } }
+		if end.code != 0 { return { started = true, code = end.code, .stderr } }
+		stdout, read := read_bytes(output_path, allocator)
+		if !read {
+			free_str(stderr, allocator)
+			return {started = true, code = -1, stderr = clone_str("The Nix output could not be read.", allocator)}
+		}
+		return {started = true, ok = true, code = end.code, stdout = string(stdout), .stderr}
+	}
+
+	return {started = true, code = -1, stderr = clone_str(cancelled, allocator)}
+}

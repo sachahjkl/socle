@@ -9,7 +9,7 @@ Start
 Install
   install.md          Install a computer
   take-over.md        Take over your NixOS
-  home.md             A home on any Linux
+  home.md             A home with Home Manager
 
 Use
   using.md            Everyday use

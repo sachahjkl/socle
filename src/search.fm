@@ -1,5 +1,7 @@
 #module socle
 
+#import "base:target"
+
 // The big lists: every package of the locked Nixpkgs (the Apps page), every option of the system (All settings) and
 // every time zone (Region), each read once on a worker and kept; each query is searched on a worker, numbered: only
 // the newest answer shows (src/md/features/apps.md, all-settings.md, region.md).
@@ -36,13 +38,13 @@ Index :: struct {
 	query:    string,
 	hits:     collections.Array(Entry), // copies of entries (the index's strings: it outlives every answer)
 	answered: int,
+	pending:  int,
 }
 
 HITS_MAX :: 120
 
 @(private = "file")
 Index_Build :: struct {
-	app:     ^App,
 	index:   ^Index,
 	kind:    Index_Kind,
 	from:    string, // the locked Nixpkgs, or the folder and its host
@@ -50,22 +52,45 @@ Index_Build :: struct {
 	arena:   memory.Growing_Arena,
 	entries: collections.Array(Entry),
 	why:     string,
+	request: Home_Nix_Request,
+	package_command: proc(from: string) -> []string,
 }
 
 // The index asked for when a page needs it; read once per session. The zones are the system's, not the folder's: the
 // demo has them too.
-index_need :: proc(app: ^App, index: ^Index, kind: Index_Kind) {
+index_need :: proc(app: ^App, index: ^Index, kind: Index_Kind, package_command: proc(from: string) -> []string = nil) {
+	refused :: "The index could not be started. Reload and try again."
 	if index.state != .Absent do return
 	if kind != .Zones && (app.source != .Folder || app.info == nil) do return
-	index.state = .Building
-	b, _       := memory.new(Index_Build)
-	b.app, b.index, b.kind = app, index, kind
+	b := memory.new(Index_Build) or {
+		index.state = .Failed
+		index.why   = clone_str(refused)
+		return
+	}
+	b^ = {.index, .kind}
 	switch kind {
 	case .Options: b.from, b.host = clone_str(app.folder), clone_str(app.host)
 	case .Packages: b.from = clone_str(app.info.nixpkgs)
 	case .Zones:
 	}
-	ui.task(&app.main.state, index_work, index_done, b, index_lost)
+	submitted: bool
+	#if target.OS == .Darwin {
+		if kind == .Packages {
+			b.request         = {owner = app.home_requests, load_revision = app.load_revision}
+			b.package_command = package_command
+			submitted         = home_request_submit(app.home_requests, index_work, index_done, b, index_lost)
+		} else {
+			submitted = ui.task(&app.main.state, index_work, index_done, b, index_lost)
+		}
+	} else {
+		submitted = ui.task(&app.main.state, index_work, index_done, b, index_lost)
+	}
+	if submitted {
+		index.state = .Building
+	} else {
+		index.state = .Failed
+		index.why   = clone_str(refused)
+	}
 }
 
 @(private = "file")
@@ -77,7 +102,14 @@ index_work :: proc(data: rawptr) {
 	switch b.kind {
 	case .Packages:
 		// (nix's evaluation cache keeps the search of a locked Nixpkgs: a minute the first time, at once after)
-		r := run({"nix", "search", "--json", "--no-warn-dirty", fmt.temp("path:{}", b.from), "^"}, allocator = a)
+		command := []string {"nix", "search", "--json", "--no-warn-dirty", fmt.temp("path:{}", b.from), "^"}
+		r: Ran
+		#if target.OS == .Darwin {
+			if b.package_command != nil { command = b.package_command(b.from) }
+			r = darwin_run_home_nix(command, "", b.request, a)
+		} else {
+			r = run(command, allocator = a)
+		}
 		if !r.ok { b.why = nix_error(clone_str(r.stderr)); return }
 		v, err := json.parse(r.stdout, allocator = a)
 		if err.kind != .None { b.why = clone_str("nix search's answer is not JSON"); return }
@@ -95,8 +127,14 @@ index_work :: proc(data: rawptr) {
 		}
 	case .Options:
 		// (the name quoted: a home's holds an @)
-		target := fmt.temp("{}#socleOptions.\"{}\"", b.from, b.host)
-		r      := run({"nix", "build", "--no-link", "--print-out-paths", "--no-warn-dirty", target}, allocator = a)
+		output := fmt.temp("{}#socleOptions.\"{}\"", b.from, b.host)
+		r: Ran
+		#if target.OS == .Darwin {
+			if why := darwin_managed_flake(b.from); why != "" { b.why = clone_str(why); return }
+			r = run({"nix", "build", "--no-link", "--print-out-paths", "--no-warn-dirty", "--no-update-lock-file", output}, dir = b.from, allocator = a)
+		} else {
+			r = run({"nix", "build", "--no-link", "--print-out-paths", "--no-warn-dirty", output}, allocator = a)
+		}
 		if !r.ok { b.why = nix_error(clone_str(r.stderr)); return }
 		path       := join(strings.trim_space(r.stdout), "share", "doc", "nixos", "options.json")
 		text, r_ok := read_bytes(path, a)
@@ -269,7 +307,12 @@ index_done :: proc(data: rawptr, _: u64) {
 }
 
 @(private = "file")
-index_lost :: proc(data: rawptr) { memory.free((^Index_Build)(data)) }
+index_lost :: proc(data: rawptr) {
+	b := (^Index_Build)(data)
+	memory.destroy(&b.arena)
+	free_str(b.from); free_str(b.host); free_str(b.why)
+	memory.free(b)
+}
 
 ////////////////////////////////
 // The search
@@ -291,7 +334,9 @@ index_search :: proc(app: ^App, index: ^Index, text: string) {
 	index.query  = clone_str(text)
 	index.asked += 1
 	if index.answered == -1 { index.answered = 0 }
-	ui.task(&app.main.state, search_work, search_done, alloc_clone(Query {.index, number = index.asked, text = clone_str(text)}), search_lost)
+	if ui.task(&app.main.state, search_work, search_done, alloc_clone(Query { .index, number = index.asked, text = clone_str(text) }), search_lost) {
+		index.pending += 1
+	} else { index.answered = -1 }
 }
 
 // The hits are the answer of `query` itself, not of a query before it.
@@ -354,6 +399,7 @@ contains_fold :: proc(hay, lower: string) -> bool {
 search_done :: proc(data: rawptr, _: u64) {
 	q     := (^Query)(data)
 	index := q.index
+	index.pending -= 1
 	if q.number == index.asked {
 		collections.destroy(&index.hits)
 		index.hits     = q.hits
@@ -367,16 +413,23 @@ search_done :: proc(data: rawptr, _: u64) {
 }
 
 @(private = "file")
-search_lost :: proc(data: rawptr) { memory.free((^Query)(data)) }
+search_lost :: proc(data: rawptr) {
+	q := (^Query)(data)
+	collections.destroy(&q.hits)
+	free_str(q.text)
+	memory.free(q)
+}
 
 // The index as a new session has it: the next page that needs it reads it again (the debug panel's Drop). Not while a
 // worker reads it or searches it: its entries are that worker's to read. False: one does.
 index_drop :: proc(index: ^Index) -> bool {
-	if index.state == .Building || (index.answered != index.asked && index.answered != -1) { return false }
+	if !index_idle(index) do return false
 	index_destroy(index)
 	index^ = {}
 	return true
 }
+
+index_idle :: proc(index: ^Index) -> bool { return index.state != .Building && index.pending == 0 }
 
 index_destroy :: proc(index: ^Index) {
 	memory.destroy(&index.arena)
@@ -395,14 +448,18 @@ Option_Read :: struct {
 	path:         string,
 	value:        string,
 	target:       Target,
+	home_epoch:   u64,
 }
 
 // The value of an option of the system, evaluated on a worker the first time the page shows it.
 option_value :: proc(app: ^App, path: string) -> (text: string, known: bool) {
 	if v, ok := collections.get(&app.option_values, path); ok { return v, true }
 	if app.source != .Folder || collections.has(&app.option_asked, path) { return "", false }
-	_ = collections.set(&app.option_asked, clone_str(path), true)
-	ui.task(&app.main.state, value_work, value_done, alloc_clone(Option_Read {.app, folder = app.folder, host = app.host, path = clone_str(path), target = app.target}), value_lost)
+	job := alloc_clone(Option_Read {.app, folder = clone_str(app.folder), host = clone_str(app.host),
+			path = clone_str(path), target = app.target, home_epoch = app.home_epoch})
+	if ui.task(&app.main.state, value_work, value_done, job, value_lost) {
+		_ = collections.set(&app.option_asked, clone_str(path), true)
+	}
 	return "", false
 }
 
@@ -410,7 +467,14 @@ option_value :: proc(app: ^App, path: string) -> (text: string, known: bool) {
 value_work :: proc(data: rawptr) {
 	o      := (^Option_Read)(data)
 	output := o.target == .Home ?"homeConfigurations": "nixosConfigurations"
-	r      := run({"nix", "eval", "--json", "--no-warn-dirty", fmt.temp("{}#{}.\"{}\".config.{}", o.folder, output, o.host, o.path)})
+	installable := fmt.temp("{}#{}.\"{}\".config.{}", o.folder, output, o.host, o.path)
+	r: Ran
+	#if target.OS == .Darwin {
+		if why := darwin_managed_flake(o.folder); why != "" { o.value = clone_str(why); return }
+		r = run({"nix", "eval", "--json", "--no-warn-dirty", "--no-update-lock-file", installable}, dir = o.folder)
+	} else {
+		r = run({"nix", "eval", "--json", "--no-warn-dirty", installable})
+	}
 	if r.ok {
 		v      := strings.trim_space(r.stdout)
 		o.value = len(v) > 400 ?fmt.to_string("{}…", v[:400]): clone_str(v)
@@ -423,10 +487,17 @@ value_work :: proc(data: rawptr) {
 @(private = "file")
 value_done :: proc(data: rawptr, _: u64) {
 	o := (^Option_Read)(data)
-	_  = collections.set(&o.app.option_values, o.path, o.value)
-	memory.free(o)
-	host_settle(the_app)
+	if o.app.home_epoch == o.home_epoch {
+		_ = collections.set(&o.app.option_values, o.path, o.value)
+		o.path, o.value = "", ""
+		host_settle(o.app)
+	}
+	value_lost(data)
 }
 
 @(private = "file")
-value_lost :: proc(data: rawptr) { memory.free((^Option_Read)(data)) }
+value_lost :: proc(data: rawptr) {
+	o := (^Option_Read)(data)
+	free_str(o.folder); free_str(o.host); free_str(o.path); free_str(o.value)
+	memory.free(o)
+}

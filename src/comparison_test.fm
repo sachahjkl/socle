@@ -34,9 +34,16 @@ comparison_rejects_late_answers :: proc(t: ^testing.T) {
 
 @(test)
 review_compares_without_applying :: proc(t: ^testing.T) {
+	run_headless_fixture(t, "review_compares_without_applying", review_comparison_fixture)
+}
+
+@(private = "file")
+review_comparison_fixture :: proc(t: ^testing.T) {
 	app := open({args = {"--demo"}, headless = true})
 	if app == nil { testing.expect(t, false, "headless demo"); return }
-	testing.cleanup(t, proc(p: rawptr) { close((^App)(p)) }, app)
+	defer testing.expect(t, close(app))
+	// The session clears the clock it installed on the app's live state.
+	defer testing.run_cleanups(t)
 	s := session.attach(t, {win = app.main.win, state = &app.main.state, user = app,
 			frame = proc(p: rawptr) { frame((^App)(p)) } })
 	layer_set_template(&app.draft, "test-template")
@@ -50,10 +57,13 @@ review_compares_without_applying :: proc(t: ^testing.T) {
 	session.wait_box(s, "review_compare")
 	session.click(s, "review_compare")
 	session.wait_box(s, "settings_diff")
-	testing.expect(t, session.find(s, "settings_diff").size.y > 100, "the comparison has room for several lines")
+	minimum_diff_height :: 100 // Logical pixels for several visible lines.
+	testing.expect(t, session.find(s, "settings_diff").size.y > minimum_diff_height, "the comparison has room for several lines")
 	session.click_text(s, "Side by side")
 
-	for _ in 0..<10 {
+	tab_limit :: 10 // Fail if one pass through the review controls does not reach the diff.
+
+	for _ in 0..<tab_limit {
 		if session.focused(s) == session.find(s, "settings_diff") do break
 		session.key(s, .Tab)
 	}
@@ -63,8 +73,10 @@ review_compares_without_applying :: proc(t: ^testing.T) {
 	session.key(s, .Right)
 	c := &app.comparison
 	testing.expect(t, c.review.side == .New, "Right selects the draft")
-	testing.expect_value(t, c.layout, 1)
-	testing.expect_value(t, c.review.selected, 1)
+	split_layout :: 1 // The second choice in the comparison's layout control.
+	second_row :: 1 // One Down from the first row.
+	testing.expect_value(t, c.layout, split_layout)
+	testing.expect_value(t, c.review.selected, second_row)
 	testing.expect(t, c.review.layout == .Split, "split mode")
 	session.click_text(s, "Unified")
 	testing.expect(t, c.review.layout == .Stacked && c.review.selected > 0, "selection survives a layout change")

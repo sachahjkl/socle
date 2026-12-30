@@ -33,6 +33,9 @@ darwin_menu_lists_the_loaded_home_pages_in_sidebar_order :: proc(test: ^testing.
 		{"History", "History"},
 		{"Templates", "Templates"},
 		{"All_Settings", "All settings"},
+		{DARWIN_OPEN_HOME, "Open Home Configuration…"},
+		{DARWIN_OPEN_HOME_FILE, "Open flake.nix…"},
+		{DARWIN_RELOAD_HOME, "Reload Configuration"},
 		{DARWIN_HELP_COMMAND, DARWIN_HELP_TITLE},
 	}
 	if !testing.expect_value(test, len(model), len(expected)) do return
@@ -41,7 +44,11 @@ darwin_menu_lists_the_loaded_home_pages_in_sidebar_order :: proc(test: ^testing.
 		testing.expect_value(test, item.command, expected[index][0])
 		testing.expect_value(test, item.title, expected[index][1])
 		testing.expect(test, !item.disabled)
-		if index > 0 && index < len(model) - 1 { testing.expect(test, item.menu == .Go) }
+		switch item.command {
+		case DARWIN_OPEN_HOME, DARWIN_OPEN_HOME_FILE, DARWIN_RELOAD_HOME: testing.expect(test, item.menu == .File)
+		case SETTINGS_SEARCH.id, DARWIN_HELP_COMMAND:
+		case: testing.expect(test, item.menu == .Go)
+		}
 	}
 
 	search := model[0]
@@ -97,7 +104,7 @@ darwin_menu_rechecks_availability_after_delivery :: proc(test: ^testing.T) {
 	views := ui.state_views(&app.main.state)
 	defer ui.views_destroy(views)
 
-	for id in [REVIEW_VIEW, COMPARISON_VIEW, KEEP_VIEW, EXPORT_VIEW] {
+	for id in [REVIEW_VIEW, COMPARISON_VIEW, KEEP_VIEW, EXPORT_VIEW, HOME_IMPORT_VIEW] {
 		ui.view_open(views, id, &app, owner = &app.main.state)
 		state, model := darwin_menu_update(&app)
 		testing.expect_value(test, len(model), len(pending))
@@ -189,6 +196,12 @@ fr Terminal
 en Search settings…
 fr Chercher un réglage…
 
+en Open Home Configuration…
+fr Ouvrir une configuration personnelle…
+
+en Reload Configuration
+fr Recharger la configuration
+
 en What's new and diagnostics
 fr Nouveautés et diagnostic
 `
@@ -214,6 +227,8 @@ fr Nouveautés et diagnostic
 		case "Overview": expected = "Aperçu"
 		case DARWIN_FEATURE_PREFIX + "shell": expected = "Terminal"
 		case SETTINGS_SEARCH.id: expected = "Chercher un réglage…"
+		case DARWIN_OPEN_HOME: expected = "Ouvrir une configuration personnelle…"
+		case DARWIN_RELOAD_HOME: expected = "Recharger la configuration"
 		case DARWIN_HELP_COMMAND: expected = "Nouveautés et diagnostic"
 		}
 		testing.expect_value(test, item.title, expected)

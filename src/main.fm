@@ -22,6 +22,7 @@ host :: #import "trame:host"
 markdown :: #import "trame:markdown"
 #import "trame:platform"
 #import "trame:render"
+#import "trame:tasks"
 #import "trame:ui"
 
 APP_NAME :: "socle"
@@ -34,7 +35,7 @@ WINDOW_SIZE :: [1280, 800]
 Page :: enum { Overview, Apps, People, Desktop, Region, Feature, Updates, History, Templates, All_Settings, Whats_New }
 
 Native_Menu_State :: struct {
-	pages_listed, pages_enabled, help_enabled: bool,
+	pages_listed, pages_enabled, help_enabled, file_enabled: bool,
 	language_version: u32,
 }
 
@@ -77,8 +78,17 @@ App :: struct {
 	// the pages' own state
 	page: Page,
 	focus_options_search: bool,
-	native_menu:    Maybe(Native_Menu_State),
-	home_requests:  ^Home_Requests,
+	native_menu:   Maybe(Native_Menu_State),
+	home_requests: ^Home_Requests,
+	home_trusted, home_picking, home_picking_file, home_template_exporting: bool,
+	home_epoch: u64,
+	load_revision, draft_revision: u64,
+	home_overview_built:   bool,
+	home_test_revision:    Maybe(string),
+	home_lock_changed:     bool,
+	home_generation:       int,
+	home_template_preview: Layer,
+	home_template_title:   string,
 	desktop_tab:    int,
 	feature:        string, // the feature page shown (its id in socle.ui.pages)
 	audience:       int, // Apps: for everyone, or a person
@@ -133,12 +143,15 @@ light.accent = #3b6fc0
 
 // The window, up to its first frame (the caller makes the frames: `frame`). nil: it cannot start, and has said why.
 open :: proc(o: Open_Options) -> ^App {
-	app, _    := memory.new(App)
+	#if target.OS == .Darwin { if o.install do return nil }
+	app, _ := memory.new(App)
+	if app == nil do return nil
 	headless  := o.headless
 	size      := WINDOW_SIZE
 	app.choice = {name = "Socle", mode = .Dark, finish = .Machined, glow = 1}
-	app.source, app.folder = .Folder, clone_str(DEFAULT_FOLDER)
+	app.source = .Folder
 	#if target.OS == .Darwin { app.target = .Home }
+	else { app.folder = clone_str(DEFAULT_FOLDER) }
 	page := ""
 
 	for a in o.args {
@@ -174,14 +187,22 @@ open :: proc(o: Open_Options) -> ^App {
 		}
 	}
 
-	// (socle draws its own title bar: GNOME draws none, and the bar holds the search and the window buttons)
-	if !host.host_open(&app.main, &app.shared, { title = APP_TITLE, .size, integrated_title = !headless, .headless, headless_gpu = o.gpu }, build, app) {
+	startup := Window_Startup {args = o.args}
+	if !tasks.run_startup(window_prepare, &startup) || !startup.ready {
 		free_str(app.folder)
 		memory.free(app)
 		return nil
 	}
-	the_app = app
-	h      := &app.main
+	// (socle draws its own title bar: GNOME draws none, and the bar holds the search and the window buttons)
+	if !host.host_open(&app.main, &app.shared, { title = APP_TITLE, .size, integrated_title = !headless, .headless, headless_gpu = o.gpu }, build, app) {
+		if !window_discard_prepared(&startup.server) { os.exit(1) }
+		free_str(app.folder)
+		memory.free(app)
+		return nil
+	}
+	app.devtools = startup.server
+	the_app      = app
+	h := &app.main
 	// (a headless window has no system to frame it: the pictures and the film show the same bar as a person sees)
 	if headless { platform.set_integrated_title(h.win, true) }
 	h.state.icon_font = ui.lucide_icons()
@@ -191,7 +212,7 @@ open :: proc(o: Open_Options) -> ^App {
 	h.settle      = 4
 	h.params      = params
 	// (headless too: an agent on a machine with no desktop drives and pictures the window over CDP)
-	app.devtools   = devtools.start_from_env(h.win, APP_NAME)
+	_ = devtools.start_from_env_async(app.devtools, h.win)
 	h.before_input = proc(h: ^host.Host) { app := (^App)(h.user); devtools.service(app.devtools, &h.state, &app.shared.r) }
 	app.users      = ui.themes_read(THEME_SOCLE, ui.THEMES, ui.THEMES[0])
 	app.themes     = collections.array_make(ui.Theme_Def, len(ui.THEMES) + app.users.count)
@@ -212,14 +233,46 @@ open :: proc(o: Open_Options) -> ^App {
 		installer_open(app)
 		return app
 	}
-	#if target.OS == .Darwin { app.home_requests = home_requests_open(&h.state) }
+	#if target.OS == .Darwin {
+		for argument in o.args {
+			prefix :: "--home-test-revision="
+			if strings.has_prefix(argument, prefix) { app.home_test_revision = argument[len(prefix):] }
+		}
+
+		if app.folder_named && darwin_folder_valid(app.folder) {
+			for argument in o.args { if argument == "--trust-home" { app.home_trusted = true } }
+		}
+		app.home_requests = home_requests_open(&h.state)
+		ui.set_file_dialogs(&h.state, .System)
+	}
 	load_start(app)
 	page_open(app, page)
 	#if target.OS == .Darwin {
-		h.after_build = proc(h: ^host.Host) { darwin_menu_sync((^App)(h.user)) }
+		h.after_build = proc(h: ^host.Host) {
+			app := (^App)(h.user)
+			darwin_menu_sync(app)
+			platform.window_test_ready(h.win, home_overview_ready(app))
+		}
 		darwin_menu_sync(app)
 	}
 	return app
+}
+
+@(private)
+Window_Startup :: struct { args: []string, server: ^devtools.Server, ready: bool }
+
+@(private)
+window_prepare :: proc(data: rawptr) {
+	startup := (^Window_Startup)(data)
+	#if target.OS == .Darwin {
+		if !darwin_fixture_start(startup.args) {
+			_ = os.write_standard_error("socle: The installed Home check requires its private offline fixture environment.\n")
+			return
+		}
+	}
+	if ui.chores() == nil do return
+	startup.server, _ = devtools.start_prepare(APP_NAME)
+	startup.ready     = true
 }
 
 // A page by its name on the command line.
@@ -239,24 +292,18 @@ page_open :: proc(app: ^App, name: string) {
 	}
 }
 
-close :: proc(app: ^App) {
+close :: proc(app: ^App) -> bool {
 	comparison_cancel(&app.comparison)
 	#if target.OS == .Darwin {
-		home_requests_close(app.home_requests, &app.main.state)
+		stopped := darwin_home_close(app)
+		the_app  = nil
+		if !stopped do return false
 	} else {
-		ui.chores_stop()
+		if !desktop_stop_workers(app) do return false
+		release_window_assets(app)
+		host.host_close(&app.main)
+		the_app = nil
 	}
-	about_destroy(app)
-	pictures_destroy(&app.pictures)
-	atelier_catalogue_destroy(app.atelier)
-	program_icons_destroy(&app.program_icons)
-	devtools.stop(app.devtools)
-	host.host_close(&app.main)
-	#if target.OS == .Darwin {
-		// Finish ordinary chores, including pending draft writes, after AppKit has closed the window.
-		ui.chores_stop()
-	}
-	the_app = nil
 	installer_close(app)
 
 	for c in collections.to_slice(&app.changes) { free_str(c.text); free_str(c.page) }
@@ -269,6 +316,8 @@ close :: proc(app: ^App) {
 	layer_destroy(&app.machine)
 	gallery_destroy(&app.setup_templates)
 	template_state_destroy(&app.templates)
+	layer_destroy(&app.home_template_preview)
+	free_str(app.home_template_title)
 	info_destroy(app.info)
 	ui.line_edit_destroy(&app.search)
 	ui.line_edit_destroy(&app.options_search)
@@ -304,6 +353,14 @@ close :: proc(app: ^App) {
 	collections.destroy(&app.themes)
 	ui.themes_destroy(&app.users)
 	memory.free(app)
+	return true
+}
+
+release_window_assets :: proc(app: ^App) {
+	about_destroy(app)
+	pictures_destroy(&app.pictures)
+	atelier_catalogue_destroy(app.atelier)
+	program_icons_destroy(&app.program_icons)
 }
 
 frame :: proc(app: ^App) { host.host_frame(&app.main) }
@@ -345,12 +402,16 @@ main :: proc() {
 	}
 	app := open({.args, .install})
 	if app == nil { _ = os.write_standard_error("socle: no window could be opened\n"); os.exit(1) }
-	defer close(app)
 	if !platform.is_offscreen(app.main.win) { platform.show_window(app.main.win) }
 	hosts := [1]^host.Host {&app.main}
 
 	for !platform.is_closed(app.main.win) {
 		host.hosts_wait(hosts)
 		frame(app)
+	}
+
+	if !close(app) {
+		_ = os.write_standard_error("socle: The shutdown worker could not be started.\n")
+		os.exit(1)
 	}
 }

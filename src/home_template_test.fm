@@ -1,0 +1,101 @@
+#module socle
+
+#import "base:target"
+#import "std:encoding/json"
+#import "std:os"
+#import "std:strings"
+#import "std:testing"
+
+@(test)
+home_local_template_exports_and_merges_portable_draft_settings :: proc(test: ^testing.T) {
+	root, error := os.make_directory_temp("", "socle-template-", context.temp_allocator)
+	if !testing.expect(test, error == .None) do return
+	defer _ = os.remove_all(root)
+	source := layer_parse(`{"socle":1,"template":"socle#home-minimal","values":{
+		"home":{"username":"fixture","homeDirectory":"/Users/fixture"},
+		"programs":{"git":{"enable":true,"userEmail":"fixture@example.invalid"}},
+		"socle":{"base":{"enable":false},"packages":{"ripgrep":true}},
+		"nix":{"settings":{"extra-substituters":["https://fixture.invalid"]}}
+	}}`)
+	defer layer_destroy(&source)
+	title :: "Tools for a home"
+	folder, why := home_template_export(root, title, "Anonymous fixture", source)
+	if !testing.expect(test, why == "", why) do return
+	text := read_text(join(folder, HOME_TEMPLATE_LAYER), context.temp_allocator)
+	testing.expect(test, !strings.contains(text, "fixture"))
+	testing.expect(test, !os.exists(join(folder, ".git")) && !os.exists(join(folder, "flake.nix")))
+
+	draft := layer_parse(`{"socle":1,"values":{"programs":{"git":{"enable":false,"userName":"local"}},"socle":{"packages":{"hello":true}}}}`)
+	defer layer_destroy(&draft)
+	merged, actual_title, import_error := home_template_import(folder, draft)
+	defer layer_destroy(&merged)
+	if !testing.expect(test, import_error == "", import_error) do return
+	testing.expect_value(test, actual_title, title)
+	testing.expect_value(test, layer_template(merged), HOME_FIXTURE_TEMPLATE)
+	testing.expect(test, bool_of(layer_get(merged, {"programs", "git", "enable"})))
+	testing.expect(test, !bool_of(layer_get(draft, {"programs", "git", "enable"})))
+	testing.expect_value(test, str(layer_get(merged, {"programs", "git", "userName"})), "local")
+	testing.expect(test, bool_of(layer_get(merged, {"socle", "packages", "hello"})))
+	testing.expect(test, bool_of(layer_get(merged, {"socle", "packages", "ripgrep"})))
+	base, boolean := layer_get(merged, {"socle", "base", "enable"}).(json.Boolean)
+	testing.expect(test, boolean && !base)
+	_, collision := home_template_export(root, title, "Do not replace an export", draft)
+	testing.expect(test, collision != "" && read_text(join(folder, HOME_TEMPLATE_LAYER), context.temp_allocator) == text)
+}
+
+@(test)
+home_local_template_rejects_foreign_parents_and_nonportable_settings :: proc(test: ^testing.T) {
+	root, error := os.make_directory_temp("", "socle-template-reject-", context.temp_allocator)
+	if !testing.expect(test, error == .None) do return
+	defer _ = os.remove_all(root)
+	draft := layer_parse("")
+	defer layer_destroy(&draft)
+	metadata_path, layer_path := join(root, HOME_TEMPLATE_METADATA), join(root, HOME_TEMPLATE_LAYER)
+	home_metadata :: `{"target":"home","title":"Fixture"}`
+	switches :: `{"socle":1,"values":{"programs":{"git":{"enable":true}}}}`
+	extra_script :: `{"socle":1,"values":{"programs":{"bash":{"initExtra":"any command"}}}}`
+
+	for entry in ([][2]string {
+			{`{"target":"system","title":"Fixture"}`, switches},
+			{`{"target":"home","title":"Fixture","parent":"external#custom"}`, switches},
+			{`{"target":"home","title":"Fixture","parent":"socle#paravent"}`, switches},
+			{home_metadata, extra_script},
+			{home_metadata, `{"socle":1,"values":{"home":{"username":"fixture"}}}`},
+		}) {
+		if !testing.expect(test, os.write_entire_file(metadata_path, transmute([]u8) entry[0]) == .None &&
+			os.write_entire_file(layer_path, transmute([]u8) entry[1]) == .None) do return
+		merged, _, issue := home_template_import(root, draft)
+		testing.expect(test, issue != "" && merged.tree == nil)
+		layer_destroy(&merged)
+	}
+}
+
+@(test)
+home_local_template_never_reads_or_evaluates_its_flake :: proc(test: ^testing.T) {
+	root, error := os.make_directory_temp("", "socle-template-data-", context.temp_allocator)
+	if !testing.expect(test, error == .None) do return
+	defer _ = os.remove_all(root)
+
+	// Invalid Nix syntax in this file must have no effect on a data-only import.
+	for entry in ([][2]string {
+			{"flake.nix", "not a flake"},
+			{HOME_TEMPLATE_METADATA, `{"target":"home","title":"Fixture","parent":null}`},
+			{HOME_TEMPLATE_LAYER, `{"socle":1,"values":{}}`},
+		}) {
+		if !testing.expect(test, os.write_entire_file(join(root, entry[0]), transmute([]u8) entry[1]) == .None) do return
+	}
+
+	draft := layer_parse("")
+	defer layer_destroy(&draft)
+	merged, _, why := home_template_import(root, draft)
+	defer layer_destroy(&merged)
+	testing.expect(test, why == "", why)
+	#if target.OS != .Windows {
+		layer := join(root, HOME_TEMPLATE_LAYER)
+		other := join(root, "other.json")
+		if !testing.expect(test, os.rename(layer, other) == .None && os.symlink(other, layer) == .None) do return
+		linked, _, issue := home_template_import(root, draft)
+		defer layer_destroy(&linked)
+		testing.expect(test, issue != "" && linked.tree == nil)
+	}
+}

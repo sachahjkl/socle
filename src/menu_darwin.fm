@@ -11,13 +11,16 @@ fmt :: #import "std:format"
 DARWIN_FEATURE_PREFIX :: "page.feature:"
 DARWIN_HELP_COMMAND :: "help.release-notes-and-diagnostics"
 DARWIN_HELP_TITLE :: "What's new and diagnostics"
+DARWIN_OPEN_HOME :: "home.open"
+DARWIN_OPEN_HOME_FILE :: "home.open-file"
+DARWIN_RELOAD_HOME :: "home.reload"
 
 @(private = "file")
 darwin_menu_unblocked :: proc(app: ^App) -> bool {
 	if app.installer != nil || app.loading || app.updating || apply_busy(app) || app.about_open do return false
 	views := ui.state_views(&app.main.state)
 
-	for id in [REVIEW_VIEW, COMPARISON_VIEW, KEEP_VIEW, EXPORT_VIEW] {
+	for id in [REVIEW_VIEW, COMPARISON_VIEW, KEEP_VIEW, EXPORT_VIEW, HOME_IMPORT_VIEW] {
 		if ui.view_is_open(views, id) do return false
 	}
 
@@ -43,6 +46,7 @@ darwin_menu_update :: proc(app: ^App) -> (state: Native_Menu_State, items: []pla
 	state.pages_listed     = darwin_menu_has_home(app)
 	state.help_enabled     = darwin_menu_unblocked(app)
 	state.pages_enabled    = state.pages_listed && state.help_enabled
+	state.file_enabled     = state.help_enabled && !darwin_home_busy(app)
 	state.language_version = i18n.version()
 	if previous, installed := app.native_menu.?; installed && previous == state do return state, nil
 
@@ -69,8 +73,11 @@ darwin_menu_update :: proc(app: ^App) -> (state: Native_Menu_State, items: []pla
 
 		for page in MANAGE_PAGES { _ = collections.append(&model, darwin_menu_go(page, !state.pages_enabled)) }
 	}
-	_ = collections.append(&model, {
-			menu = .Help, title = i18n.tr(DARWIN_HELP_TITLE), command = DARWIN_HELP_COMMAND, disabled = !state.help_enabled,
+	_ = collections.append_slice(&model, []platform.Menu_Command {
+			{menu = .File, title = i18n.tr("Open Home Configuration…"), command = DARWIN_OPEN_HOME, key = "o", mods = {.Ctrl}, disabled = !state.file_enabled},
+			{menu = .File, title = i18n.tr("Open flake.nix…"), command = DARWIN_OPEN_HOME_FILE, disabled = !state.file_enabled},
+			{menu = .File, title = i18n.tr("Reload Configuration"), command = DARWIN_RELOAD_HOME, key = "r", mods = {.Ctrl}, disabled = !state.file_enabled},
+			{menu = .Help, title = i18n.tr(DARWIN_HELP_TITLE), command = DARWIN_HELP_COMMAND, disabled = !state.help_enabled},
 		})
 	return state, collections.to_slice(&model)
 }
@@ -84,6 +91,14 @@ darwin_menu_sync :: proc(app: ^App) {
 
 darwin_menu_choose :: proc(app: ^App, command: string) -> bool {
 	if !darwin_menu_unblocked(app) do return false
+	switch command {
+	case DARWIN_OPEN_HOME, DARWIN_OPEN_HOME_FILE, DARWIN_RELOAD_HOME:
+		if darwin_home_busy(app) do return false
+		if command == DARWIN_RELOAD_HOME { darwin_home_reload(app) }
+		else { darwin_home_open_folder(app, command == DARWIN_OPEN_HOME_FILE) }
+		return true
+	case:
+	}
 	if command == DARWIN_HELP_COMMAND {
 		about_open_whats_new(app)
 		app.focus_options_search = false

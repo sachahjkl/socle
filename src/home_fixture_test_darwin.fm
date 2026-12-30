@@ -5,53 +5,76 @@ fmt :: #import "std:format"
 #import "std:os"
 #import "std:strings"
 #import "std:testing"
+fixture :: #import "../tools/socletool/fixture"
+
+// Start neither opt-in test with inherited Nix, Git or home settings.
+home_fixture_inputs :: proc(test: ^testing.T, test_name: string, window := false) -> []Input {
+	allocator := context.temp_allocator
+	directory := os.get_env(fixture.NIX_BIN_VARIABLE, allocator)
+	isolation := os.get_env(fixture.ISOLATION_VARIABLE, allocator)
+	store     := os.get_env(fixture.STORE_VARIABLE, allocator)
+	nixpkgs   := os.get_env(fixture.NIXPKGS_VARIABLE, allocator)
+	socle     := os.get_env(fixture.SOCLE_VARIABLE, allocator)
+	environment, error := os.environ_list(allocator)
+	if !testing.expect(test, error == .None) do return nil
+	expected := [7]string {"PATH=/usr/bin:/bin", fmt.temp("{}={}", testing.TEST_FILTER_VARIABLE, test_name),
+		fmt.temp("{}={}", fixture.NIX_BIN_VARIABLE, directory), fmt.temp("{}={}", fixture.ISOLATION_VARIABLE, isolation),
+		fmt.temp("{}={}", fixture.STORE_VARIABLE, store), fmt.temp("{}={}", fixture.NIXPKGS_VARIABLE, nixpkgs),
+		fmt.temp("{}={}", fixture.SOCLE_VARIABLE, socle)}
+	required := len(expected)
+	if window { required += 1 }
+	if !testing.expect(test, len(environment) == required, "Start the fixture test with env -i.") do return nil
+
+	for entry in expected {
+		matches := 0
+
+		for actual in environment { if actual == entry { matches += 1 } }
+
+		if !testing.expect(test, matches == 1, "Start the fixture test with env -i.") do return nil
+	}
+
+	why := fixture.prerequisite_error(isolation, store, directory)
+	if !testing.expect(test, why == "", why) do return nil
+	if !testing.expect(test, fixture.inputs_valid(nixpkgs, socle), "Supply canonical local flakes and the Socle lock.") do return nil
+	return inputs_default(fmt.temp("path:{}", nixpkgs), fmt.temp("path:{}", socle))
+}
+
+home_fixture_environment :: proc(test: ^testing.T, root, mode: string) -> string {
+	if !testing.expect(test, fixture.fixture_root_valid(root), "Use a canonical private fixture root under /private/tmp.") do return ""
+
+	for name in (fixture.PRIVATE_DIRECTORIES) {
+		if !testing.expect(test, os.make_directory(join(root, name)) == .None) do return ""
+	}
+
+	directory := os.get_env(fixture.NIX_BIN_VARIABLE, context.temp_allocator)
+	if !testing.expect(test, fixture.use_environment(root, directory, mode)) do return ""
+	return join(root, "home")
+}
+
+home_fixture_pending_draft :: proc(test: ^testing.T, folder: string) -> string {
+	// Leave a draft pending and keep the closure small enough for a fixture store.
+	draft_path := join(folder, "socle", "system.json")
+	draft      := layer_parse(read_text(draft_path, context.temp_allocator))
+	defer layer_destroy(&draft)
+	layer_set(&draft, {"socle", "base", "enable"}, json.Boolean(false))
+	draft_text := layer_text(draft, context.temp_allocator)
+	if !testing.expect(test, os.write_entire_file(draft_path, transmute([]u8) draft_text) == .None) do return ""
+	return draft_text
+}
 
 @(test)
 home_manager_build_on_apple_silicon :: proc(test: ^testing.T) {
 	// Run only as the sole test in a process with a clean environment (see docs/development.md).
-	if os.get_env(testing.TEST_FILTER_VARIABLE, context.temp_allocator) != "home_manager_build_on_apple_silicon" do return
-	environment, env_error := os.environ_list(context.temp_allocator)
-	if !testing.expect(test, env_error == .None) do return
-
-	for entry in environment {
-		if !testing.expect(test, strings.has_prefix(entry, "PATH=") || strings.has_prefix(entry, testing.TEST_FILTER_VARIABLE + "=") ||
-			strings.has_prefix(entry, "SOCLE_FIXTURE_NIXPKGS=") || strings.has_prefix(entry, "SOCLE_FIXTURE_SOCLE="),
-			"Start the fixture test with env -i, as described in docs/development.md.") do return
-	}
-
-	nixpkgs := os.get_env("SOCLE_FIXTURE_NIXPKGS", context.temp_allocator)
-	socle   := os.get_env("SOCLE_FIXTURE_SOCLE", context.temp_allocator)
-
-	for source in ([nixpkgs, socle]) {
-		if !testing.expect(test, darwin_folder_valid(source) && os.is_file(join(source, "flake.nix")),
-			"Both fixture inputs must be local flake directories.") do return
-	}
-
-	if !testing.expect(test, os.is_file(join(socle, "flake.lock")), "The Socle fixture input must have a lock.") do return
-
-	root, error := os.make_directory_temp("", "socle-home-build-", context.temp_allocator)
+	TEST_NAME :: "home_manager_build_on_apple_silicon"
+	if os.get_env(testing.TEST_FILTER_VARIABLE, context.temp_allocator) != TEST_NAME do return
+	inputs := home_fixture_inputs(test, TEST_NAME)
+	if len(inputs) == 0 do return
+	root, error := os.make_directory_temp("/private/tmp", "socle-home-build-", context.temp_allocator)
 	if !testing.expect(test, error == .None) do return
 	defer _ = os.remove_all(root)
-	// Limit discovery to the Nix supplied by the runner. Do not look in the host's profiles.
-	if !testing.expect(test, darwin_nix_path("", "", os.get_env("PATH", context.temp_allocator), join(root, "profiles")) != "",
-		"The opt-in build requires Nix in PATH.") do return
-	home, temporary := join(root, "home"), join(root, "tmp")
-
-	for directory in ([home, temporary]) {
-		if !testing.expect(test, os.make_directory_all(directory) == .None) do return
-	}
-
-	// Use a prepared local store. A network-isolated runner also prevents input fetches on a cache miss.
-	nix_config :: "builders =\nflake-registry =\nsubstitute = false\naccept-flake-config = false\n"
-
-	for entry in ([[2]string { "HOME", home }, { "TMPDIR", temporary }, { "NIX_CONF_DIR", root },
-			{"NIX_USER_CONF_FILES", "/dev/null"}, {"NIX_CONFIG", nix_config},
-			{"GIT_CONFIG_NOSYSTEM", "1"}, {"GIT_CONFIG_GLOBAL", "/dev/null"}, {"GIT_TERMINAL_PROMPT", "0"}]) {
-		if !testing.expect(test, os.set_env(entry[0], entry[1]) == .None) do return
-	}
-
+	home := home_fixture_environment(test, root, "build")
+	if home == "" do return
 	folder := join(root, HOME_FIXTURE_FOLDER)
-	inputs := inputs_default(fmt.temp("path:{}", nixpkgs), fmt.temp("path:{}", socle))
 	why    := darwin_home_write(folder, HOME_FIXTURE_TEMPLATE, HOME_FIXTURE_ACCOUNT, home, HOME_FIXTURE_HOST, inputs)
 	if !testing.expect(test, why == "", why) do return
 	lock := read_text(join(folder, "flake.lock"), context.temp_allocator)
@@ -60,14 +83,8 @@ home_manager_build_on_apple_silicon :: proc(test: ^testing.T) {
 	if !testing.expect(test, darwin_home_layer_matches(owner, HOME_FIXTURE_ACCOUNT, home)) do return
 	head := home_draft_git(folder, {"rev-parse", "HEAD"})
 	if !testing.expect(test, head.ok, head.stderr) do return
-
-	// Leave a draft pending and keep the closure small enough for a fixture store.
-	draft_path := join(folder, "socle", "system.json")
-	draft      := layer_parse(read_text(draft_path, context.temp_allocator))
-	defer layer_destroy(&draft)
-	layer_set(&draft, {"socle", "base", "enable"}, json.Boolean(false))
-	draft_text := layer_text(draft, context.temp_allocator)
-	if !testing.expect(test, os.write_entire_file(draft_path, transmute([]u8) draft_text) == .None) do return
+	draft_text := home_fixture_pending_draft(test, folder)
+	if draft_text == "" do return
 
 	text, eval_error := evaluate(folder, HOME_FIXTURE_NAME)
 	defer { free_str(text); free_str(eval_error) }
@@ -82,7 +99,7 @@ home_manager_build_on_apple_silicon :: proc(test: ^testing.T) {
 
 	// Inspect the evaluated Home Manager output, since the layer metadata alone cannot prove the platform.
 	installable := fmt.temp("{}#homeConfigurations.\"{}\"", folder, HOME_FIXTURE_NAME)
-	identity := run({"nix", "eval", "--raw", "--no-warn-dirty", "--no-write-lock-file", installable, "--apply",
+	identity := run({"nix", "eval", "--raw", "--no-warn-dirty", "--no-update-lock-file", installable, "--apply",
 			"home: builtins.concatStringsSep \"\\n\" [ home.pkgs.stdenv.hostPlatform.system home.config.home.username home.config.home.homeDirectory ]"},
 		dir = folder, allocator = context.temp_allocator)
 	if !testing.expect(test, identity.ok, identity.stderr) do return
@@ -97,9 +114,42 @@ home_manager_build_on_apple_silicon :: proc(test: ^testing.T) {
 	testing.expect(test, strings.trim_space(read_text(join(build.path, "socle-revision"), context.temp_allocator)) == revision)
 	testing.expect(test, home_draft_git(folder, {"rev-parse", "HEAD"}).stdout == head.stdout)
 	testing.expect(test, read_text(join(folder, "flake.lock"), context.temp_allocator) == lock)
-	testing.expect(test, read_text(draft_path, context.temp_allocator) == draft_text)
+	testing.expect(test, read_text(join(folder, "socle", "system.json"), context.temp_allocator) == draft_text)
 	staged := home_draft_git(folder, {"diff", "--cached", "--name-only", "HEAD"})
-	testing.expect(test, staged.ok && strings.trim_space(staged.stdout) == "socle/system.json")
+	testing.expect(test, staged.ok && staged.stdout == "")
 	testing.expect(test, !os.exists(join(folder, "result")) && !os.exists(join(home, ".nix-profile")))
 	testing.expect(test, !os.exists(join(home, ".local", "state", "nix", "profiles")))
+	testing.expect(test, !os.exists(join(root, "state", "nix", "profiles")))
+}
+
+@(test)
+home_manager_prepare_installed_window_fixture :: proc(test: ^testing.T) {
+	// This fixture intentionally survives the test for the separate bundle launch.
+	TEST_NAME :: "home_manager_prepare_installed_window_fixture"
+	if os.get_env(testing.TEST_FILTER_VARIABLE, context.temp_allocator) != TEST_NAME do return
+	inputs := home_fixture_inputs(test, TEST_NAME, window = true)
+	if len(inputs) == 0 do return
+	root := os.get_env("SOCLE_FIXTURE_WINDOW_ROOT", context.temp_allocator)
+	if !testing.expect(test, fixture.fixture_root_valid(root),
+		"Set SOCLE_FIXTURE_WINDOW_ROOT to a fresh temporary directory.") do return
+	entries, read_error := os.read_directory(root, context.temp_allocator)
+	if !testing.expect(test, read_error == .None && len(entries) == 0, "Use an empty fixture directory.") do return
+	home := home_fixture_environment(test, root, "window")
+	if home == "" do return
+
+	folder       := join(root, HOME_FIXTURE_FOLDER)
+	person, host := darwin_home_user(), machine_hostname()
+	why := darwin_home_write(folder, HOME_FIXTURE_TEMPLATE, person, home, host, inputs)
+	if !testing.expect(test, why == "", why) do return
+	draft := home_fixture_pending_draft(test, folder)
+	if draft == "" do return
+	changed := home_draft_git(folder, {"diff", "--name-only", "HEAD"})
+	if !testing.expect(test, changed.ok && strings.trim_space(changed.stdout) == "socle/system.json",
+		"The installed window fixture must have only the pending system draft.") do return
+	home_layer := read_text(join(folder, "socle", "homes", fmt.temp("{}@{}.json", person, host)), context.temp_allocator)
+	if !testing.expect(test, home_layer != "") do return
+	revision := layers_hash(draft, home_layer)
+	testing.expect(test, revision != "" &&
+		os.write_entire_file(join(root, "fixture-home-revision"), transmute([]u8) revision) == .None,
+		"The installed window fixture must provide the pending draft revision.")
 }

@@ -1,8 +1,8 @@
-# A home on any Linux
+# A home with Home Manager
 
 On a Linux that is not NixOS, Socle manages your **home**: your own apps, your shell and your tools, through
 [Home Manager](https://github.com/nix-community/home-manager). Nothing outside your account changes, and no
-administrator's password is asked.
+administrator's password is asked. For Apple Silicon, see [On macOS](#on-macos).
 
 ## What you need
 
@@ -53,4 +53,17 @@ It takes the home of `<you>@<this computer>`, the one that Socle wrote.
 
 ## On macOS
 
-Not yet: Socle's program runs on Linux only. See the [roadmap](https://github.com/sachahjkl/socle/blob/master/ROADMAP.md).
+Socle supports Apple Silicon with macOS 13 or later. Install Nix and Git before opening the app.
+See [Development](development.md#apple-silicon-macos) to build the app.
+
+Start a managed home in `~/.config/socle`. To open another managed home, choose **File → Open Home Configuration…**
+or **File → Open flake.nix…**. Confirm only a folder whose inputs and custom Nix you trust.
+
+Edit your draft and select **Review and build**, then **Build package**. In Overview, copy the package path or
+select **Show package in Finder**. To apply the package, run its `activate` script as your account in Terminal.
+Use **File → Reload Configuration** to refresh History. Use Home Manager in Terminal to return to a generation.
+History looks for Home Manager's profile under `$XDG_STATE_HOME/nix/profiles` or `~/.local/state/nix/profiles`.
+If that profile is absent, Socle reads your legacy profile under `/nix/var/nix/profiles/per-user`.
+
+In Templates, export your portable settings to a new folder. Import that folder into another managed draft and
+review the merged settings before building.

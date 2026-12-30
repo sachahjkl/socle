@@ -8,7 +8,8 @@ cd socle
 nix develop        # the pinned Formula compiler, prebuilt Trame native library, Rust, and git hooks
 ```
 
-Without Nix: Formula (`v0.6.2`), clang and lld, fontconfig, and Vulkan loader (`libvulkan1`). socle drives `nix` and `git`: both
+On Linux without the development shell, install the pinned Formula compiler, clang, lld, fontconfig and the Vulkan
+loader (`libvulkan1`). socle drives `nix` and `git`: both
 must be on the path at run time.
 
 ## socletool
@@ -31,6 +32,7 @@ rm -f build/socletool.o
 | `icons` | Fetch the popular app icons from `nix/popular.nix` and refresh the embedded image and notices |
 | `mockups [names]` | `docs/mockups/*.html` drawn to PNG at 1280 × 800 by a headless Chromium |
 | `build [release]`, `test`, `check` | the program `build/socle` (Trame's native library first), its tests, every check |
+| `installed-window <Socle.dmg> <new .png> <fixture test binary>` | the installed Home window check on the dedicated macOS runner |
 | `film [out.mp4]` | the presentation film: `tools/socle_film` drives socle's window headless on the graphics card (`trame:film`), ffmpeg encodes it (NVENC when there is one): `site/socle.mp4`. `--install`: the installer on the demo; `--folder=<path>`: a check of a real folder |
 | `site build <site> <out>`, `check`, `card` | the site's pages (`trame:site`) and its Docs section from `docs/*.md` and `docs/_nav.txt`, published by `.github/workflows/pages.yml`; `check` opens them in a headless Chrome (`--browser <program>`) |
 
@@ -45,7 +47,9 @@ with the `darwin` target. Use the Darwin-capable Trame checkout. Build from the 
 mkdir -p build
 formula build tools/socletool --target darwin --emit obj \
   --collection trame=ext/trame/src --collection vendor=ext/trame/vendor -o build/socletool.o
-clang -arch arm64 -mmacosx-version-min=13.0 build/socletool.o -o build/socletool
+clang -arch arm64 -mmacosx-version-min=13.0 build/socletool.o \
+  -framework AppKit -framework CoreFoundation -framework CoreGraphics -framework Network \
+  -framework QuartzCore -lobjc -o build/socletool
 ./build/socletool build
 ./build/socle --version
 ```
@@ -54,48 +58,98 @@ Trame's build links the app, its native text library, and the AppKit and Metal f
 app's version before it reports success. The root Nix flake still packages Linux. These commands produce a local
 macOS executable.
 
-Install Nix before opening Socle. A launch from Finder does not need the shell's Nix profile. Socle checks the
-absolute directories in `PATH`, the user's Nix profiles and `/nix/var/nix/profiles/default/bin`.
-Start a new Home Manager configuration in `~/.config/socle`, or pass `--folder=<path>` for another directory.
-The directory must be new or hold a Socle home for this account, host and `aarch64-darwin`.
+Install Nix and Git before opening Socle. Finder does not load shell profiles. Socle checks the absolute directories
+in `PATH`, the user's Nix profiles and `/nix/var/nix/profiles/default/bin`. If a prerequisite is missing, install it
+and select **File → Reload Configuration**.
+
+Start a configuration in `~/.config/socle`, or pass `--folder=<path>` for a different directory. To reopen a managed
+home, use **File → Open Home Configuration…** or **File → Open flake.nix…**. Open a home only if you trust its locked
+inputs and custom Nix.
+The folder needs Socle's generated files and a lock for the current account, host and `aarch64-darwin`.
 If you add custom Nix, stage it in the configuration's Git repository before evaluation.
+Use **Cancel** to stop waiting for a load. Use **Reload Configuration** to try again.
 
-Review the draft, then select **Build package**. Copy the last package path from **Overview**.
-To apply it yourself, run that package's `activate` from Terminal as the same account. After applying, reopen
-Socle to refresh the Home Manager profile in **History**. Record the draft in Git yourself if you want to set
-the comparison point. Use Home Manager in Terminal to return to a generation or remove old generations.
+Use **Review and build** to inspect the draft. Select **Build package** to build its activation package.
+In **Overview**, copy its path or select **Show package in Finder**. Overview can also show the configuration
+folder in Finder. To apply a package, run its `activate` script in Terminal as the same account.
+If you apply a package, use **Reload Configuration** to refresh **History**.
+Record the draft in Git yourself if you want to set the comparison point. Use Home Manager in Terminal to return to
+a generation or remove old ones.
 
-The macOS window can use templates already in the flake. Link import and template export are unavailable there.
+In **Templates**, export package and program switches from the draft to a new local folder. Import that folder to
+add its settings to another home's draft. Review the merged settings before building. Socle reads only the two JSON
+files. It does not evaluate a template folder's `flake.nix` or follow external template inputs. An export omits
+account settings, custom Nix, and other settings outside the portable switches.
+
 Nix installation, NixOS configuration, the NixOS demo and the disk installer are outside the macOS scope.
 
 For a cross-check on Linux, use `formula build --target darwin --emit obj --cache never` on both `src` and
 `tools/socletool` with the collections above. Add `--define TRAME_DEVTOOLS=true` for `src`.
-Repeat with `--test` for the test objects. Linking and running those objects needs an Apple Silicon Mac.
+Repeat with `--test` for the test objects. Add `-D TRAME_DARWIN_DESKTOP_TEST=true -D TOOLKIT_BLOCKING_CHECK=true`
+for the app tests. Inspect the objects with `llvm-nm` to check the workflow's positive filter counts.
+Link and run those objects on an Apple Silicon Mac.
 
 ### Home Manager build check
 
-The standard Apple Silicon workflow needs no Nix on the Mac. It checks the generated Home Manager build command
-and launches Socle from the disk image. It does not build a Home Manager package.
+The standard Apple Silicon workflow needs no Nix on the Mac. It checks Home behavior in the tests and verifies
+the signed disk image, the installed app's version, a visible window, its PNG and clean shutdown.
+The installed Home window check evaluates a private draft (see below). Neither check builds a Home Manager package.
 
-Run the package check on a network-isolated Apple Silicon runner that already has Nix and a prepared fixture store.
-Use local flake directories for the pinned Nixpkgs and the same Socle revision as the test binary.
-The Socle source must include its lock. The fixture store at `/nix/store` must hold the locked inputs and Darwin build
-dependencies. Use a runner that can build in that store without changing host configuration or permissions.
+Run either real fixture only on a disposable, offline Apple Silicon Mac. Use a disposable login without personal
+files or profiles. Disable all network access for the login, Launch Services and their children. Do not start a Nix
+daemon. The tool checks the standard daemon socket and wraps fixture Nix and its builders in a network-denying
+sandbox. The opt-in value attests to runner isolation. The tool cannot verify how you isolated the machine.
 
+Pre-provision the dedicated local store at `/nix/store`. Give the fixture login write access to the store and its
+database under `/nix/var/nix/db`. Put the single line `socle-offline-home` in `/nix/.socle-offline-fixture`.
+Populate the store with the locked inputs and all Darwin build dependencies. The fixtures disable substitutes
+and remote builders. They fail on a missing dependency. They never use the daemon.
+
+Keep the logical store path `/nix/store`. Nix can build in a rooted local store only on Linux.
+A different logical store path cannot use the prepared Darwin closures. See
+[Nix local stores](https://nix.dev/manual/nix/latest/store/types/local-store).
+
+Use canonical absolute paths without spaces or URL delimiters for the Nix binary directory and both fixture
+sources. Supply the pinned Nixpkgs and the same Socle revision as the test binary, with Socle's lock.
 Build `build/test_src` with `./build/socletool test` from the disposable checkout.
-Set `nix_bin` to the directory that contains Nix. Set `nixpkgs_source` and `socle_source` to the absolute fixture paths.
-Run just the package check with a clean environment:
 
 ```sh
-env -i PATH="$nix_bin:/usr/bin:/bin" \
+env -i PATH=/usr/bin:/bin \
+  SOCLE_FIXTURE_ISOLATION=disposable-offline SOCLE_FIXTURE_STORE=/nix/store \
+  SOCLE_FIXTURE_NIX_BIN="$nix_bin" \
   SOCLE_FIXTURE_NIXPKGS="$nixpkgs_source" SOCLE_FIXTURE_SOCLE="$socle_source" \
   FORMULA_TEST_FILTER=home_manager_build_on_apple_silicon ./build/test_src
 ```
 
-Require `PASS 1 FAIL 0 TOTAL 1`. The test creates a temporary home, temp directory and managed Git checkout.
+Require `PASS 1 FAIL 0 TOTAL 1`. The test creates a temporary home and a managed Git checkout.
 Socle locks the inputs, evaluates the pending draft and builds the Home Manager package without linking it.
 The test checks the evaluated platform and home identity, the package revision, and the pending draft.
-It never invokes activation. If Nix or either input is missing, the opt-in check fails before it builds.
+It never invokes activation.
+
+### Installed app with a loaded home
+
+Use the same store and inputs on a disposable, self-hosted GitHub macOS 26 runner with an isolated GUI login.
+Set the five
+`SOCLE_FIXTURE_*` variables shown above. Leave `TRAME_DEVTOOLS` unset.
+Supply a local signed disk image and fixture test binary. Choose a new PNG path on the runner.
+
+```sh
+SOCLE_OFFLINE_WINDOW_FIXTURE=1 ./build/socletool installed-window Socle.dmg home-check.png ./build/test_src
+```
+
+The tool copies the signed bundle to a temporary directory. It runs only
+`home_manager_prepare_installed_window_fixture` and requires `PASS 1 FAIL 0 TOTAL 1`.
+The fixture records the disposable login and host in a temporary Git checkout.
+The tool passes fixture selectors through Launch Services. Before it opens a window, the bundle uses those
+selectors to validate the same offline store and set its private home and state directories.
+The bundle refuses the fixture launch if Launch Services omits a required selector.
+
+Trame checks the expected pending revision, disabled base feature, visible frame, PNG and clean quit.
+Inspect the PNG locally for the Home Manager heading and pending settings bar. Do not publish it.
+This check disables package builds and import from derivation. It never activates a configuration.
+The tool removes the temporary checkout and installation after the test.
+
+Validate Finder actions and launch on macOS 13 separately.
 
 ## Driving the window
 

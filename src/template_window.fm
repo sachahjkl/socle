@@ -1,5 +1,7 @@
 #module socle
 
+#import "base:target"
+
 // The Templates page's own parts (src/md/data/templates.md): the applied system saved as a template, and a template
 // started from a link. Their files are written on workers.
 
@@ -98,8 +100,14 @@ template_link_start :: proc(app: ^App) {
 export_view :: proc(v: ^ui.View, app: ^App) {
 	s     := &app.templates
 	em    := ui.font_size()
-	title := strings.trim_space(ui.line_edit_string(&s.title))
-	name  := template_name(title)
+	title := ui.line_edit_string(&s.title)
+	name  := ""
+	#if target.OS == .Darwin {
+		if len(title) <= HOME_TEMPLATE_TITLE_BYTES { name = template_name(strings.trim_space(title)) }
+	} else {
+		title = strings.trim_space(title)
+		name  = template_name(title)
+	}
 	if ui.dialog_body("export_body") {
 		if ui.form_row("Title") {
 			ui.next({width = ui.fill(), height = ui.px(ui.control_height())})
@@ -111,13 +119,18 @@ export_view :: proc(v: ^ui.View, app: ^App) {
 			ui.line_edit("###export_about", &s.about, {placeholder = "Krita for the drawings, no printer"})
 		}
 		ui.spacer(ui.px(em * 0.8))
-		weak(name != "" ?fmt.temp("socle writes {}/{}, a git repository to push to any git host.", templates_home(), name): "Give it a title.", "export_where")
+		#if target.OS == .Darwin {
+			weak(name != "" ?fmt.temp("Socle writes a new folder named {} at the location you choose.", name): "Enter a short title for the template.", "export_where")
+		} else {
+			weak(name != "" ?fmt.temp("socle writes {}/{}, a git repository to push to any git host.", templates_home(), name): "Give it a title.", "export_where")
+		}
 	}
 	if ui.dialog_buttons("export_buttons") {
 		if ui.button("export_back", "Cancel").clicked { ui.view_end(v, ui.VIEW_CANCELLED) }
 		if ui.button("export_go", "Save", lucide.SAVE, { intent = .Primary, disabled = name == "" || s.saving }).clicked {
 			ui.view_end(v, 0)
-			template_save_start(app, name, title, strings.trim_space(ui.line_edit_string(&s.about)))
+			#if target.OS == .Darwin { darwin_home_template_pick(app, true) }
+			else { template_save_start(app, name, title, strings.trim_space(ui.line_edit_string(&s.about))) }
 		}
 	}
 }

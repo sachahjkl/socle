@@ -74,6 +74,7 @@ run :: proc(args: []string, dir: string = "", allocator: Allocator = context.all
 			binary := darwin_nix()
 			if binary == "" { return { code = -1, stderr = clone_str(DARWIN_NIX_MISSING, allocator) } }
 			command = darwin_nix_command(binary, command)
+			if command == nil { return { code = -1, stderr = clone_str(DARWIN_FIXTURE_COMMAND_REFUSED, allocator) } }
 		}
 	}
 	return process.run(command, {.dir}, allocator)

@@ -9,8 +9,8 @@
 
 - **Templates with pictures, and their updates.** A saved template carries pictures of the system; the Updates page
   shows what a new version of a template changes. [Templates](src/md/data/templates.md).
-- **A home without Nix, and on macOS.** A program that runs without Nix, which installs Nix (Determinate's installer)
-  and then starts a home; the same on macOS. [Targets](src/md/data/targets.md).
+- **Start a home without Nix.** Install Nix with Determinate's installer before Socle starts a home.
+  [Targets](src/md/data/targets.md).
 
 ## Later
 

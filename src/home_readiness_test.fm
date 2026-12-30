@@ -1,0 +1,165 @@
+#module socle
+
+#import "std:collections"
+fmt :: #import "std:format"
+#import "std:testing"
+#import "trame:testkit/session"
+
+// Use the shape of socleInfo without a Nix store, real account or configuration.
+@(private)
+HOME_WINDOW_INFO :: `{"effective":{"host":"fixture@mac","revision":"fixture revision"},"nixos":"fixture release"}`
+
+@(test)
+home_overview_readiness_requires_the_installed_draft :: proc(test: ^testing.T) {
+	draft_revision :: "pending revision"
+	app := App {source = .Folder, target = .Home, load = .Ready, host = HOME_FIXTURE_NAME,
+		home_trusted = true, home_overview_built = true, home_test_revision = draft_revision}
+	Case :: struct { name, effective: string, ready: bool }
+
+	for fixture in (Case.[
+			{"committed settings", `"revision":"committed revision","base":{"enable":true}`, false},
+			{"wrong revision alone", `"revision":"committed revision","base":{"enable":false}`, false},
+			{"enabled base alone", `"revision":"pending revision","base":{"enable":true}`, false},
+			{"missing base", `"revision":"pending revision"`, false},
+			{"non-boolean base", `"revision":"pending revision","base":{"enable":"false"}`, false},
+			{"evaluated draft", `"revision":"pending revision","base":{"enable":false}`, true},
+		]) {
+		info, _ := info_parse(fmt.temp(`{{"effective":{{"host":"fixture@mac",{}}},"nixos":"fixture release"}}`, fixture.effective))
+		app.info = info
+		testing.expect(test, home_overview_ready(&app) == fixture.ready, fixture.name)
+		info_destroy(info)
+	}
+}
+
+@(test)
+home_overview_readiness_rejects_empty_or_unavailable_content :: proc(test: ^testing.T) {
+	info, _ := info_parse(HOME_WINDOW_INFO)
+	defer info_destroy(info)
+	empty, _ := info_parse("{}")
+	defer info_destroy(empty)
+	ready := App {source = .Folder, target = .Home, load = .Ready, host = HOME_FIXTURE_NAME,
+		.info, home_trusted = true, home_overview_built = true}
+	testing.expect(test, home_overview_ready(&ready))
+
+	for state in ([Load_State.Loading, .Absent, .Untrusted, .Failed]) {
+		app     := ready
+		app.load = state
+		testing.expect(test, !home_overview_ready(&app))
+	}
+
+	app     := ready
+	app.info = empty
+	testing.expect(test, !home_overview_ready(&app))
+	app.info = info
+	app.host = "different@mac"
+	testing.expect(test, !home_overview_ready(&app))
+	app.host   = HOME_FIXTURE_NAME
+	app.source = .Demo
+	testing.expect(test, !home_overview_ready(&app))
+	app.source = .Folder
+	app.target = .System
+	testing.expect(test, !home_overview_ready(&app))
+}
+
+@(test)
+home_overview_readiness_follows_the_frame :: proc(test: ^testing.T) {
+	info, _ := info_parse(HOME_WINDOW_INFO)
+	defer info_destroy(info)
+	app := App {source = .Folder, target = .Home, load = .Loading, loading = true,
+		host = HOME_FIXTURE_NAME, .info, home_trusted = true, folder = HOME_FIXTURE_FOLDER}
+	app.changes = collections.array_make(Change)
+	defer collections.destroy(&app.changes)
+	_ = collections.append(&app.changes, {page = "Apps", text = "Add fixture package"})
+	s := session.start(test, {user = &app, size = WINDOW_SIZE, no_renderer = true,
+			build = proc(s: ^session.Session) {
+				app         := (^App)(s.user)
+				app.main.win = s.win
+				app.main.user = app
+				build(&app.main, {f32(s.win.size.x), f32(s.win.size.y)})
+			}})
+	testing.expect(test, !home_overview_ready(&app))
+	app.load, app.loading = .Ready, false
+	testing.expect(test, !home_overview_ready(&app), "The data arrived before the Overview build.")
+	session.frame(s)
+	testing.expect(test, home_overview_ready(&app))
+	testing.expect(test, session.find_text(s, "Home Manager fixture release") != nil)
+	testing.expect(test, session.find_text(s, "1 change pending") != nil)
+	app.page = .Updates
+	session.frame(s)
+	testing.expect(test, !home_overview_ready(&app) && !app.home_overview_built)
+	app.page = .Overview
+	session.frame(s)
+	testing.expect(test, home_overview_ready(&app))
+}
+
+@(test)
+home_overview_readiness_accepts_only_the_current_load :: proc(test: ^testing.T) {
+	app := App {source = .Folder, target = .Home, load = .Loading, loading = true, home_trusted = false}
+	defer {
+		info_destroy(app.info)
+		free_str(app.host)
+		free_str(app.folder)
+		free_str(app.load_error)
+		collections.destroy(&app.changes)
+	}
+	stale, _ := info_parse(HOME_WINDOW_INFO)
+	old := alloc_clone(Loaded {app = &app, state = .Ready, target = .Home, info = stale,
+			folder = clone_str(HOME_FIXTURE_FOLDER), host = clone_str(HOME_FIXTURE_NAME), revision = app.load_revision})
+	app.load_revision += 1
+	load_done(old, 0)
+	testing.expect(test, app.loading && app.load == .Loading && app.info == nil && !home_overview_ready(&app))
+	load_done(alloc_clone(Loaded {app = &app, state = .Untrusted, target = .Home, revision = app.load_revision}), 0)
+	testing.expect(test, !app.loading && app.load == .Untrusted && !home_overview_ready(&app))
+	app.home_trusted, app.loading = true, true
+	app.load_revision += 1
+	load_done(alloc_clone(Loaded {app = &app, state = .Failed, target = .Home, trusted = true,
+				why = clone_str("Preflight failed"), revision = app.load_revision}), 0)
+	testing.expect(test, !app.loading && app.load == .Failed && !home_overview_ready(&app))
+	app.loading        = true
+	app.load_revision += 1
+	info, _ := info_parse(HOME_WINDOW_INFO)
+	load_done(alloc_clone(Loaded {app = &app, state = .Ready, target = .Home, trusted = true,
+				.info, host = clone_str(HOME_FIXTURE_NAME), folder = clone_str(HOME_FIXTURE_FOLDER), revision = app.load_revision}), 0)
+	testing.expect(test, !app.loading && app.info == info && !home_overview_ready(&app))
+	app.home_overview_built = true
+	testing.expect(test, home_overview_ready(&app))
+	load_done(alloc_clone(Loaded {app = &app, state = .Failed, target = .Home}), 0)
+	testing.expect(test, app.info == info && home_overview_ready(&app))
+	app.home_trusted = false
+	testing.expect(test, !home_overview_ready(&app))
+}
+
+@(test)
+home_overview_readiness_rejects_stale_and_failed_draft_evaluations :: proc(test: ^testing.T) {
+	info, _ := info_parse(HOME_WINDOW_INFO)
+	app := App {source = .Folder, target = .Home, load = .Ready, host = HOME_FIXTURE_NAME,
+		.info, home_trusted = true, home_overview_built = true}
+	defer {
+		info_destroy(app.info)
+		free_str(app.eval_error)
+		collections.destroy(&app.changes)
+	}
+	testing.expect(test, home_overview_ready(&app))
+	stale_info, _ := info_parse("{}")
+	stale         := alloc_clone(Evaluation {app = &app, info = stale_info, revision = app.draft_revision})
+	app.draft_revision += 1
+	app.eval_due_ms     = EVAL_DELAY_MS
+	app.evaluating      = true
+	home_readiness_reset(&app)
+	testing.expect(test, !home_overview_ready(&app))
+	eval_done(stale, 0)
+	testing.expect(test, !app.evaluating && app.info == info && !app.home_overview_built && !home_overview_ready(&app))
+	app.eval_due_ms = 0
+	eval_done(alloc_clone(Evaluation {app = &app, why = clone_str("Nix evaluation failed"), revision = app.draft_revision}), 0)
+	app.home_overview_built = true
+	testing.expect(test, app.info == info && !home_overview_ready(&app))
+	new_info, _ := info_parse(HOME_WINDOW_INFO)
+	eval_done(alloc_clone(Evaluation {app = &app, info = new_info, revision = app.draft_revision}), 0)
+	testing.expect(test, app.info == new_info && app.eval_error == "" && !home_overview_ready(&app))
+	app.home_overview_built = true
+	testing.expect(test, home_overview_ready(&app))
+	app.load_revision += 1
+	app.evaluating     = true
+	eval_done(alloc_clone(Evaluation {app = &app, why = clone_str("Previous home failed"), revision = app.draft_revision}), 0)
+	testing.expect(test, app.evaluating && app.home_overview_built && app.eval_error == "" && app.info == new_info)
+}

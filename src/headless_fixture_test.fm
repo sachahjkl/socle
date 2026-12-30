@@ -1,0 +1,21 @@
+#+build !darwin
+#module socle
+
+#import "std:os"
+#import "std:testing"
+#import "trame:testkit"
+#import "trame:ui"
+
+@(private)
+run_headless_fixture :: proc(test: ^testing.T, _: string, work: proc(test: ^testing.T)) {
+	if !testing.expect(test, os.get_env("TRAME_DEVTOOLS", context.temp_allocator) == "", "Unset TRAME_DEVTOOLS.") do return
+	// Startup must precede the interface mark. The runner can already have built a frame.
+	Fixture :: struct { test: ^testing.T, work: proc(test: ^testing.T) }
+	fixture := Fixture {.test, .work}
+	_ = testkit.run_worker(test, proc(data: rawptr) {
+			fixture := (^Fixture)(data)
+			// Earlier sessions can leave the queue running and mask a startup failure.
+			if !testing.expect(fixture.test, ui.chores_stop(), "Could not drain earlier fixture chores.") do return
+			fixture.work(fixture.test)
+		}, &fixture)
+}

@@ -47,6 +47,7 @@ Load_State :: enum {
 	Ready,
 	Absent, // the folder holds no configuration of socle's: the setup page
 	Failed, // read, but the evaluation failed (load_error says why)
+	Untrusted, // the user has not confirmed that Nix can evaluate the managed home
 }
 
 // A version of the system: a generation of the system profile, joined to the commit that made it by the layers' hash.
@@ -64,14 +65,17 @@ Generation :: struct {
 // Load
 
 Loaded :: struct {
-	app:    ^App,
-	state:  Load_State,
-	why:    string,
-	folder: string, // the folder read: the one named, else the default of what socle runs on
-	target: Target,
-	pick:   bool, // no folder named: the target comes from what socle runs on
-	host:   string,
-	info:   ^Info,
+	app:      ^App,
+	requests: ^Home_Requests,
+	state:    Load_State,
+	why:      string,
+	folder:   string, // the folder read: the one named, else the default of what socle runs on
+	target:   Target,
+	pick:     bool, // no folder named: the target comes from what socle runs on
+	trusted:  bool,
+	revision: u64,
+	host:     string,
+	info:     ^Info,
 	setup_templates:  collections.Array(Gallery_Entry),
 	draft, committed: string,
 	machine: string, // the machine's layer (socle/hosts/<host>.json): read only, its values shown as "this machine"
@@ -79,22 +83,39 @@ Loaded :: struct {
 	lock_now, lock_committed: collections.Map(string, i64),
 	generations:     collections.Array(Generation),
 	store_installed: bool,
+	lock_changed:    bool,
+	home_generation: int,
 }
 
 // Reads the folder again (the whole of it: after an apply, an update, a start).
 load_start :: proc(app: ^App) {
 	if app.source == .Demo { demo_load(app); return }
-	app.loading = true
-	l := Loaded {.app, host = clone_str(app.host), folder = clone_str(app.folder), target = app.target, pick = !app.folder_named}
+	home_readiness_reset(app)
+	app.loading         = true
+	app.evaluating      = false
+	app.load_revision  += 1
+	app.draft_revision += 1
+	job := memory.new(Loaded) or_else nil
+	if job != nil {
+		job^ = {.app, host = clone_str(app.host), folder = clone_str(app.folder), target = app.target,
+			pick = !app.folder_named, trusted = app.home_trusted, revision = app.load_revision}
+	}
+	submitted: bool
 	#if machine_target.OS == .Darwin {
-		if !home_request_submit(app.home_requests, load_work, load_done, alloc_clone(l), load_lost) {
-			app.loading = false
-			app.load    = .Failed
-			free_str(app.load_error)
-			app.load_error = clone_str("The home could not be loaded.")
-		}
+		app.load        = .Loading
+		app.eval_due_ms = 0
+		home_requests_set_load(app.home_requests, app.load_revision)
+		home_requests_set_draft(app.home_requests, app.draft_revision)
+		if job != nil { job.requests = app.home_requests }
+		submitted = home_request_submit(app.home_requests, load_work, load_done, job, load_lost)
 	} else {
-		ui.task(&app.main.state, load_work, load_done, alloc_clone(l), load_lost)
+		submitted = job != nil && ui.task(&app.main.state, load_work, load_done, job, load_lost)
+	}
+	if !submitted {
+		app.loading = false
+		app.load    = .Failed
+		free_str(app.load_error)
+		app.load_error = clone_str("The configuration could not be loaded.")
 	}
 }
 
@@ -102,6 +123,7 @@ load_start :: proc(app: ^App) {
 load_work :: proc(data: rawptr) {
 	l := (^Loaded)(data)
 	#if machine_target.OS == .Darwin {
+		if !home_requests_load_current(l.requests, l.revision) do return
 		if !darwin_load_folder(l) {
 			if l.state == .Absent { l.setup_templates = templates_of(.Home) }
 			return
@@ -131,30 +153,43 @@ load_work :: proc(data: rawptr) {
 	l.committed = git_show(folder, "HEAD:socle/system.json")
 	l.machine   = read_text(join(folder, "socle", target_dir(l.target), fmt.temp("{}.json", l.host)))
 	l.draft_layer, l.committed_layer, l.machine_layer = layer_parse(l.draft), layer_parse(l.committed), layer_parse(l.machine)
-	l.lock_now       = lock_dates(read_text(join(folder, "flake.lock"), context.temp_allocator))
-	committed_lock  := git_show(folder, "HEAD:flake.lock")
-	l.lock_committed = lock_dates(committed_lock)
+	lock := read_text(join(folder, "flake.lock"), context.temp_allocator)
+	committed_lock := git_show(folder, "HEAD:flake.lock")
+	l.lock_now, l.lock_committed = lock_dates(lock), lock_dates(committed_lock)
+	l.lock_changed = lock != committed_lock
 	free_str(committed_lock)
-	text, why := evaluate(folder, l.host)
-	if why != "" {
-		l.state, l.why = .Failed, why
-	} else {
-		info, perr := info_parse(text)
-		free_str(text)
-		if info == nil { l.state, l.why = .Failed, clone_str(perr) } else { l.info, l.state = info, .Ready }
+	#if machine_target.OS == .Darwin {
+		if !home_requests_load_current(l.requests, l.revision) do return
 	}
+	l.info, l.why = evaluate_info(folder, l.host, {owner = l.requests, load_revision = l.revision})
+	#if machine_target.OS == .Darwin {
+		if !home_requests_load_current(l.requests, l.revision) do return
+	}
+	l.state       = l.info == nil ?Load_State.Failed: .Ready
 	l.generations = generations_read(folder, l.host, l.target)
+	#if machine_target.OS == .Darwin {
+		for generation, index in collections.to_slice(&l.generations) {
+			if generation.running { l.home_generation = index + 1; break }
+		}
+	}
 }
 
-@(private = "file")
+@(private)
 load_done :: proc(data: rawptr, _: u64) {
 	l   := (^Loaded)(data)
 	app := l.app
+	if l.revision != app.load_revision {
+		load_lost(l)
+		return
+	}
+	home_readiness_reset(app)
 	app.loading = false
 	free_str(app.load_error)
 	app.load, app.load_error, l.why = l.state, l.why, ""
 	app.target = l.target
-	app.store_installed = l.store_installed
+	app.store_installed   = l.store_installed
+	app.home_lock_changed = l.lock_changed
+	app.home_generation   = l.home_generation
 	free_str(app.folder)
 	app.folder, l.folder = l.folder, ""
 	if l.state == .Absent {
@@ -162,16 +197,15 @@ load_done :: proc(data: rawptr, _: u64) {
 		app.setup_templates, l.setup_templates = l.setup_templates, {}
 	}
 	#if machine_target.OS == .Darwin {
-		if l.state == .Ready {
-			free_str(app.eval_error)
-			app.eval_error = ""
-		}
+		free_str(app.eval_error)
+		app.eval_error = ""
+		darwin_home_clear_search(app)
 	}
-	if l.info != nil || l.host == "" {
+	if home_build_only(app) || l.info != nil || l.host == "" {
 		app_info_replace(app, l.info)
 		l.info = nil
 	}
-	if l.host != "" { free_str(app.host); app.host, l.host = l.host, "" }
+	if home_build_only(app) || l.host != "" { free_str(app.host); app.host, l.host = l.host, "" }
 	if l.state == .Ready || l.state == .Failed {
 		layer_destroy(&app.draft)
 		layer_destroy(&app.committed)
@@ -233,6 +267,10 @@ pick_host :: proc(folder: string, target: Target) -> string {
 }
 
 git_show :: proc(folder, what: string) -> string {
+	#if machine_target.OS == .Darwin {
+		result := home_draft_git(folder, {"show", what})
+		return result.ok ?clone_str(result.stdout): ""
+	}
 	r := run({"git", "-C", folder, "show", what})
 	free_str(r.stderr)
 	if !r.ok { free_str(r.stdout); return "" }
@@ -240,13 +278,31 @@ git_show :: proc(folder, what: string) -> string {
 }
 
 // The flake's evaluation for the window (lib.nix, socleInfo): its JSON, or why it failed (nix's own words).
-evaluate :: proc(folder, host: string) -> (text: string, why: string) {
+evaluate :: proc(folder, host: string, request: Home_Nix_Request = {}) -> (text: string, why: string) {
 	// (the name quoted: a home's holds an @)
 	installable := fmt.temp("{}#socleInfo.\"{}\"", folder, host)
 	#if machine_target.OS == .Darwin {
-		return evaluation_result(run({"nix", "eval", "--json", "--no-warn-dirty", "--no-write-lock-file", installable}, dir = folder))
+		if issue := darwin_managed_flake(folder); issue != "" { return "", clone_str(issue) }
+		command := []string {"nix", "eval", "--json", "--no-warn-dirty", "--no-update-lock-file", installable}
+		return evaluation_result(darwin_run_home_nix(command, folder, request))
 	}
 	return evaluation_result(run({"nix", "eval", "--json", "--no-warn-dirty", installable}))
+}
+
+@(private = "file")
+evaluate_info :: proc(folder, host: string, request: Home_Nix_Request) -> (^Info, string) {
+	text, why := evaluate(folder, host, request)
+	defer free_str(text)
+	if why != "" do return nil, why
+	info, parse_error := info_parse(text)
+	if info == nil do return nil, clone_str(parse_error)
+	#if machine_target.OS == .Darwin {
+		if !home_info_matches(info, host) {
+			info_destroy(info)
+			return nil, clone_str("Nix did not return an evaluation for this home.")
+		}
+	}
+	return info, ""
 }
 
 // Takes ownership of both output strings. The caller owns the returned text or error.
@@ -345,7 +401,14 @@ generations_read :: proc(folder, host: string, target: Target) -> collections.Ar
 	for g in sl { if g.revision != "" { wanted += 1 } }
 
 	if wanted == 0 do return out
-	r := run({"git", "-C", folder, "log", "-n", "60", "--format=%H%x1f%s"}, allocator = context.temp_allocator)
+	// Keep title lookup bounded even when the Git repository has a long history.
+	commit_limit :: "60"
+	r: Ran
+	#if machine_target.OS == .Darwin {
+		r = home_draft_git(folder, {"log", "-n", commit_limit, "--format=%H%x1f%s"})
+	} else {
+		r = run({"git", "-C", folder, "log", "-n", commit_limit, "--format=%H%x1f%s"}, allocator = context.temp_allocator)
+	}
 	if !r.ok do return out
 	rest := r.stdout
 
@@ -373,21 +436,16 @@ generations_read :: proc(folder, host: string, target: Target) -> collections.Ar
 // person's state folder, or in /nix/var/nix/profiles/per-user when Nix keeps it there.
 profile_of :: proc(target: Target) -> (folder, name: string) {
 	if target == .System do return PROFILES, "system"
-	state, user: string
 	#if machine_target.OS == .Darwin {
-		state = darwin_state_directory(os.get_env("HOME", context.temp_allocator))
-		user  = darwin_home_user()
-		if !darwin_home_name_valid(user) do return "", ""
+		return darwin_profile_of()
 	} else {
-		state = os.get_env("XDG_STATE_HOME", context.temp_allocator)
-		user  = os.get_env("USER", context.temp_allocator)
+		state := os.get_env("XDG_STATE_HOME", context.temp_allocator)
+		user  := os.get_env("USER", context.temp_allocator)
+		if state == "" { state = join(os.get_env("HOME", context.temp_allocator), ".local", "state") }
+		folder = join(state, "nix", "profiles")
+		if !os.exists(join(folder, "home-manager")) { folder = join(PROFILES, "per-user", user) }
+		return folder, "home-manager"
 	}
-	if state == "" { state = join(os.get_env("HOME", context.temp_allocator), ".local", "state") }
-	folder = join(state, "nix", "profiles")
-	if !os.exists(join(folder, "home-manager")) {
-		folder = join(PROFILES, "per-user", user)
-	}
-	return folder, "home-manager"
 }
 
 generations_destroy :: proc(gs: ^collections.Array(Generation)) {
@@ -426,6 +484,9 @@ draft_changed :: proc(app: ^App) {
 	comparison_cancel(&app.comparison)
 	changes_update(app)
 	if app.source != .Folder do return
+	home_readiness_reset(app)
+	app.draft_revision += 1
+	#if machine_target.OS == .Darwin { home_requests_set_draft(app.home_requests, app.draft_revision) }
 	app.eval_due_ms = ui.now_ms() + EVAL_DELAY_MS
 	if app.saving { app.save_pending = true } else { save_start(app) }
 }
@@ -436,9 +497,26 @@ EVAL_DELAY_MS :: 1200.0
 Save :: struct { app: ^App, path: string, draft: Layer, error: os.Error }
 
 @(private = "file")
+save_job :: proc(app: ^App) -> ^Save {
+	return alloc_clone(Save {.app, path = clone_str(join(app.folder, "socle", "system.json")), draft = layer_snapshot(&app.draft)})
+}
+
+// After the chores stop, the last queued save has run but its reply cannot start the newest draft.
+save_finish_pending :: proc(app: ^App) {
+	if !app.save_pending do return
+	app.save_pending = false
+	job := save_job(app)
+	save_work(job)
+	if job.error != .None {
+		_ = os.write_standard_error(fmt.temp("The draft could not be saved: {}\n", job.path))
+	}
+	save_lost(job)
+}
+
+@(private = "file")
 save_start :: proc(app: ^App) {
 	app.saving = true
-	job       := alloc_clone(Save {.app, path = clone_str(join(app.folder, "socle", "system.json")), draft = layer_snapshot(&app.draft)})
+	job       := save_job(app)
 	if !ui.task(&app.main.state, save_work, save_done, job, save_lost) {
 		app.saving      = false
 		app.eval_due_ms = 0
@@ -451,7 +529,12 @@ save_start :: proc(app: ^App) {
 save_work :: proc(data: rawptr) {
 	s := (^Save)(data)
 	// A unique directory keeps the write on the same filesystem and away from any existing temporary file.
-	dir, error := os.make_directory_temp(filepath.parent(s.path), ".draft-", context.temp_allocator)
+	parent := filepath.parent(s.path)
+	#if machine_target.OS == .Darwin {
+		info, error := os.lstat(parent, context.temp_allocator)
+		if error != .None || info.type != .Directory { s.error = .Not_Found; return }
+	}
+	dir, error := os.make_directory_temp(parent, ".draft-", context.temp_allocator)
 	if error != .None { s.error = error; return }
 	defer _ = os.remove_all(dir)
 	temporary := join(dir, "system.json")
@@ -489,6 +572,7 @@ save_lost :: proc(data: rawptr) {
 // result replaces the info and says whether the draft is valid. Called before each build.
 evaluator_step :: proc(app: ^App) {
 	if app.source != .Folder || app.eval_due_ms == 0 || app.load != .Ready || app.saving do return
+	if home_build_only(app) && (!app.home_trusted || app.loading || app.updating || app.templates.linking) do return
 	if now := ui.now_ms(); now < app.eval_due_ms {
 		ui.wake_within(&app.main.state, int(app.eval_due_ms - now) + 5)
 		return
@@ -496,51 +580,86 @@ evaluator_step :: proc(app: ^App) {
 	if app.evaluating do return
 	app.eval_due_ms = 0
 	app.evaluating  = true
-	ui.task(&app.main.state, eval_work, eval_done, alloc_clone(Evaluation {.app, folder = app.folder, host = app.host}), eval_lost)
+	job := memory.new(Evaluation) or_else nil
+	if job != nil {
+		job^ = {.app, folder = clone_str(app.folder), host = clone_str(app.host),
+			revision = app.draft_revision, load_revision = app.load_revision}
+	}
+	submitted: bool
+	#if machine_target.OS == .Darwin {
+		if job != nil { job.requests = app.home_requests }
+		submitted = home_request_submit(app.home_requests, eval_work, eval_done, job, eval_lost)
+	} else {
+		submitted = job != nil && ui.task(&app.main.state, eval_work, eval_done, job, eval_lost)
+	}
+	if !submitted {
+		app.evaluating = false
+		free_str(app.eval_error)
+		app.eval_error = clone_str("The evaluation could not be started. Reload the configuration and try again.")
+	}
 }
 
-@(private = "file")
+@(private)
 Evaluation :: struct {
-	app: ^App,
-	folder, host: string,
-	info:         ^Info,
-	why: string,
+	app:      ^App,
+	requests: ^Home_Requests,
+	folder, host:  string,
+	revision:      u64,
+	load_revision: u64,
+	info: ^Info,
+	why:  string,
 }
 
 @(private = "file")
 eval_work :: proc(data: rawptr) {
-	e         := (^Evaluation)(data)
-	text, why := evaluate(e.folder, e.host)
-	if why != "" { e.why = why; return }
-	info, perr := info_parse(text)
-	free_str(text)
-	if info == nil { e.why = clone_str(perr) } else { e.info = info }
+	e := (^Evaluation)(data)
+	e.info, e.why = evaluate_info(e.folder, e.host,
+		{owner = e.requests, load_revision = e.load_revision, draft_revision = e.revision})
 }
 
-@(private = "file")
+@(private)
 eval_done :: proc(data: rawptr, _: u64) {
 	e   := (^Evaluation)(data)
 	app := e.app
+	if e.load_revision != app.load_revision {
+		eval_lost(data)
+		return
+	}
 	app.evaluating = false
+	if e.revision != app.draft_revision {
+		eval_lost(data)
+		host_settle(app)
+		return
+	}
+	home_readiness_reset(app)
 	free_str(app.eval_error)
-	app.eval_error = e.why
+	app.eval_error, e.why = e.why, ""
 	if e.info != nil {
 		app_info_replace(app, e.info)
+		e.info = nil
+		#if machine_target.OS == .Darwin { darwin_home_clear_option_values(app) }
 		changes_update(app)
 	}
-	memory.free(e)
+	eval_lost(data)
 	host_settle(app)
 }
 
 @(private = "file")
-eval_lost :: proc(data: rawptr) { memory.free((^Evaluation)(data)) }
+eval_lost :: proc(data: rawptr) {
+	e := (^Evaluation)(data)
+	free_str(e.folder); free_str(e.host); free_str(e.why)
+	info_destroy(e.info)
+	memory.free(e)
+}
 
 ////////////////////////////////
 // Updates
 
 // Moves the folder's sources forward (nix flake update): the lock changes like any draft, and the review shows it.
 updates_start :: proc(app: ^App) {
-	if home_build_only(app) && (app.loading || app.saving || app.evaluating || apply_busy(app)) do return
+	#if machine_target.OS == .Darwin {
+		if app.load != .Ready || darwin_home_busy(app) do return
+	}
 	if app.source == .Demo {
 		prev, _ := collections.get(&app.lock_committed, "nixpkgs")
 		if collections.has(&app.lock_now, "nixpkgs") {
@@ -552,7 +671,10 @@ updates_start :: proc(app: ^App) {
 		return
 	}
 	app.updating = true
-	ui.task(&app.main.state, update_work, update_done, alloc_clone(Update {.app, folder = app.folder}), update_lost)
+	if !ui.task(&app.main.state, update_work, update_done, alloc_clone(Update { .app, folder = clone_str(app.folder) }), update_lost) {
+		app.updating = false
+		ui.announce(&app.announcer, .Bad, "The update could not be started", "Try again.")
+	}
 }
 
 @(private = "file")
@@ -561,7 +683,10 @@ Update :: struct { app: ^App, folder: string, why: string }
 @(private = "file")
 update_work :: proc(data: rawptr) {
 	u := (^Update)(data)
-	r := run({"nix", "flake", "update", "--flake", u.folder})
+	#if machine_target.OS == .Darwin {
+		if why := darwin_managed_flake(u.folder); why != "" { u.why = clone_str(why); return }
+	}
+	r := run({"nix", "flake", "update", "--flake", u.folder}, dir = u.folder)
 	free_str(r.stdout)
 	if !r.ok { u.why = nix_error(r.stderr) } else { free_str(r.stderr) }
 }
@@ -573,14 +698,17 @@ update_done :: proc(data: rawptr, _: u64) {
 	app.updating = false
 	if u.why != "" {
 		ui.announce(&app.announcer, .Bad, "The sources could not be updated", u.why)
-		free_str(u.why)
 	}
-	memory.free(u)
+	update_lost(data)
 	load_start(app)
 }
 
 @(private = "file")
-update_lost :: proc(data: rawptr) { memory.free((^Update)(data)) }
+update_lost :: proc(data: rawptr) {
+	u := (^Update)(data)
+	free_str(u.folder); free_str(u.why)
+	memory.free(u)
+}
 
 ////////////////////////////////
 // The demo

@@ -1,0 +1,15 @@
+#module socletool
+
+#import "std:testing"
+
+@(test)
+installed_window_requires_one_passing_fixture_test :: proc(test: ^testing.T) {
+	// The test runner prefixes the total with per-test lines and can exit zero with no matches.
+	testing.expect(test, installed_window_fixture_passed("ok prepare\nPASS 1 FAIL 0 TOTAL 1\n"))
+	testing.expect(test, !installed_window_fixture_passed("PASS 0 FAIL 0 TOTAL 0\n"))
+	testing.expect(test, !installed_window_fixture_passed("PASS 2 FAIL 0 TOTAL 2\n"))
+	testing.expect(test, !installed_window_fixture_passed("PASS 0 FAIL 1 TOTAL 1\n"))
+	testing.expect(test, !installed_window_fixture_passed("warning: PASS 1 FAIL 0 TOTAL 1\n"))
+	testing.expect(test, !installed_window_fixture_passed("PASS 1 FAIL 0 TOTAL 1\nfixture aborted\n"))
+	testing.expect(test, !installed_window_fixture_passed("PASS 0 FAIL 1 TOTAL 1\nPASS 1 FAIL 0 TOTAL 1\n"))
+}

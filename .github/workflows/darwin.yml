@@ -5,6 +5,11 @@ on:
     branches: [master]
   pull_request:
   workflow_dispatch:
+    inputs:
+      installed-home:
+        description: Build a Home Manager fixture and check the installed Home window on the offline Mac
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -45,25 +50,52 @@ jobs:
         id: app
         with:
           program: socle
-      - name: Check Darwin home handling, menus and the build plan
+      - name: Check Home handling, menus and the build plan
         timeout-minutes: 10
+        env:
+          APP_VERSION: ${{ steps.app.outputs.version }}
         run: |
           set -euo pipefail
+          umask 077
+          # Keep Unix socket paths short and keep tests out of the runner's profile.
+          profile="$(mktemp -d /private/tmp/socle.XXXXXXXX)"
+          trap 'rm -r -- "$profile"' EXIT
+          # The test command can rebuild the native library with the runner's Rust toolchain.
+          export CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}"
+          export RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}"
+          export HOME="$profile/home" CFFIXED_USER_HOME="$profile/home" TMPDIR="$profile/tmp"
+          export XDG_CONFIG_HOME="$profile/config" XDG_DATA_HOME="$profile/data"
+          export XDG_CACHE_HOME="$profile/cache" XDG_STATE_HOME="$profile/state" XDG_RUNTIME_DIR="$profile/run"
+          mkdir -- "$HOME" "$TMPDIR" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_CACHE_HOME" "$XDG_STATE_HOME" "$XDG_RUNTIME_DIR"
+          unset TRAME_DEVTOOLS FORMULA_TEST_TRAP
+
           # Synthetic LaunchServices process serial number. Only its format matters.
           launchservices_process_number="-psn_0_1"
           # If version dispatch fails, Darwin rejects --demo before opening a configuration or window.
           nice -n 16 ./build/socle "$launchservices_process_number" --version --demo |
-            cmp - <(printf '%s %s\n' 'socle' "${{ steps.app.outputs.version }}")
+            cmp - <(printf '%s %s\n' 'socle' "$APP_VERSION")
           # The tool forwards the filter and runs src before tools/socletool.
           FORMULA_TEST_FILTER=darwin_ ./build/socletool test | tee "$RUNNER_TEMP/socle-darwin-tests.log"
-          diff -u <(printf '%s\n' 'PASS 9 FAIL 0 TOTAL 9' 'PASS 1 FAIL 0 TOTAL 1') \
+          # The package search shutdown test prints its child summary before the two package summaries.
+          diff -u <(printf '%s\n' 'PASS 1 FAIL 0 TOTAL 1' 'PASS 14 FAIL 0 TOTAL 14' 'PASS 1 FAIL 0 TOTAL 1') \
             <(grep '^PASS ' "$RUNNER_TEMP/socle-darwin-tests.log")
 
-          # Check the shared fixtures separately. Neither fixture runs Nix.
-          for fixture in home_layer_records_platform_without_making_it_a_home_manager_option home_fixture_plans_activation_package; do
-            FORMULA_TEST_FILTER="$fixture" ./build/test_src | tee "$RUNNER_TEMP/socle-$fixture.log"
-            test "$(grep '^PASS ' "$RUNNER_TEMP/socle-$fixture.log")" = 'PASS 1 FAIL 0 TOTAL 1'
-          done
+          # Keep the two opt-in Nix fixtures out of these counts.
+          expect_tests() {
+            local binary="$1" filter="$2" expected="$3" log="$RUNNER_TEMP/socle-$2.log"
+            FORMULA_TEST_FILTER="$filter" "$binary" | tee "$log"
+            test "$(grep '^PASS ' "$log")" = "PASS $expected FAIL 0 TOTAL $expected"
+          }
+          expect_tests ./build/test_src home_macos_ 4
+          expect_tests ./build/test_src home_overview_readiness_ 5
+          expect_tests ./build/test_src home_devtools_headless_start_and_shutdown 1
+          expect_tests ./build/test_src home_local_template_ 3
+          expect_tests ./build/test_src home_discard_ 5
+          expect_tests ./build/test_src home_draft_ 2
+          expect_tests ./build/test_src home_request_reply_survives_a_full_post_queue 1
+          expect_tests ./build/test_src home_layer_records_platform_without_making_it_a_home_manager_option 1
+          expect_tests ./build/test_src home_fixture_plans_activation_package 1
+          expect_tests ./build/test_tools_socletool installed_window_ 3
       - uses: ./ext/trame/.github/actions/package-darwin
         timeout-minutes: 20
         with:
@@ -75,6 +107,12 @@ jobs:
           launch-test: --version
           window-test: "true"
           window-screenshot: "true"
+      - name: Require the verified disk image and window capture
+        run: |
+          set -euo pipefail
+          test -s build/macos/Socle.dmg
+          test -s build/macos/window.png
+          sips -g format build/macos/window.png | grep -Fx '  format: png'
       - name: Keep the installed window with its AppKit frame
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -87,3 +125,70 @@ jobs:
           name: socle-darwin-arm64
           path: build/macos/Socle.dmg
           if-no-files-found: error
+      - name: Preserve the signed fixture tools for the offline runner
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && inputs.installed-home
+        run: |
+          set -euo pipefail
+          codesign --verify --strict build/socletool
+          codesign --verify --strict build/test_src
+          tar -czf "$RUNNER_TEMP/socle-fixture-tools.tar.gz" -C build socletool test_src
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && inputs.installed-home
+        with:
+          name: socle-fixture-tools
+          path: ${{ runner.temp }}/socle-fixture-tools.tar.gz
+          if-no-files-found: error
+
+  installed-home:
+    name: Build and open private Home fixtures
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && inputs.installed-home
+    needs: mac
+    runs-on: [self-hosted, macOS, ARM64, socle-offline-home]
+    timeout-minutes: 60
+    steps:
+      - name: Require macOS 26 on Apple Silicon
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          [[ "$(/usr/bin/sw_vers -productVersion)" == 26.* ]]
+      - uses: actions/download-artifact@v4
+        with:
+          name: socle-fixture-tools
+          path: ${{ runner.temp }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: socle-darwin-arm64
+          path: ${{ runner.temp }}
+      - name: Require a ready Overview, a clean quit and a Home Manager package
+        env:
+          SOCLE_FIXTURE_ISOLATION: disposable-offline
+          SOCLE_FIXTURE_STORE: /nix/store
+          SOCLE_FIXTURE_NIX_BIN: ${{ vars.SOCLE_FIXTURE_NIX_BIN }}
+          SOCLE_FIXTURE_NIXPKGS: ${{ vars.SOCLE_FIXTURE_NIXPKGS }}
+          SOCLE_FIXTURE_SOCLE: ${{ vars.SOCLE_FIXTURE_SOCLE }}
+        run: |
+          set -euo pipefail
+          umask 077
+          unset TRAME_DEVTOOLS
+          tools="$(mktemp -d /private/tmp/socle-fixture.XXXXXXXX)"
+          trap 'rm -r -- "$tools"' EXIT
+          tar -xzf "$RUNNER_TEMP/socle-fixture-tools.tar.gz" -C "$tools"
+          codesign --verify --strict "$tools/socletool"
+          codesign --verify --strict "$tools/test_src"
+          # Keep the capture on the disposable runner for local inspection.
+          capture="$(mktemp -d /private/tmp/socle-capture.XXXXXXXX)"
+          png="$capture/socle-home-window.png"
+          # Socletool needs a project root. The fixture source is the same revision as the binaries.
+          cd -- "${SOCLE_FIXTURE_SOCLE:?Set the offline Socle fixture source}"
+          SOCLE_OFFLINE_WINDOW_FIXTURE=1 "$tools/socletool" installed-window "$RUNNER_TEMP/Socle.dmg" "$png" "$tools/test_src"
+          test -s "$png"
+          sips -g format "$png" | grep -Fx '  format: png'
+
+          # The build fixture accepts only these seven environment entries.
+          build_filter=home_manager_build_on_apple_silicon
+          build_log="$tools/home-build.log"
+          /usr/bin/env -i PATH=/usr/bin:/bin FORMULA_TEST_FILTER="$build_filter" \
+            SOCLE_FIXTURE_ISOLATION="$SOCLE_FIXTURE_ISOLATION" SOCLE_FIXTURE_STORE="$SOCLE_FIXTURE_STORE" \
+            SOCLE_FIXTURE_NIX_BIN="$SOCLE_FIXTURE_NIX_BIN" SOCLE_FIXTURE_NIXPKGS="$SOCLE_FIXTURE_NIXPKGS" \
+            SOCLE_FIXTURE_SOCLE="$SOCLE_FIXTURE_SOCLE" "$tools/test_src" | tee "$build_log"
+          test "$(grep '^PASS ' "$build_log")" = 'PASS 1 FAIL 0 TOTAL 1'

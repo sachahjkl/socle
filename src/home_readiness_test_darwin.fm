@@ -1,0 +1,31 @@
+#module socle
+
+#import "std:testing"
+#import "trame:ui"
+
+@(test)
+darwin_home_readiness_recovers_from_refused_admission :: proc(test: ^testing.T) {
+	info, _ := info_parse(HOME_WINDOW_INFO)
+	defer info_destroy(info)
+	app := App {source = .Folder, target = .Home, load = .Ready, host = HOME_FIXTURE_NAME,
+		folder = HOME_FIXTURE_FOLDER, folder_named = true, .info, home_trusted = true, home_overview_built = true}
+	defer { free_str(app.load_error); free_str(app.eval_error) }
+	testing.expect(test, home_overview_ready(&app) && pages_ready(&app))
+
+	// No request owner is available. Neither admission can start a worker or reach Nix.
+	load_start(&app)
+	testing.expect(test, app.load == .Failed && !app.loading && app.load_error != "")
+	testing.expect(test, !home_overview_ready(&app) && !pages_ready(&app))
+	app.load, app.home_overview_built = .Ready, true
+	free_str(app.load_error)
+	app.load_error = ""
+	// Use a fixed test clock with an evaluation already due.
+	clock := EVAL_DELAY_MS
+	ui.set_clock(&app.main.state, &clock)
+	ui.use(&app.main.state)
+	defer ui.use(nil)
+	app.eval_due_ms = clock
+	evaluator_step(&app)
+	testing.expect(test, !app.evaluating && app.eval_due_ms == 0 && app.eval_error != "")
+	testing.expect(test, !home_overview_ready(&app) && pages_ready(&app))
+}

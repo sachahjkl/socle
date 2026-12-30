@@ -1,0 +1,67 @@
+#module socletool
+
+fmt :: #import "std:format"
+#import "std:os"
+#import "std:strings"
+#import "std:testing"
+fixture :: #import "fixture"
+
+@(test)
+installed_window_fixture_store_requires_local_layout :: proc(test: ^testing.T) {
+	root := os.make_directory_temp("/private/tmp", "socle-store-test-", context.temp_allocator) or {
+		testing.expect(test, false, "Cannot create the synthetic store directory.")
+		return
+	}
+	defer _ = os.remove_all(root)
+	testing.expect(test, !fixture.store_ready(root))
+	store  := fmt.temp("{}/store", root)
+	db     := fmt.temp("{}/var/nix/db", root)
+	socket := fmt.temp("{}/var/nix/daemon-socket", root)
+
+	for directory in ([store, db, socket]) {
+		if !testing.expect(test, os.make_directory_all(directory) == .None) do return
+	}
+
+	marker := fmt.temp("{}/{}", root, fixture.STORE_MARKER)
+	if !testing.expect(test, os.write_entire_file(marker, transmute([]u8) fixture.MARKER_TEXT) == .None) do return
+	testing.expect(test, !fixture.store_ready(root))
+	// A SQLite header is enough for the preflight probe. The test never opens it with Nix.
+	if !testing.expect(test, os.write_entire_file(fmt.temp("{}/db.sqlite", db), transmute([]u8) "SQLite format 3\x00") == .None) do return
+	testing.expect(test, fixture.store_ready(root))
+	// A stale socket entry must refuse admission even if its target is absent.
+	socket_file := fmt.temp("{}/socket", socket)
+	if !testing.expect(test, os.symlink("nowhere", socket_file) == .None) do return
+	testing.expect(test, !fixture.store_ready(root))
+	if !testing.expect(test, os.remove(socket_file) == .None && os.remove(store) == .None && os.symlink(db, store) == .None) do return
+	testing.expect(test, !fixture.store_ready(root))
+}
+
+@(test)
+installed_window_fixture_rejects_ambiguous_paths_and_store_options :: proc(test: ^testing.T) {
+	for invalid in (["", "/", "relative", "/fixture/../store", "/fixture//store", "/fixture:/bin", "/fixture#flake",
+			"/fixture?ref=main", "/fixture has space", "/fixture\nstore"]) {
+		testing.expect(test, !fixture.path_valid(invalid), invalid)
+	}
+
+	testing.expect(test, fixture.path_valid("/private/tmp/ready-store"))
+
+	// An invalid store or isolation request must refuse before it inspects the real /nix.
+	for invalid in (["", "auto", "daemon", "/private/tmp/ready-store", "local?root=/private/tmp"]) {
+		why := fixture.prerequisite_error(fixture.ISOLATION_VALUE, invalid, "/invalid")
+		testing.expect(test, strings.has_prefix(why, "Use the unprivileged fixture login"))
+	}
+
+	testing.expect(test, strings.has_prefix(fixture.prerequisite_error("", fixture.STORE, "/invalid"), "Use the unprivileged fixture login"))
+	testing.expect(test, strings.contains(fixture.nix_config("window"), "max-jobs = 0\nallow-import-from-derivation = false\n"))
+	testing.expect(test, strings.contains(fixture.nix_config("build"), "substitute = false\n"))
+	launch := fixture.environment("/private/tmp/socle-fixture", "/synthetic/bin", "window", launch_only = true)
+	// Each permitted selector occurs once. Trame refuses system and Nix configuration variables.
+	expected := [6]string {
+		fixture.ISOLATION_VARIABLE + "=" + fixture.ISOLATION_VALUE, fixture.STORE_VARIABLE + "=" + fixture.STORE,
+		fixture.NIX_BIN_VARIABLE + "=/synthetic/bin", fixture.ROOT_VARIABLE + "=/private/tmp/socle-fixture",
+		fixture.MODE_VARIABLE + "=window", fixture.WINDOW_VARIABLE + "=1",
+	}
+	if !testing.expect(test, len(launch) == len(expected)) do return
+
+	for setting, index in launch { testing.expect_value(test, setting, expected[index]) }
+}

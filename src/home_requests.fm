@@ -3,6 +3,7 @@
 #import "base:intrinsics"
 #import "std:memory"
 #import "std:os"
+#import "std:sync"
 #import "trame:tasks"
 #import "trame:ui"
 
@@ -11,6 +12,16 @@ Home_Requests :: struct {
 	link:       ^ui.Task_Box,
 	references: int,
 	closed:     bool,
+	load\  _revision: u64,
+	draft\ _revision: u64,
+	nix_lock:         sync.Mutex,
+	nix_jobs:         sync.Wait_Group,
+}
+
+Home_Nix_Request :: struct {
+	owner:         ^Home_Requests,
+	load_revision: u64,
+	draft_revision: Maybe(u64),
 }
 
 @(private = "file")
@@ -19,6 +30,7 @@ Home_Request :: struct {
 	work, lost: tasks.Work,
 	done:       ui.Post_Proc,
 	data:       rawptr,
+	reply:      ^ui.Task_Reply,
 }
 
 // Load and build never run together for one home. A second worker serves a new window
@@ -33,6 +45,14 @@ HOME_REQUEST_QUEUE :: 2
 @(private = "file") home_request_pool_started: bool
 
 home_requests_open :: proc(state: ^ui.State) -> ^Home_Requests {
+	owner := memory.new(Home_Requests, os.heap_allocator()) or_else nil
+	if owner == nil do return nil
+	link := ui.task_link(state)
+	if link == nil {
+		memory.free(owner, os.heap_allocator())
+		return nil
+	}
+	owner^ = {.link, references = 1}
 	if !home_request_pool_started {
 		ctx := context
 		ctx.allocator = os.heap_allocator()
@@ -40,13 +60,11 @@ home_requests_open :: proc(state: ^ui.State) -> ^Home_Requests {
 		tasks.start(&home_request_pool, {threads = HOME_REQUEST_THREADS, submission_capacity = HOME_REQUEST_QUEUE})
 		home_request_pool_started = true
 	}
-	owner := memory.new(Home_Requests, os.heap_allocator()) or_else nil
-	if owner != nil { owner^ = { link = ui.task_link(state), references = 1 } }
 	return owner
 }
 
-@(private = "file")
 home_requests_release :: proc(owner: ^Home_Requests) {
+	if owner == nil do return
 	if intrinsics.atomic_sub(&owner.references, 1) != 1 do return
 	ui.task_link_release(owner.link)
 	memory.free(owner, os.heap_allocator())
@@ -55,16 +73,36 @@ home_requests_release :: proc(owner: ^Home_Requests) {
 home_requests_close :: proc(owner: ^Home_Requests, state: ^ui.State) {
 	if owner != nil { intrinsics.atomic_store(&owner.closed, true) }
 	ui.post_close(state)
-	if owner != nil { home_requests_release(owner) }
 }
 
-home_request_submit :: proc(owner: ^Home_Requests, work: tasks.Work, done: ui.Post_Proc, data: rawptr, lost: tasks.Work) -> bool {
-	if owner == nil { lost(data); return false }
+home_requests_set_load :: proc(owner: ^Home_Requests, revision: u64) {
+	if owner != nil { intrinsics.atomic_store(&owner.load_revision, revision) }
+}
+
+home_requests_load_current :: proc(owner: ^Home_Requests, revision: u64) -> bool {
+	return !intrinsics.atomic_load(&owner.closed) && intrinsics.atomic_load(&owner.load_revision) == revision
+}
+
+home_requests_set_draft :: proc(owner: ^Home_Requests, revision: u64) {
+	if owner != nil { intrinsics.atomic_store(&owner.draft_revision, revision) }
+}
+
+home_request_submit :: proc(owner: ^Home_Requests, work: tasks.Work, done: ui.Post_Proc, data: rawptr, lost: tasks.Work,
+	queue: ^tasks.Pool = &home_request_pool) -> bool {
+	if data == nil do return false
+	if owner == nil || intrinsics.atomic_load(&owner.closed) { lost(data); return false }
 	job := memory.new(Home_Request, os.heap_allocator()) or_else nil
 	if job == nil { lost(data); return false }
-	job^ = {.owner, .work, .lost, .done, .data}
+	reply := ui.task_reply_reserve(owner.link)
+	if reply == nil {
+		memory.free(job, os.heap_allocator())
+		lost(data)
+		return false
+	}
+	job^ = {.owner, .work, .lost, .done, .data, .reply}
 	intrinsics.atomic_add(&owner.references, 1)
-	if tasks.submit(&home_request_pool, home_request_run, job) do return true
+	if tasks.submit(queue, home_request_run, job) do return true
+	ui.task_reply_release(reply)
 	home_request_lost(job)
 	return false
 }
@@ -74,7 +112,12 @@ home_request_run :: proc(data: rawptr) {
 	job   := (^Home_Request)(data)
 	owner := job.owner
 	if !intrinsics.atomic_load(&owner.closed) { job.work(job.data) }
-	home_request_report(owner, home_request_done, job, home_request_lost)
+	if intrinsics.atomic_load(&owner.closed) {
+		ui.task_reply_release(job.reply)
+		home_request_lost(job)
+		return
+	}
+	_ = ui.task_reply_post(job.reply, home_request_done, job, home_request_lost)
 }
 
 home_request_report :: proc(owner: ^Home_Requests, done: ui.Post_Proc, data: rawptr, lost: tasks.Work) {

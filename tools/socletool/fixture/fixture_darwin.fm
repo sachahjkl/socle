@@ -1,0 +1,176 @@
+#module fixture
+
+fmt :: #import "std:format"
+#import "std:collections"
+#import "std:os"
+filepath :: #import "std:path"
+#import "std:strings"
+posix :: #import "std:sys/posix"
+
+ISOLATION_VARIABLE :: "SOCLE_FIXTURE_ISOLATION"
+ISOLATION_VALUE :: "disposable-offline"
+STORE_VARIABLE :: "SOCLE_FIXTURE_STORE"
+STORE :: "/nix/store"
+NIX_BIN\ _VARIABLE :: "SOCLE_FIXTURE_NIX_BIN"
+ROOT\    _VARIABLE :: "SOCLE_FIXTURE_ROOT"
+MODE\    _VARIABLE :: "SOCLE_FIXTURE_MODE"
+NIXPKGS\ _VARIABLE :: "SOCLE_FIXTURE_NIXPKGS"
+SOCLE\   _VARIABLE :: "SOCLE_FIXTURE_SOCLE"
+WINDOW\  _VARIABLE :: "SOCLE_OFFLINE_WINDOW_FIXTURE"
+PRIVATE_DIRECTORIES :: ["home", "tmp", "config", "cache", "data", "state", "run", "nix-conf"]
+
+STORE_URL :: "local?store=" + STORE + "&real=" + STORE + "&state=/nix/var/nix"
+SANDBOX :: "/usr/bin/sandbox-exec"
+NETWORK_POLICY :: "(version 1) (allow default) (deny network*)"
+STORE_MARKER :: ".socle-offline-fixture"
+MARKER_TEXT :: "socle-offline-home\n"
+
+path_valid :: proc(value: string) -> bool {
+	if !strings.has_prefix(value, "/") || value == "/" do return false
+
+	for character in transmute([]u8) value {
+		switch character {
+		case 'a'..='z', 'A'..='Z', '0'..='9', '_', '-', '.', '/':
+		case: return false
+		}
+	}
+
+	return filepath.normalize(value, context.temp_allocator, syntax = .Native) == value
+}
+
+directory_valid :: proc(value: string) -> bool {
+	if !path_valid(value) do return false
+	absolute := os.canonical_path(value, context.temp_allocator) or_else ""
+	return absolute == value && os.is_dir(value)
+}
+
+regular :: proc(value: string) -> bool {
+	info, error := os.lstat(value, context.temp_allocator)
+	return error == .None && info.type == .Regular
+}
+
+fixture_root_valid :: proc(value: string) -> bool {
+	return value != "/private/tmp" && os.directory_contains("/private/tmp", value) && directory_valid(value)
+}
+
+nix_binary :: proc(directory: string) -> string {
+	if !directory_valid(directory) do return ""
+	binary := os.canonical_path(fmt.temp("{}/nix", directory), context.temp_allocator) or_else ""
+	if !path_valid(binary) || !regular(binary) do return ""
+	name := strings.clone_to_cstring(binary, context.temp_allocator) or_else nil
+	return name != nil && posix.access(name, {.X_OK}) == 0 ?binary: ""
+}
+
+inputs_valid :: proc(nixpkgs, socle: string) -> bool {
+	return directory_valid(nixpkgs) && regular(fmt.temp("{}/flake.nix", nixpkgs)) &&
+	directory_valid(socle) && regular(fmt.temp("{}/flake.nix", socle)) && regular(fmt.temp("{}/flake.lock", socle))
+}
+
+// Probe the physical directories separately from the fixed URL used in production.
+store_ready :: proc(nix: string) -> bool {
+	if !directory_valid(nix) do return false
+	store       := fmt.temp("{}/store", nix)
+	database    := fmt.temp("{}/var/nix/db", nix)
+	marker      := fmt.temp("{}/{}", nix, STORE_MARKER)
+	info, error := os.lstat(marker, context.temp_allocator)
+	if error != .None || info.type != .Regular || info.size != len(MARKER_TEXT) do return false
+	text := os.read_entire_file(marker, context.temp_allocator) or_else nil
+	if string(text) != MARKER_TEXT do return false
+	if _, status := os.lstat(fmt.temp("{}/var/nix/daemon-socket/socket", nix), context.temp_allocator); status != .Not_Found {
+		return false
+	}
+
+	for directory in ([store, database]) {
+		if !directory_valid(directory) do return false
+		name := strings.clone_to_cstring(directory, context.temp_allocator) or_else nil
+		if name == nil || posix.access(name, { .R_OK, .W_OK, .X_OK }) != 0 do return false
+	}
+
+	database_file := fmt.temp("{}/db.sqlite", database)
+	if !regular(database_file) do return false
+	handle := os.open(database_file, { .Read }) or { return false }
+	defer _ = os.close(handle)
+	// SQLite places its format signature at byte zero. An empty file is not a prepared database.
+	SQLITE_HEADER :: "SQLite format 3\x00"
+	header: [len(SQLITE_HEADER)]u8
+	count, status := os.read(handle, header)
+	return status == .None && count == len(header) && string(header[:count]) == SQLITE_HEADER
+}
+
+prerequisite_error :: proc(isolation, store, directory: string) -> string {
+	if isolation != ISOLATION_VALUE || store != STORE || posix.getuid() == 0 || posix.geteuid() == 0 {
+		return "Use the unprivileged fixture login on a disposable offline runner with SOCLE_FIXTURE_ISOLATION=disposable-offline and SOCLE_FIXTURE_STORE=/nix/store."
+	}
+	if !store_ready("/nix") {
+		return "Prepare a writable dedicated /nix/store and database with /nix/.socle-offline-fixture and no Nix daemon socket."
+	}
+	if nix_binary(directory) == "" || !regular(SANDBOX) {
+		return "Supply a canonical SOCLE_FIXTURE_NIX_BIN with executable Nix and a Mac with sandbox-exec."
+	}
+	return ""
+}
+
+// Launch Services accepts selectors. Socle applies the private paths before it opens a window.
+environment :: proc(root, directory, mode: string, launch_only := false) -> []string {
+	result := collections.array_make(string, 0, context.temp_allocator)
+	if collections.append_slice(&result, []string {
+			ISOLATION_VARIABLE + "=" + ISOLATION_VALUE, STORE_VARIABLE + "=" + STORE,
+			fmt.temp("{}={}", NIX_BIN_VARIABLE, directory), fmt.temp("{}={}", ROOT_VARIABLE, root), fmt.temp("{}={}", MODE_VARIABLE, mode),
+		}) != nil do return nil
+	if launch_only {
+		if collections.append(&result, WINDOW_VARIABLE + "=1") != nil do return nil
+		return collections.to_slice(&result)
+	}
+	if collections.append_slice(&result, []string {
+			"PATH=/usr/bin:/bin",
+			fmt.temp("HOME={}/home", root),
+			fmt.temp("TMPDIR={}/tmp", root),
+			fmt.temp("XDG_CONFIG_HOME={}/config", root),
+			fmt.temp("XDG_DATA_HOME={}/data", root),
+			fmt.temp("XDG_CACHE_HOME={}/cache", root),
+			fmt.temp("XDG_STATE_HOME={}/state", root),
+			fmt.temp("XDG_RUNTIME_DIR={}/run", root),
+			"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_TERMINAL_PROMPT=0",
+		}) != nil do return nil
+	return collections.to_slice(&result)
+}
+
+use_environment :: proc(root, directory, mode: string) -> bool {
+	values := environment(root, directory, mode)
+	if values == nil do return false
+
+	for setting in values {
+		end := strings.index_byte(setting, '=')
+		if os.set_env(setting[:end], setting[end + 1:]) != .None do return false
+	}
+
+	return true
+}
+
+runtime_requested :: proc() -> bool {
+	for variable in ([ISOLATION_VARIABLE, STORE_VARIABLE, ROOT_VARIABLE, MODE_VARIABLE, WINDOW_VARIABLE]) {
+		if os.get_env(variable, context.temp_allocator) != "" do return true
+	}
+
+	return false
+}
+
+runtime_nix :: proc() -> string {
+	allocator := context.temp_allocator
+	mode      := os.get_env(MODE_VARIABLE, allocator)
+	root      := os.get_env(ROOT_VARIABLE, allocator)
+	if (mode != "build" && mode != "window") || !fixture_root_valid(root) ||
+	!directory_valid(fmt.temp("{}/nix-conf", root)) do return ""
+	if _, status := os.lstat(fmt.temp("{}/nix-conf/nix.conf", root), allocator); status != .Not_Found do return ""
+	directory := os.get_env(NIX_BIN_VARIABLE, allocator)
+	if prerequisite_error(os.get_env(ISOLATION_VARIABLE, allocator), os.get_env(STORE_VARIABLE, allocator), directory) != "" {
+		return ""
+	}
+	return nix_binary(directory)
+}
+
+nix_config :: proc(mode: string) -> string {
+	// The outer sandbox denies network access to builders as well. The disposable login builds directly.
+	COMMON :: "builders =\nsubstituters =\nsubstitute = false\nflake-registry =\naccept-flake-config = false\nbuild-users-group =\nsandbox = false\n"
+	return mode == "window" ?COMMON + "max-jobs = 0\nallow-import-from-derivation = false\n": COMMON
+}
