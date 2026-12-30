@@ -739,11 +739,17 @@ demo_load :: proc(app: ^App) {
 	changes_update(app)
 }
 
+@(private)
+demo_time :: proc(elapsed: time.Duration) -> time.Instant {
+	// The recorded history ends on 19 November 2026 at 09:52 UTC.
+	last_generation_seconds :: i64(1795081920)
+	return time.instant_add(time.instant_from_unix_seconds(last_generation_seconds), elapsed)
+}
+
 @(private = "file")
 demo_generations :: proc() -> collections.Array(Generation) {
 	out := collections.array_make(Generation, 6)
-	day :: i64(86400)
-	now :: i64(1795081920) // (19 November 2026, 09:12: the demo's own clock)
+	day :: i64(time.Day / time.Second)
 	Item :: struct { n: int, ago: i64, title: string }
 	items := [6]Item {
 		{214, 0, "Added Krita"},
@@ -756,7 +762,7 @@ demo_generations :: proc() -> collections.Array(Generation) {
 
 	for it in items {
 		_ = collections.append(&out, Generation {
-				number = it.n, date = time.instant_from_unix_seconds(now - it.ago), title = clone_str(it.title),
+				number = it.n, date = demo_time(-time.from_seconds(it.ago)), title = clone_str(it.title),
 				revision = clone_str(it.title == "" ?"": "demo"), running = it.n == 214, default_ = it.n == 214,
 				path = fmt.to_string("/nix/store/demo-{}", it.n),
 			})

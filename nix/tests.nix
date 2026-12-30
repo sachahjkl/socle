@@ -320,26 +320,80 @@ in {
   # The Desktop image starts its installer: greetd, the kiosk session of sway, socle's window in it.
   image = pkgs.testers.runNixOSTest {
     name = "socle-image";
+    enableOCR = true;
     nodes = {};
     testScript = ''
+      import json
+      import re
+      from datetime import timedelta
+
       machine = create_machine("${imageStart}")
+      sway = "SWAYSOCK=$(ls /run/user/1000/sway-ipc.*.sock) swaymsg -r -t "
+      installer = "pgrep -u nixos -fx '${self.packages.${pkgs.stdenv.hostPlatform.system}.socle}/bin/socle install'"
+      # Cold boot includes software rendering. Each visual check can need several OCR passes.
+      startup = timedelta(minutes=3)
+      interaction = timedelta(minutes=1)
+
+      def check_incidents() -> None:
+          # A new greetd session can already own the screen when the first poll succeeds.
+          journal = machine.succeed("journalctl -b --no-pager -o cat _TRANSPORT=kernel + SYSLOG_IDENTIFIER=systemd-coredump + COREDUMP_COMM=socle")
+          incidents = [line for line in journal.splitlines() if re.search(r"socle\[\d+\]|Process \d+ \(socle\)", line)]
+          assert not incidents, "\n".join(incidents)
+
+      def focused_installer(pid: int) -> bool:
+          check_incidents()
+          assert machine.succeed(installer).strip() == str(pid), f"installer {pid} exited or restarted"
+          nodes = [json.loads(machine.succeed(sway + "get_tree"))]
+          while nodes:
+              node = nodes.pop()
+              if node.get("app_id") == "socle" and node["focused"] and node["pid"] == pid:
+                  return True
+              nodes.extend(node["nodes"] + node["floating_nodes"])
+          return False
+
+      def keyboard_layouts() -> set[str]:
+          devices = json.loads(machine.succeed(sway + "get_inputs"))
+          return {device["xkb_active_layout_name"] for device in devices if device["type"] == "keyboard"}
+
+      def open_languages(last: bool) -> bool:
+          assert focused_installer(pid), f"installer {pid} lost its focused window"
+          # F4 opens the focused dropdown and leaves an open list alone.
+          machine.send_key("f4", delay=None)
+          variants = machine.get_screen_text_variants()
+          visible = any(re.search("Kingdom|Deutsch|Italiano", text) for text in variants)
+          if last:
+              assert visible, f"language list did not open: {variants}"
+          return visible
+
+      def applied_layout(last: bool) -> bool:
+          assert focused_installer(pid), f"installer {pid} lost its focused window"
+          layouts = keyboard_layouts()
+          if last:
+              assert layouts == {"English (UK)"}, f"expected UK keyboards, got {layouts}"
+          return layouts == {"English (UK)"}
+
       # (a machine of create_machine outlives a failed script: it is stopped whatever happens)
       try:
           machine.start()
           machine.wait_for_unit("greetd.service")
           machine.succeed("test -d /sys/firmware/efi")
-          machine.wait_until_succeeds("pgrep -f 'socle install'", timeout=180)
-          # (the window is in sway's tree: it opened, on the image's own graphics)
-          machine.wait_until_succeeds(
-              "SWAYSOCK=$(ls /run/user/1000/sway-ipc.*.sock) swaymsg -t get_tree | grep -q '\"app_id\": \"socle\"'",
-              timeout=180,
-          )
+          pid = int(machine.wait_until_succeeds(installer, timeout=startup).strip())
+          retry(lambda _: focused_installer(pid), timeout=startup)
+          machine.wait_for_text("Welcome|United States|New_York", timeout=interaction)
           machine.screenshot("installer")
+          # The second language on Welcome applies the UK keyboard to the live session.
+          assert keyboard_layouts() == {"English (US)"}
+          machine.send_key("tab", delay=None)
+          retry(open_languages, timeout=interaction)
+          machine.send_key("down", delay=None)
+          machine.send_key("ret", delay=None)
+          retry(applied_layout, timeout=interaction)
           # (the live user runs the helper without a password, polkit's rule for socle's action: the helper itself
           # answers, and refuses a folder that is not one)
           rc, out = machine.execute("su nixos -c 'pkexec --disable-internal-agent ${self.packages.${pkgs.stdenv.hostPlatform.system}.socle}/bin/socle helper install /nonexistent' 2>&1")
           print(out)
-          assert "is not a folder that socle wrote" in out, "the helper did not run for the live user"
+          assert rc != 0 and "is not a folder that socle wrote" in out, "the helper did not refuse the folder"
+          assert focused_installer(pid), f"installer {pid} lost its focused window"
       finally:
           machine.crash()
     '';

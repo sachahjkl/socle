@@ -1,7 +1,15 @@
 #module socle
 
 #import "std:memory"
+time :: #import "std:temporal"
 #import "std:testing"
+
+@(test)
+demo_history_uses_the_recorded_clock :: proc(test: ^testing.T) {
+	// One minute on either side of the newest recorded generation.
+	testing.expect_value(test, demo_time(-time.Minute), utc_time(2026, 11, 19, 9, 51, 0))
+	testing.expect_value(test, demo_time(time.Minute), utc_time(2026, 11, 19, 9, 53, 0))
+}
 
 @(test)
 failed_evaluation_frees_each_output_once :: proc(test: ^testing.T) {

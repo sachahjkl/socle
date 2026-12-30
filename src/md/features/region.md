@@ -25,8 +25,9 @@ same three things; this page is where a person changes them later.
   and the offset.
 - Refused: a dropdown of 600 rows (the installer's, before), and a map (its picture and its hit test are more work than
   a search, for no fact a search lacks).
-- The row shows the zone's local time next to its offset. That time is the interface's clock plus the offset, made for
-  the rows on screen only.
+- The worker samples UTC and Trame's elapsed time together when it reads the offsets. The installer and Region
+  project that sample to the frame time. They wake at the next local minute. Reading the system clock from
+  either row trips the interface thread's system call guard as soon as the index arrives.
 
 ## The language and the keyboard
 

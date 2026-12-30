@@ -103,16 +103,17 @@ zone_picker :: proc(app: ^App, current: string, changed_mark: bool, em: f32) -> 
 }
 
 // "UTC+1 · 14:05 now": the zone's offset and its time, which the window keeps to the minute.
-@(private = "file")
+@(private)
 zone_line :: proc(app: ^App, zone: string) -> string {
 	e, ok := zone_entry(app, zone != "" ?zone: "UTC")
 	if !ok do return ""
-	now     := time.instant_now()
-	t       := time.instant_add(now, time.from_seconds(i64(e.offset)))
-	h, m, s := time.clock(t)
-	// (the next minute's frame: the time shown turns with the clock)
-	ui.wake_within(&app.main.state, (60 - s) * 1000)
-	return fmt.temp("{} · {:02}:{:02} now", e.name, h, m)
+	elapsed := time.from_milliseconds(i64(app.main.state.time_ms))
+	local   := time.instant_add(app.zones.zone_origin, elapsed + time.from_seconds(i64(e.offset)))
+	hour, minute, second, nanosecond := time.precise_clock(local)
+	// Round up so that a wake in the final fraction of a millisecond still crosses the minute.
+	remaining := time.Minute - time.from_seconds(i64(second)) - time.Duration(nanosecond)
+	ui.wake_within(&app.main.state, int((remaining + time.Millisecond - time.Nanosecond) / time.Millisecond))
+	return fmt.temp("{} · {:02}:{:02} now", e.name, hour, minute)
 }
 
 // A zone of the index by its name: the entries are in the order of their names.

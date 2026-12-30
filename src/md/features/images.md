@@ -45,8 +45,13 @@ loader. The CI builds the images at each release and publishes them beside the p
 
 ### Tests
 
-- `nix build .#tests.image` starts the Desktop ISO on UEFI, waits for socle's window in sway's tree, takes a
-  screenshot, and runs the helper as the live user.
+- `nix build .#tests.image` boots the Desktop ISO on UEFI. The same installer must own the focused sway window
+  through the screenshot, a keyboard layout change and the helper's refusal of an invalid folder.
+  Sway can focus a window before the first controls appear. Wait for Welcome and the open language list
+  before choosing the second entry. F4 can open the list again if focus changed during the first frame.
+  Sway must report the new layout. This proves that the installer handled input and applied the choice.
+  Greetd can replace a crashed installer before the first window check. The test also checks the boot journal
+  for socle traps and core dumps, including those from earlier sessions.
 - `nix build .#tests.install` installs a folder on an empty disk and starts the result (installer.md).
 
 ## The base

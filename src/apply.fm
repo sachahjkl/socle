@@ -394,7 +394,8 @@ apply_finished :: proc(app: ^App, at_boot: bool, why: string) {
 		for i := len(sl) - 1; i > 0; i -= 1 { sl[i] = sl[i - 1] }
 
 		sl[0] = Generation {
-			number = n, date = time.instant_now(), title = clone_str(app.apply.summary), revision = clone_str("demo"),
+			number = n, date = demo_time(time.from_milliseconds(i64(app.main.state.time_ms))),
+			title = clone_str(app.apply.summary), revision = clone_str("demo"),
 			running = !at_boot, default_ = true, path = clone_str(app.apply.path),
 		}
 		layer_destroy(&app.committed)

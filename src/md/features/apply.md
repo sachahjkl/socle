@@ -91,6 +91,8 @@ so a crash of the session also goes back. ([../infrastructure/helper.md](../infr
 
 ## Subtle points
 
+- The demo dates a new generation from its own history and the elapsed frame time. Its dates stay reproducible
+  during a replay. Keeping a version needs no system clock access from the interface thread.
 - One apply at a time per machine: a lock file in `/etc/socle/.git/socle.lock` holds the pipeline; a second window
   shows the first one's progress.
 - The commit happens after the keep, not before the build: the revision in the system is the hash of the layers, which

@@ -7,7 +7,7 @@ time :: #import "std:temporal"
 #import "trame:testkit/session"
 #import "trame:ui"
 
-@(private = "file")
+@(private)
 utc_time :: proc(year: i32, month, day, hour, minute, second: u8) -> time.Instant {
 	inst, _ := time.plain_date_time_to_instant_utc({
 			date = {.year, .month, .day},
@@ -29,6 +29,28 @@ a_zone_s_offset_follows_the_season :: proc(t: ^testing.T) {
 	testing.expect_value(t, offset_words(32400), "UTC+9")
 	testing.expect_value(t, offset_words(19800), "UTC+5:30")
 	testing.expect_value(t, offset_words(-12600), "UTC-3:30")
+}
+
+@(test)
+zone_row_turns_at_local_midnight :: proc(test: ^testing.T) {
+	app, _ := memory.new(App)
+	defer memory.free(app)
+	// A half-hour offset crosses midnight before the UTC date changes.
+	zone :: "Asia/Kolkata"
+	offset_seconds :: int((5 * time.Hour + 30 * time.Minute) / time.Second)
+	app.zones.entries = collections.array_make(Entry)
+	defer collections.destroy(&app.zones.entries)
+	_ = collections.append(&app.zones.entries, Entry {key = zone, name = "UTC+5:30", offset = offset_seconds})
+	app.zones.zone_origin = utc_time(2026, 1, 15, 18, 29, 59)
+	// Leave less than one millisecond before midnight, then advance only Trame's clock.
+	app.zones.zone_origin  = time.instant_add(app.zones.zone_origin, time.Microsecond)
+	app.main.state.time_ms = time.duration_milliseconds(time.Second - time.Millisecond)
+	testing.expect_value(test, zone_line(app, zone), "")
+	app.zones.state = .Ready
+	testing.expect_value(test, zone_line(app, zone), "UTC+5:30 · 23:59 now")
+	testing.expect_value(test, ui.wake_ms(&app.main.state), 1)
+	app.main.state.time_ms += 1
+	testing.expect_value(test, zone_line(app, zone), "UTC+5:30 · 00:00 now")
 }
 
 @(test)

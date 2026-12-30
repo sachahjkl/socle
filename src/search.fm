@@ -29,10 +29,11 @@ Entry :: struct {
 }
 
 Index :: struct {
-	state:   Index_State,
-	why:     string,
-	arena:   memory.Growing_Arena,
-	entries: collections.Array(Entry),
+	state:       Index_State,
+	why:         string,
+	arena:       memory.Growing_Arena,
+	entries:     collections.Array(Entry),
+	zone_origin: time.Instant, // UTC at zero on Trame's clock, for the sampled offsets
 	// the newest query and its answer
 	asked:    int,
 	query:    string,
@@ -45,14 +46,15 @@ HITS_MAX :: 120
 
 @(private = "file")
 Index_Build :: struct {
-	index:   ^Index,
-	kind:    Index_Kind,
-	from:    string, // the locked Nixpkgs, or the folder and its host
-	host:    string,
-	arena:   memory.Growing_Arena,
-	entries: collections.Array(Entry),
-	why:     string,
-	request: Home_Nix_Request,
+	index:       ^Index,
+	kind:        Index_Kind,
+	from:        string, // the locked Nixpkgs, or the folder and its host
+	host:        string,
+	arena:       memory.Growing_Arena,
+	entries:     collections.Array(Entry),
+	why:         string,
+	zone_origin: time.Instant,
+	request:     Home_Nix_Request,
 	package_command: proc(from: string) -> []string,
 }
 
@@ -156,9 +158,11 @@ index_work :: proc(data: rawptr) {
 			b.why  = clone_str(err_s != "" ?err_s: "the time zones cannot be read")
 			return
 		}
-		now     := time.instant_now()
-		trimmed := strings.trim_space(r.stdout)
-		rest    := trimmed
+		now := time.instant_now()
+		// The installer can already be drawing when the offsets become available.
+		b.zone_origin = time.instant_add(now, -time.from_milliseconds(i64(ui.now_ms())))
+		trimmed      := strings.trim_space(r.stdout)
+		rest         := trimmed
 
 		for line in strings.lines_iterator(&rest) {
 			if line == "" do continue
@@ -299,7 +303,8 @@ index_done :: proc(data: rawptr, _: u64) {
 	} else {
 		memory.destroy(&index.arena)
 		index.arena, index.entries, index.state = b.arena, b.entries, .Ready
-		index.answered = -1 // (the query shown is searched again on this index)
+		index.zone_origin = b.zone_origin
+		index.answered    = -1 // (the query shown is searched again on this index)
 	}
 	free_str(b.from); free_str(b.host)
 	memory.free(b)
