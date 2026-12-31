@@ -7,6 +7,7 @@
 fmt :: #import "std:format"
 #import "std:memory"
 #import "std:os"
+changelog :: #import "trame:changelog"
 cli :: #import "trame:cli"
 tk_site :: #import "trame:site"
 toolbox :: #import "trame:toolbox"
@@ -14,13 +15,26 @@ toolbox :: #import "trame:toolbox"
 SITE_URL :: "https://socle.froment.software/"
 
 @(private = "file")
-SITE_USAGE :: tk_site.COMMAND_USAGE + "; release-check <metadata.json>: qualify the current ISO release"
+SITE_USAGE :: tk_site.COMMAND_USAGE + "; release-check <metadata.json>: qualify the current public release"
 
 SITE_LD := [3][2]string {
 	{"applicationCategory", "UtilitiesApplication"},
-	{"operatingSystem", "Linux"},
+	{"operatingSystem", "Linux, macOS 13 or later (Apple Silicon)"},
 	{"license", "https://opensource.org/license/mit"},
 }
+
+@(private = "file")
+SITE_VERSION_MARK :: "{{version}}"
+
+@(private = "file")
+SITE_DOWNLOAD_BASE :: REPOSITORY + "/releases/download/v" + SITE_VERSION_MARK + "/socle-" + SITE_VERSION_MARK + "-"
+
+@(private, rodata)
+SITE_DOWNLOADS := tk_site.Download.[
+	{os = "macos", label = "Mac", detail = "Apple Silicon · .dmg", href = SITE_DOWNLOAD_BASE + "macos-arm64.dmg"},
+	{os = "linux", label = "NixOS Desktop", detail = "x86_64 · .iso", href = SITE_DOWNLOAD_BASE + "desktop-x86_64-linux.iso"},
+	{os = "linux-minimal", label = "NixOS Minimal", detail = "x86_64 · .iso", href = SITE_DOWNLOAD_BASE + "minimal-x86_64-linux.iso"},
+]
 
 site_meta :: proc() -> tk_site.Meta {
 	m := tk_site.meta_default(name = "Socle", url = SITE_URL, repository = REPOSITORY, tagline = "NixOS configuration", theme = "#0b0f18", accent = "#7ebae4", card = "img/overview.png")
@@ -30,7 +44,7 @@ site_meta :: proc() -> tk_site.Meta {
 }
 
 site_command :: proc() -> toolbox.Command {
-	toolkit := tk_site.command({meta = site_meta(), images = tk_site.images_default()})
+	toolkit := tk_site.command({meta = site_meta(), pages = {version_mark = SITE_VERSION_MARK, downloads = SITE_DOWNLOADS[:]}, images = tk_site.images_default()})
 	kept, _ := memory.new_clone(toolkit)
 	return {name = "site", usage = SITE_USAGE, run_with = site_run, user = kept}
 }
@@ -51,10 +65,21 @@ site_run :: proc(args: []string, user: rawptr) -> cli.Exit {
 	case "build":
 		if len(args) != 3 do break
 		if made := toolkit.run_with(args, toolkit.user); made != .Done { return made }
+		if issue := site_release_pages_issue(args[2], changelog.read_changelog(".").last_version); issue != "" {
+			return toolbox.done(issue)
+		}
 		return toolbox.done(docs_build("docs", args[2]))
 	case "check":
 		o := tk_site.Check_Options { site = "site", user = toolkit.user, generate = proc(site, out: string, user: rawptr) -> bool {
-				return tk_site.project_build((^tk_site.Project_Site)(user), site, out) && docs_build("docs", out) == ""
+				if !tk_site.project_build((^tk_site.Project_Site)(user), site, out) do return false
+				if issue := site_release_pages_issue(out, changelog.read_changelog(".").last_version); issue != "" {
+					_ = toolbox.done(issue)
+					return false
+				}
+				return docs_build("docs", out) == ""
+			}, extra = proc(s: ^tk_site.Check) {
+				project := (^tk_site.Project_Site)(s.user)
+				tk_site.check_downloads(s, project.pages.downloads, project.pages.version_mark)
 			}}
 		if why := tk_site.check_arguments(args[1:], &o); why != "" { return toolbox.done(why) }
 		return toolbox.ended(tk_site.check(o))

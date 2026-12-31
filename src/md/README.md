@@ -112,5 +112,9 @@ These tests come before any window, because each one can break the design:
   that outlives the window
 - [infrastructure/installed-home-window.md](infrastructure/installed-home-window.md): the disk image checks and
   the private Home draft used by the installed bundle
+- [infrastructure/distribution-notices.md](infrastructure/distribution-notices.md): one generated notice file for
+  the application and how the Apple Silicon packager uses it
+- [infrastructure/site-release.md](infrastructure/site-release.md): how Pages waits for the public downloads and
+  checks both layouts before deployment
 - [infrastructure/debug-panels.md](infrastructure/debug-panels.md): the debug panels, one per state machine; values
   watched where a change would lie, acts that simulate through the real paths, the demo's own simulations

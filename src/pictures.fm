@@ -1,6 +1,7 @@
 #module socle
 
 fmt :: #import "std:format"
+#import "base:target"
 #import "std:math"
 #import "std:memory"
 #import "std:os"
@@ -15,21 +16,25 @@ Picture_Asset :: enum {
 	Plasma, KDE, COSMIC_Dark, COSMIC_Light, Plasma_Desktop, GNOME_Desktop, COSMIC_Desktop,
 }
 
-PICTURE_FILES := [Picture_Asset][]u8 {
-	.Socle = APP_LOGO_128,
-	.Paravent = #load("../assets/pictures/paravent.png"), .Froment = #load("../assets/pictures/froment.png"),
-	.Paravent_Modus = #load("../assets/pictures/paravent-modus.jpg"),
-	.Atelier = #load("../assets/pictures/atelier.png"),
-	.Atelier_Programs = #load("../assets/pictures/atelier-programs.png"),
-	.Popular_Programs = #load("../assets/pictures/popular-apps.png"),
-	.Flathub = #load("../assets/pictures/flathub.png"),
-	.Plasma = #load("../assets/pictures/plasma-mark.png"),
-	.KDE = #load("../assets/pictures/kde-mark.png"),
-	.COSMIC_Dark = #load("../assets/pictures/cosmic-mark-white.png"),
-	.COSMIC_Light = #load("../assets/pictures/cosmic-mark-neutral.png"),
-	.Plasma_Desktop = #load("../assets/pictures/plasma-desktop.jpg"),
-	.GNOME_Desktop = #load("../assets/pictures/gnome-desktop.jpg"),
-	.COSMIC_Desktop = #load("../assets/pictures/cosmic-desktop.jpg"),
+#if target.OS == .Darwin {
+	PICTURE_FILES := [Picture_Asset][]u8 {.Socle = APP_LOGO_128}
+} else {
+	PICTURE_FILES := [Picture_Asset][]u8 {
+		.Socle = APP_LOGO_128,
+		.Paravent = #load("../assets/pictures/paravent.png"), .Froment = #load("../assets/pictures/froment.png"),
+		.Paravent_Modus = #load("../assets/pictures/paravent-modus.jpg"),
+		.Atelier = #load("../assets/pictures/atelier.png"),
+		.Atelier_Programs = #load("../assets/pictures/atelier-programs.png"),
+		.Popular_Programs = #load("../assets/pictures/popular-apps.png"),
+		.Flathub = #load("../assets/pictures/flathub.png"),
+		.Plasma = #load("../assets/pictures/plasma-mark.png"),
+		.KDE = #load("../assets/pictures/kde-mark.png"),
+		.COSMIC_Dark = #load("../assets/pictures/cosmic-mark-white.png"),
+		.COSMIC_Light = #load("../assets/pictures/cosmic-mark-neutral.png"),
+		.Plasma_Desktop = #load("../assets/pictures/plasma-desktop.jpg"),
+		.GNOME_Desktop = #load("../assets/pictures/gnome-desktop.jpg"),
+		.COSMIC_Desktop = #load("../assets/pictures/cosmic-desktop.jpg"),
+	}
 }
 
 Picture :: union { Picture_Asset, ^Picture_Cell, string }
@@ -52,13 +57,16 @@ pictures_init :: proc(app: ^App) {
 	ui.task(&app.main.state, proc(data: rawptr) {
 			job := (^Picture_Job)(data)
 
-			for i in Picture_Asset {
-				pic, _, ok := image.decode(PICTURE_FILES[i], os.heap_allocator())
-				if ok { job.pictures[i] = { pixels = pic.pixels, width = pic.width, height = pic.height } }
+			for bytes, asset in PICTURE_FILES {
+				if len(bytes) == 0 do continue
+				decoded, _, ok := image.decode(bytes, os.heap_allocator())
+				if ok { job.pictures[asset] = { pixels = decoded.pixels, width = decoded.width, height = decoded.height } }
 			}
 
-			job.atelier       = atelier_catalogue(&job.app.pictures[.Atelier_Programs])
-			job.program_icons = program_icon_catalogue(&job.app.pictures[.Popular_Programs])
+			#if target.OS != .Darwin {
+				job.atelier       = atelier_catalogue(&job.app.pictures[.Atelier_Programs])
+				job.program_icons = program_icon_catalogue(&job.app.pictures[.Popular_Programs])
+			}
 		}, proc(data: rawptr, _: u64) {
 			job := (^Picture_Job)(data)
 			job.app.pictures      = job.pictures
@@ -184,7 +192,14 @@ DESKTOP_CHOICES := [5]Desktop_Choice {
 }
 
 desktop_choice :: proc(id: string) -> Desktop_Choice {
-	for choice in DESKTOP_CHOICES { if choice.id == id do return choice }
+	for choice in DESKTOP_CHOICES {
+		if choice.id != id do continue
+		selected := choice
+		if preview, found := selected.preview.?; found && len(PICTURE_FILES[preview]) == 0 {
+			selected.preview = nil
+		}
+		return selected
+	}
 
 	return {}
 }

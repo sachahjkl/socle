@@ -12,6 +12,7 @@ configuration is a plain flake that builds without Socle.
 | A computer to install | Start it from Socle's image | [Install a computer](install.md) |
 | A NixOS that you already use | Let Socle take it over | [Take over your NixOS](take-over.md) |
 | Another Linux with Nix | Manage your own apps and shell | [A home on any Linux](home.md) |
+| An Apple Silicon Mac with Nix | Download Socle for Home Manager | [Home on macOS](home.md#on-macos) |
 
 ## What Socle manages
 

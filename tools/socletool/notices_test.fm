@@ -1,0 +1,25 @@
+#module socletool
+
+#import "std:testing"
+toolbox :: #import "trame:toolbox"
+
+@(test)
+notices_command_includes_the_embedded_artwork_sources :: proc(test: ^testing.T) {
+	for command in commands() {
+		if command.name != "notices" do continue
+		if !testing.expect(test, command.run_with != nil && command.user != nil) do return
+		project := (^toolbox.Project)(command.user)^
+
+		for expected in ([]string { "LICENSE", "assets/pictures/desktop-notices.md", "assets/pictures/popular-apps.json" }) {
+			found := false
+
+			for work in project.works { found ||= work.file == expected }
+
+			testing.expectf(test, found, "the notice generator reads {}", expected)
+		}
+
+		return
+	}
+
+	testing.expect(test, false, "socletool exposes the notices command")
+}

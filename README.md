@@ -40,10 +40,11 @@ hardware and your people, and nothing changes until you apply. From then on, the
 On any other Linux with Nix, `nix run github:sachahjkl/socle` manages your home instead: your apps, shell and tools
 through Home Manager, in `~/.config/socle`, with no administrator. On NixOS, `socle --home` opens it.
 
-Apple Silicon apps are development builds. On macOS 13 or later with working Nix and Git, Socle manages a local
-Home Manager draft and builds its activation package. If you need to install Nix, the current
-[Nix installer](https://nixos.org/download/#nix-install-macos) requires macOS 14 or later.
-Apply the package from Terminal. See [Home on macOS](docs/home.md#on-macos).
+On Apple Silicon, [download Socle for macOS](https://socle.froment.software/#download) for Home Manager.
+Use macOS 13 or later with working Nix and Git. The current [Nix installer](https://nixos.org/download/#nix-install-macos)
+requires macOS 14 or later. Open the DMG and drag Socle to Applications.
+Apple has not notarized this locally signed app. macOS can block the first launch.
+See [Home on macOS](docs/home.md#on-macos) to check the download, build a package and apply it from Terminal.
 
 To install NixOS on a computer, start it from one of Socle's Linux-only ISO images in the
 [releases](https://github.com/sachahjkl/socle/releases): the Desktop image opens the installer, the Minimal image

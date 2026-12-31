@@ -1,0 +1,142 @@
+#module socletool
+
+fmt :: #import "std:format"
+#import "std:os"
+#import "std:strings"
+
+@(private)
+SITE_RELEASE_CLASSIC_PAGE :: "classic/index.html"
+
+@(private)
+SITE_RELEASE_PAGES := ["index.html", SITE_RELEASE_CLASSIC_PAGE]
+
+@(private = "file")
+site_release_in_comment :: proc(prefix: string) -> bool {
+	return strings.last_index_string(prefix, "<!--") > strings.last_index_string(prefix, "-->")
+}
+
+@(private = "file")
+site_release_chooser_issue :: proc(chooser, version: string, classic: bool) -> string {
+	MODERN_START :: `<div class="split"><details><summary>`
+	MODERN_ITEMS :: `</summary><nav aria-label="Downloads">`
+	MODERN_END :: "</nav></details></div>"
+	CLASSIC_SEPARATOR :: " - "
+	remaining := strings.trim_space(chooser)
+	if !classic {
+		summary, items, found := strings.cut(remaining, MODERN_ITEMS)
+		if !found || !strings.has_prefix(summary, MODERN_START) || strings.contains(summary, "<!--") ||
+		strings.contains(summary, "<a") || strings.contains(summary, "<A") {
+			return "expected one download chooser"
+		}
+		remaining = items
+	}
+
+	// Keep the expected roles independent of the download list passed to Trame.
+	Choice :: struct { platform, label, detail, name: string }
+	choices := Choice.[
+		{"macos", "Mac", "Apple Silicon · .dmg", site_release_image_name(version)},
+		{"linux", "NixOS Desktop", "x86_64 · .iso", site_release_iso_name(version, "desktop")},
+		{"linux-minimal", "NixOS Minimal", "x86_64 · .iso", site_release_iso_name(version, "minimal")},
+	]
+	tag := fmt.temp("v{}", version)
+
+	for choice, index in choices {
+		url := site_release_url(tag, choice.name)
+		expected_issue := fmt.temp("expected {} choice to link to {}", choice.label, url)
+		if classic && index != 0 {
+			if !strings.has_prefix(remaining, CLASSIC_SEPARATOR) do return expected_issue
+			remaining = remaining[len(CLASSIC_SEPARATOR):]
+		}
+		link, tail, found := strings.cut(remaining, "</a>")
+		if !found do return expected_issue
+		if classic {
+			if link != fmt.temp(`<a href="{}">Download for {} ({})`, url, choice.label, choice.detail) do return expected_issue
+		} else {
+			open := fmt.temp(`<a data-os="{}" href="{}">`, choice.platform, url)
+			if !strings.has_prefix(link, open) do return expected_issue
+			icon, label, has_icon := strings.cut(link[len(open):], "</svg>")
+			if !has_icon || !strings.has_prefix(icon, "<svg ") || strings.contains(icon, "<a") ||
+			strings.contains(icon, "<A") || strings.contains(icon, "<!--") ||
+			label != fmt.temp("<span>{}<small>{}</small></span>", choice.label, choice.detail) {
+				return expected_issue
+			}
+		}
+		remaining = tail
+		if !classic { remaining = strings.trim_left_space(remaining) }
+	}
+
+	end := classic ?"": MODERN_END
+	if remaining != end do return "expected only the three release choices in the download chooser"
+	return ""
+}
+
+@(private)
+site_release_page_issue :: proc(html, version: string, classic: bool) -> string {
+	// Trame copies the download section to the classic home and keeps absolute href values.
+	SECTION :: `<section id="download" class="download">`
+	ARTICLE :: `<article class="well mac-download">`
+	ACTIONS :: `<p class="actions">`
+	before, after, found := strings.cut(html, ARTICLE)
+	if !found || strings.contains(after, ARTICLE) || site_release_in_comment(before) {
+		return "expected one macOS download section"
+	}
+	article, after_article, closed := strings.cut(after, "</article>")
+	before_actions, after_actions, has_actions := strings.cut(article, ACTIONS)
+	if !closed || !has_actions || strings.contains(after_actions, ACTIONS) || site_release_in_comment(before_actions) {
+		return "expected one pair of macOS download links"
+	}
+	links, _, links_closed := strings.cut(after_actions, "</p>")
+	if !links_closed do return "expected closing tag for macOS download links"
+
+	tag       := fmt.temp("v{}", version)
+	file      := site_release_image_name(version)
+	image_url := site_release_url(tag, file)
+	checksum_url       := site_release_url(tag, fmt.temp("{}.sha256", file))
+	image, tail, found := strings.cut(links, "</a>")
+	if !found || strings.trim_space(image) != fmt.temp(`<a class="btn accent" href="{}">Download for macOS`, image_url) {
+		return fmt.temp("expected macOS download link to {}", image_url)
+	}
+	checksum, tail, found := strings.cut(tail, "</a>")
+	if !found || strings.trim_space(checksum) != fmt.temp(`<a href="{}">SHA-256`, checksum_url) || strings.trim_space(tail) != "" {
+		return fmt.temp("expected macOS SHA-256 link to {}", checksum_url)
+	}
+
+	outside, heading_and_chooser, has_section := strings.cut(before, SECTION)
+	heading := fmt.temp(`<p class="small">Version {}</p>`, version)
+	heading_and_chooser = strings.trim_left_space(strings.trim_prefix(strings.trim_left_space(heading_and_chooser), "<h2>Downloads</h2>"))
+	if !has_section || strings.contains(heading_and_chooser, SECTION) || site_release_in_comment(outside) ||
+	!strings.has_prefix(heading_and_chooser, heading) {
+		return "expected one versioned download section"
+	}
+	// The source note follows the chooser in both layouts and is not a release choice.
+	chooser, _, _ := strings.cut(heading_and_chooser[len(heading):], `<p class="small">`)
+	if issue := site_release_chooser_issue(chooser, version, classic); issue != "" do return issue
+
+	linux, _, section_closed := strings.cut(after_article, "</section>")
+	manifest_url  := site_release_url(tag, SITE_RELEASE_LINUX_CHECKSUMS)
+	manifest_link := fmt.temp(`<p><a href="{}">NixOS ISO checksums</a></p>`, manifest_url)
+	before_manifest, _, has_manifest := strings.cut(linux, manifest_link)
+	manifest_offset := len(html) - len(after_article) + len(before_manifest)
+	if !section_closed || !has_manifest || site_release_in_comment(html[:manifest_offset]) {
+		return fmt.temp("expected NixOS ISO checksums link to {}", manifest_url)
+	}
+
+	// Three chooser links, two standalone Mac links and one Linux checksum link. The DMG URL occurs twice.
+	RELEASE_LINK_COUNT :: 6
+	if strings.count(html, "/releases/download/") != RELEASE_LINK_COUNT do return "unexpected release download URL"
+	return ""
+}
+
+@(private)
+site_release_pages_issue :: proc(directory, version: string) -> string {
+	for page in SITE_RELEASE_PAGES {
+		path        := fmt.temp("{}/{}", directory, page)
+		data, error := os.read_entire_file(path, context.temp_allocator)
+		if error != .None do return fmt.temp("cannot read {}", path)
+		if issue := site_release_page_issue(string(data), version, page == SITE_RELEASE_CLASSIC_PAGE); issue != "" {
+			return fmt.temp("{}: {}", path, issue)
+		}
+	}
+
+	return ""
+}

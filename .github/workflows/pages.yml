@@ -73,7 +73,7 @@ jobs:
           GH_TOKEN="${GH_TOKEN:?}" timeout "$metadata_timeout" gh api --hostname github.com \
             "repos/$GITHUB_REPOSITORY/releases/latest" > "$path"
           echo "path=$path" >> "$GITHUB_OUTPUT"
-      - name: Qualify the current ISO release
+      - name: Qualify the public release downloads
         id: qualify
         env:
           RELEASE_METADATA: ${{ steps.metadata.outputs.path }}
@@ -91,7 +91,7 @@ jobs:
             waiting) echo "The release is still pending. Keep the current site." ;;
             *) echo "Unexpected release check result." >&2; exit 1 ;;
           esac
-      - name: Build the site
+      - name: Build the site and verify both download pages
         if: steps.qualify.outputs.ready == 'true'
         run: nix develop --no-write-lock-file --command ./build/socletool site build site _site
       - uses: actions/upload-pages-artifact@v3

@@ -1,0 +1,40 @@
+#module socle
+
+#import "base:target"
+#import "std:testing"
+lucide :: #import "trame:lucide"
+#import "trame:testkit/session"
+#import "trame:ui"
+
+@(test)
+picture_inventory_matches_supported_workflows :: proc(test: ^testing.T) {
+	for asset in Picture_Asset {
+		expected := target.OS != .Darwin || asset == .Socle
+		testing.expectf(test, (len(PICTURE_FILES[asset]) != 0) == expected, "embedded picture: {}", asset)
+	}
+
+	// A desktop field must never turn a Home card's icon into an empty preview.
+	entry := Gallery_Entry {target = "home", desktop = "plasma", picture = "terminal"}
+	#if target.OS == .Darwin {
+		testing.expect(test, desktop_choice(entry.desktop).preview == nil)
+		glyph, found := template_picture(entry).(string)
+		testing.expect(test, found && glyph == lucide.TERMINAL)
+	} else {
+		testing.expect(test, desktop_choice(entry.desktop).preview != nil)
+		asset, found := template_picture(entry).(Picture_Asset)
+		testing.expect(test, found && asset == .Plasma)
+	}
+}
+
+@(test)
+home_app_tile_has_a_letter_when_artwork_is_absent :: proc(test: ^testing.T) {
+	app := App {target = .Home}
+	view := session.start(test, {user = &app, size = WINDOW_SIZE, no_renderer = true,
+			build = proc(view: ^session.Session) {
+				app := (^App)(view.user)
+				program_tile(app, "git_tile", "git", "Git", ui.font_size())
+			}})
+	session.frame(view)
+	tile := session.find(view, "git_tile")
+	testing.expect(test, tile != nil && session.find_text(view, "G") == tile)
+}

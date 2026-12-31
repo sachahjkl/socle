@@ -17,9 +17,18 @@ toolbox :: #import "trame:toolbox"
 
 REPOSITORY :: "https://github.com/sachahjkl/socle"
 PROGRAM :: "build/socle"
+DESKTOP_NOTICES :: "assets/pictures/desktop-notices.md"
 
 @(private = "file")
 LINUX_DEFINES := ["THREADS_PTHREAD=true"]
+
+@(private = "file")
+ARTWORK_WORKS := toolbox.Project_Work.[
+	// Paravent and Socle have the same MIT notice.
+	{name = "Paravent mark and original wallpaper", licence = "MIT", file = "LICENSE"},
+	{name = "Desktop, service and program artwork", licence = "see the artwork notices for each work", file = DESKTOP_NOTICES},
+	{name = "Popular app icons", licence = "see the icon inventory for artwork terms", file = ICON_NOTICES},
+]
 
 project :: proc() -> toolbox.Project {
 	return {
@@ -28,6 +37,7 @@ project :: proc() -> toolbox.Project {
 		linux_defines = LINUX_DEFINES[:],
 		systems       = {.Linux, .Darwin},
 		features      = {.Devtools},
+		works         = ARTWORK_WORKS[:],
 		title = "Socle", description = "NixOS configuration",
 		publisher = "Froment Software", copyright = "Copyright (c) 2026 sachahjkl",
 	}
@@ -35,10 +45,11 @@ project :: proc() -> toolbox.Project {
 
 commands :: proc() -> []toolbox.Command {
 	p    := project()
-	list := collections.array_make(toolbox.Command, 13, context.temp_allocator)
+	list := collections.array_make(toolbox.Command, 0, context.temp_allocator)
 	b    := socle_build_commands()
 	_     = collections.append_slice(&list, []toolbox.Command {b[0], b[1], b[2]})
 	_     = collections.append(&list, changelog.command(p))
+	_     = collections.append(&list, toolbox.notices_command(p))
 	// (notes and ship: a version is the changelog's section, its tag and the site)
 	r := release.commands({ project = p, dist = "build/dist", check = proc() -> cli.Exit { return toolbox.ended(socle_check()) } })
 	_  = collections.append_slice(&list, []toolbox.Command {r[1], r[2]})

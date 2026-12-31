@@ -53,9 +53,17 @@ It takes the home of `<you>@<this computer>`, the one that Socle wrote.
 
 ## On macOS
 
-Apple Silicon apps are development builds. Socle runs on macOS 13 or later with working Nix and Git.
+On Mac, Socle manages Home Manager only. Use Apple Silicon and macOS 13 or later with working Nix and Git.
 If you need to install Nix, the current [Nix installer](https://nixos.org/download/#nix-install-macos) requires
-macOS 14 or later. See [Development](development.md#apple-silicon-macos) to build the app.
+macOS 14 or later.
+
+1. Get the public DMG and its SHA-256 file from the [download page](https://socle.froment.software/#download).
+2. To check the download, put both files in the same folder and run `shasum -a 256 -c socle-<version>-macos-arm64.dmg.sha256`
+   there. Replace `<version>` with the version in the file name.
+3. Open the DMG and drag Socle to Applications.
+
+Apple has not notarized this locally signed app. macOS can block the first launch.
+For local builds and CI development artifacts, see [Development](development.md#apple-silicon-macos).
 
 Start a managed home in `~/.config/socle`. To open another managed home, choose **File → Open Home Configuration…**
 or **File → Open flake.nix…**. Confirm only a folder whose inputs and custom Nix you trust.

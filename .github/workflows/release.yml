@@ -19,12 +19,15 @@ jobs:
     name: Live images
     runs-on: ubuntu-24.04
     timeout-minutes: 150
+    outputs:
+      version: ${{ steps.source.outputs.version }}
     steps:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
           persist-credentials: false
       - name: Check the source version
+        id: source
         shell: bash
         run: |
           version=$(sed -n 's/^APP_VERSION :: "\([^"]*\)"$/\1/p' src/version.fm)
@@ -32,8 +35,16 @@ jobs:
           [[ $version =~ ^$number\.$number\.$number$ ]]
           if [[ $GITHUB_EVENT_NAME == push ]]; then
             [[ $GITHUB_REF == "refs/tags/v$version" ]]
+            [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+            # Earlier releases predate the public Apple Silicon download.
+            readonly first_macos_release=0.17.1
+            printf '%s\n' "$first_macos_release" "$version" | sort --check=quiet --version-sort
+            jq -e --arg ref "$GITHUB_REF" \
+              '.ref == $ref and .created == true and .deleted == false and .forced == false' \
+              "$GITHUB_EVENT_PATH" > /dev/null
           fi
-          echo "VERSION=$version" >> "$GITHUB_ENV"
+          printf 'VERSION=%s\n' "$version" >> "$GITHUB_ENV"
+          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
       - name: Require master CI for this commit
         if: github.event_name == 'push'
         uses: sachahjkl/trame/.github/actions/require-branch-ci@0b4312c064701a8ea7960d41c2d8f6e58551e73e
@@ -90,24 +101,63 @@ jobs:
     needs: images
     runs-on: ubuntu-24.04
     permissions:
+      actions: read
       contents: write
+    env:
+      VERSION: ${{ needs.images.outputs.version }}
     steps:
       - uses: actions/download-artifact@v4
         with:
           name: images
-      - name: Create the release
+      - name: Verify the tag, Linux downloads and release notes
+        id: release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         shell: bash
         run: |
-          tag=$GITHUB_REF_NAME
-          desktop="socle-${tag#v}-desktop-x86_64-linux.iso"
-          minimal="socle-${tag#v}-minimal-x86_64-linux.iso"
+          [[ $GITHUB_REF == "refs/tags/v$VERSION" ]]
+          desktop="socle-$VERSION-desktop-x86_64-linux.iso"
+          minimal="socle-$VERSION-minimal-x86_64-linux.iso"
           sha256sum -- "$desktop" "$minimal" | cmp - SHA256SUMS
           grep -q '^- [^[:space:]]' notes.md
-          # A tag can move while Nix builds the images.
-          commit=$(gh api "repos/$GH_REPO/commits/$GITHUB_REF" --jq .sha)
+
+          sha1='^[0-9a-f]{40}$'
+          tag_sha=$(gh api "repos/$GH_REPO/git/ref/tags/$GITHUB_REF_NAME" --jq '.object | select(.type == "tag") | .sha')
+          [[ $tag_sha =~ $sha1 ]]
+          # A push can report the annotated tag object in after. The run SHA names the commit.
+          after=$(jq -er '.after' "$GITHUB_EVENT_PATH")
+          [[ $after == "$tag_sha" || $after == "$GITHUB_SHA" ]]
+          commit=$(gh api "repos/$GH_REPO/git/tags/$tag_sha" --jq '.object | select(.type == "commit") | .sha')
           [[ $commit == "$GITHUB_SHA" ]]
-          gh release create "$tag" --verify-tag --title "socle ${tag#v}" \
-            --notes-file notes.md "$desktop" "$minimal" SHA256SUMS
+          printf 'tag-sha=%s\ncommit=%s\n' "$tag_sha" "$commit" >> "$GITHUB_OUTPUT"
+      - name: Prepare the tested Apple Silicon download
+        id: macos
+        uses: sachahjkl/trame/.github/actions/prepare-macos-download@0689473af03313c6cb8d90dfef3d6f3df7399746
+        with:
+          name: Socle
+          version: ${{ env.VERSION }}
+          commit: ${{ steps.release.outputs.commit }}
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG_SHA: ${{ steps.release.outputs.tag-sha }}
+          MACOS_DOWNLOAD: ${{ steps.macos.outputs.directory }}
+        shell: bash
+        run: |
+          desktop="socle-$VERSION-desktop-x86_64-linux.iso"
+          minimal="socle-$VERSION-minimal-x86_64-linux.iso"
+          macos="socle-$VERSION-macos-arm64.dmg"
+          (
+            cd -- "${MACOS_DOWNLOAD:?Missing Apple Silicon download}"
+            sha256sum -- "$macos" | cmp - "$macos.sha256"
+          )
+
+          # Bind the release to the same annotated tag checked before downloading the Mac files.
+          current_tag=$(gh api "repos/$GH_REPO/git/ref/tags/$GITHUB_REF_NAME" --jq '.object | select(.type == "tag") | .sha')
+          [[ $current_tag == "$TAG_SHA" ]]
+          # With assets, gh uploads to a draft before it publishes.
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "socle $VERSION" \
+            --notes-file notes.md "$desktop" "$minimal" SHA256SUMS \
+            "$MACOS_DOWNLOAD/$macos" "$MACOS_DOWNLOAD/$macos.sha256"

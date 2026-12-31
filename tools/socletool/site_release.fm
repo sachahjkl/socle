@@ -2,6 +2,7 @@
 
 json :: #import "std:encoding/json"
 fmt :: #import "std:format"
+#import "std:collections"
 #import "std:os"
 #import "std:strings"
 changelog :: #import "trame:changelog"
@@ -12,7 +13,60 @@ update :: #import "trame:update"
 
 @(private)
 Site_Release :: struct {
-	tag, checksums, checksum_digest: string,
+	tag:       string,
+	image:     Site_Asset,
+	checksums: [2]Site_Checksum,
+}
+
+@(private)
+Site_Asset :: struct {
+	name, digest, url: string,
+	size: i64,
+}
+
+@(private)
+Site_Checksum :: struct {
+	asset:    Site_Asset,
+	expected: string,
+}
+
+@(private)
+site_release_url :: proc(tag, name: string) -> string {
+	return fmt.temp("{}/releases/download/{}/{}", REPOSITORY, tag, name)
+}
+
+@(private)
+site_release_image_name :: proc(version: string) -> string {
+	return fmt.temp("socle-{}-macos-arm64.dmg", version)
+}
+
+@(private)
+site_release_iso_name :: proc(version, edition: string) -> string {
+	return fmt.temp("socle-{}-{}-x86_64-linux.iso", version, edition)
+}
+
+@(private)
+SITE_RELEASE_LINUX_CHECKSUMS :: "SHA256SUMS"
+
+@(private = "file")
+site_metadata_text :: proc(tape: ^json.Tape, object: json.Value_Index, key: string) -> string {
+	field := json.tape_object_get(tape, object, key) or_else {}
+	return json.tape_string(tape, field) or_else ""
+}
+
+// The tape preserves duplicate keys that the DOM replaces.
+@(private = "file")
+site_metadata_object :: proc(tape: ^json.Tape, object: json.Value_Index) -> bool {
+	if json.tape_kind(tape, object) != .Object do return false
+	fields := collections.map_make(string, bool, json.tape_object_count(tape, object), context.temp_allocator)
+	key, value, present := json.tape_object_first(tape, object)
+
+	for present {
+		if collections.has(&fields, key) || collections.set(&fields, key, true) != .None do return false
+		key, value, present = json.tape_object_next(tape, object, value)
+	}
+
+	return true
 }
 
 @(private)
@@ -21,14 +75,18 @@ site_release_candidate :: proc(version, response: string) -> (candidate: Site_Re
 	if !update.version_valid(version) || !stable {
 		return {}, false, "CHANGELOG.md needs a stable X.Y.Z heading"
 	}
-	value, error := json.parse(response, allocator = context.temp_allocator)
+	tape, error := json.tape_parse(response, allocator = context.temp_allocator)
 	if error.kind != .None do return {}, false, "invalid GitHub release JSON"
-	assets, has_assets := (json.get(value, "assets") or_else nil).(json.Array)
-	if json.boolean(value, "draft", default = true) || json.boolean(value, "prerelease", default = true) ||
-	json.text(value, "published_at") == "" || !has_assets {
+	root := json.tape_root(&tape)
+	if !site_metadata_object(&tape, root) do return {}, false, "invalid GitHub release fields"
+	draft      := json.tape_object_get(&tape, root, "draft") or_else {}
+	prerelease := json.tape_object_get(&tape, root, "prerelease") or_else {}
+	assets     := json.tape_object_get(&tape, root, "assets") or_else {}
+	if (json.tape_bool(&tape, draft) or_else true) || (json.tape_bool(&tape, prerelease) or_else true) ||
+	site_metadata_text(&tape, root, "published_at") == "" || json.tape_kind(&tape, assets) != .Array {
 		return {}, false, "expected metadata for a published stable GitHub release"
 	}
-	tag := json.text(value, "tag_name")
+	tag := site_metadata_text(&tape, root, "tag_name")
 	if tag != fmt.temp("v{}", version) {
 		published := strings.trim_prefix(tag, "v")
 		if published != tag && update.version_valid(published) && release.semver_newer(published, version) {
@@ -37,39 +95,60 @@ site_release_candidate :: proc(version, response: string) -> (candidate: Site_Re
 		return {}, false, fmt.temp("expected release tag v{}, got {}", version, tag)
 	}
 
-	Asset :: struct {
-		name, digest: string,
-		size:         i64,
+	desktop  := Site_Asset {name = site_release_iso_name(version, "desktop")}
+	minimal  := Site_Asset {name = site_release_iso_name(version, "minimal")}
+	manifest := Site_Asset {name = SITE_RELEASE_LINUX_CHECKSUMS}
+	image    := Site_Asset {name = site_release_image_name(version)}
+	checksum := Site_Asset {name = fmt.temp("{}.sha256", image.name)}
+	expected := [&desktop, &minimal, &manifest, &image, &checksum]
+	if json.tape_array_count(&tape, assets) != len(expected) {
+		return {}, false, "expected exactly both ISOs, SHA256SUMS, the DMG and its SHA-256 file"
 	}
-	desktop  := Asset {name = fmt.temp("socle-{}-desktop-x86_64-linux.iso", version)}
-	minimal  := Asset {name = fmt.temp("socle-{}-minimal-x86_64-linux.iso", version)}
-	manifest := Asset {name = "SHA256SUMS"}
-	expected := [&desktop, &minimal, &manifest]
-	if json.array_len(&assets) != len(expected) do return {}, false, "expected both ISOs and SHA256SUMS"
 
 	// GitHub requires each release asset to be smaller than 2 GiB.
 	ASSET_SIZE_LIMIT :: 2 * 1024 * 1024 * 1024
 
-	for target in expected {
-		for asset in json.array_slice(&assets) {
-			if json.text(asset, "name") != target.name do continue
-			size, integer        := (json.get(asset, "size") or_else nil).(json.Integer)
-			algorithm, digest, _ := strings.cut_byte(json.text(asset, "digest"), ':')
-			if json.text(asset, "state") != "uploaded" || !integer || size <= 0 || size >= ASSET_SIZE_LIMIT ||
-			algorithm != "sha256" || !update.hex_digest_ok(digest) {
-				return {}, false, fmt.temp("invalid GitHub asset: {}", target.name)
-			}
-			target.digest, target.size = digest, size
-			break
+	asset, present := json.tape_array_first(&tape, assets)
+
+	for present {
+		if !site_metadata_object(&tape, asset) do return {}, false, "invalid GitHub asset fields"
+		name := site_metadata_text(&tape, asset, "name")
+		target: ^Site_Asset
+
+		for item in expected {
+			if item.name == name { target = item; break }
 		}
 
-		if target.digest == "" do return {}, false, fmt.temp("missing GitHub asset: {}", target.name)
+		if target == nil do return {}, false, fmt.temp("unexpected GitHub asset: {}", name)
+		if target.size != 0 do return {}, false, fmt.temp("duplicate GitHub asset: {}", name)
+		size_field := json.tape_object_get(&tape, asset, "size") or_else {}
+		size       := json.tape_int(&tape, size_field) or_else 0
+		algorithm, digest, _ := strings.cut_byte(site_metadata_text(&tape, asset, "digest"), ':')
+		if site_metadata_text(&tape, asset, "state") != "uploaded" || size <= 0 || size >= ASSET_SIZE_LIMIT ||
+		algorithm != "sha256" || !update.hex_digest_ok(digest) {
+			return {}, false, fmt.temp("invalid GitHub asset: {}", name)
+		}
+		url := site_release_url(tag, name)
+		if site_metadata_text(&tape, asset, "browser_download_url") != url {
+			return {}, false, fmt.temp("invalid GitHub download URL for {}", name)
+		}
+		target.digest, target.size, target.url = digest, size, url
+		asset, present = json.tape_array_next(&tape, assets, asset)
 	}
 
 	// Release writes this exact file with sha256sum, in desktop then minimal order.
-	checksums := fmt.temp("{}  {}\n{}  {}\n", desktop.digest, desktop.name, minimal.digest, minimal.name)
-	if manifest.size != i64(len(checksums)) do return {}, false, "invalid GitHub size for SHA256SUMS"
-	return {tag, checksums, manifest.digest}, false, ""
+	checksums := [2]Site_Checksum {
+		{manifest, fmt.temp("{}  {}\n{}  {}\n", desktop.digest, desktop.name, minimal.digest, minimal.name)},
+		{checksum, fmt.temp("{}  {}\n", image.digest, image.name)},
+	}
+
+	for file in checksums {
+		if file.asset.size != i64(len(file.expected)) {
+			return {}, false, fmt.temp("invalid GitHub size for {}", file.asset.name)
+		}
+	}
+
+	return {tag, image, checksums}, false, ""
 }
 
 @(private)
@@ -102,11 +181,51 @@ site_release_tag_issue :: proc(remote_refs, reference, peeled_reference, changel
 }
 
 @(private)
-site_release_checksum_issue :: proc(candidate: Site_Release, checksums: string) -> string {
-	if toolbox.sha256_hex(transmute([]byte) checksums) != candidate.checksum_digest {
-		return "SHA256SUMS does not match its GitHub digest"
+site_release_checksum_issue :: proc(checksum: Site_Checksum, data: string) -> string {
+	if i64(len(data)) != checksum.asset.size || toolbox.sha256_hex(transmute([]byte) data) != checksum.asset.digest {
+		return fmt.temp("{} does not match its GitHub size and digest", checksum.asset.name)
 	}
-	if checksums != candidate.checksums do return "SHA256SUMS does not match the two GitHub ISO digests"
+	if data != checksum.expected do return fmt.temp("{} does not match the GitHub download digests and file names", checksum.asset.name)
+	return ""
+}
+
+@(private = "file")
+site_release_request :: proc(options: ..string) -> (string, int) {
+	// One minute allows the asset-host redirect and bounds a stalled request. -q disables curlrc.
+	REQUEST_TIMEOUT_SECONDS :: "60"
+	common  := ["curl", "-q", "-fsSL", "--proto", "=https", "--proto-redir", "=https", "--max-time", REQUEST_TIMEOUT_SECONDS]
+	command := collections.array_make(string, len(common) + len(options), context.temp_allocator)
+	if collections.append_slice(&command, common) != .None || collections.append_slice(&command, options) != .None do return "", -1
+	return toolbox.capture(collections.to_slice(&command))
+}
+
+@(private = "file")
+HTTP_OK :: "200"
+
+@(private)
+site_release_head_issue :: proc(image: Site_Asset, result: string, exit_code: int) -> string {
+	status, length, _ := strings.cut_byte(result, ' ')
+	if exit_code != 0 || status != HTTP_OK do return fmt.temp("public HEAD failed for {} (HTTP {})", image.url, status)
+	if length != fmt.temp("{}", image.size) do return fmt.temp("public size for {} does not match GitHub metadata", image.name)
+	return ""
+}
+
+@(private = "file")
+site_release_download_issue :: proc(candidate: Site_Release) -> string {
+	head, head_code := site_release_request("--head", "--output", "/dev/null", "--write-out",
+		"%{response_code} %header{content-length}", candidate.image.url)
+	if issue := site_release_head_issue(candidate.image, head, head_code); issue != "" do return issue
+
+	for checksum in candidate.checksums {
+		// Appending the HTTP status keeps the body byte-for-byte, including its final newline.
+		result, download_code := site_release_request("--max-filesize", fmt.temp("{}", checksum.asset.size),
+			"--write-out", "%{response_code}", checksum.asset.url)
+		if download_code != 0 || !strings.has_suffix(result, HTTP_OK) {
+			return fmt.temp("cannot download {}", checksum.asset.name)
+		}
+		if issue := site_release_checksum_issue(checksum, strings.trim_suffix(result, HTTP_OK)); issue != "" do return issue
+	}
+
 	return ""
 }
 
@@ -132,15 +251,7 @@ site_release_check :: proc(metadata_path: string) -> cli.Exit {
 		return toolbox.done(issue)
 	}
 
-	url := fmt.temp("{}/releases/download/{}/SHA256SUMS", REPOSITORY, candidate.tag)
-	// One minute allows the HTTPS redirect for the small checksum file and bounds a stalled download.
-	REQUEST_TIMEOUT_SECONDS :: "60"
-	checksums, download_code := toolbox.capture({"curl", "-q", "-fsSL", "--proto", "=https", "--max-time",
-			REQUEST_TIMEOUT_SECONDS, "--max-filesize", fmt.temp("{}", len(candidate.checksums)), url})
-	if download_code != 0 do return toolbox.done("cannot download SHA256SUMS")
-	if issue := site_release_checksum_issue(candidate, checksums); issue != "" {
-		return toolbox.done(issue)
-	}
+	if issue := site_release_download_issue(candidate); issue != "" do return toolbox.done(issue)
 	fmt.println("ready")
 	return .Done
 }

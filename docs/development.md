@@ -27,9 +27,10 @@ rm -f build/socletool.o
 | Command | What it does |
 |---|---|
 | `changelog new <type> <text>`, `check`, `preview` | a fragment of `changelog.d/`, their check, what the next version brings |
-| `ship <patch\|minor\|major\|x.y.z>`, `notes <version>` | a version: the changelog's section, `src/version.fm`, the commit, the tag, the push; a version's notes |
+| `ship <patch\|minor\|major\|x.y.z>`, `notes <version>` | a version: the changelog's section, `src/version.fm`, a local commit and annotated tag; a version's notes |
 | `logo` | `assets/logo*.png`, `assets/socle.ico` and `.project/image.png`, drawn by Trame's paint package |
 | `icons` | Fetch the popular app icons from `nix/popular.nix` and refresh the embedded image and notices |
+| `notices [--check]` | Generate or verify `THIRD-PARTY-NOTICES` for the application on all supported systems |
 | `mockups [names]` | `docs/mockups/*.html` drawn to PNG at 1280 × 800 by a headless Chromium |
 | `build [release]`, `test`, `check` | the program `build/socle` (Trame's native library first), its tests, every check |
 | `installed-window <Socle.dmg> <new .png> <fixture test binary>` | the installed Home window check on the dedicated macOS runner |
@@ -38,19 +39,46 @@ rm -f build/socletool.o
 
 `TRAME=<folder>` (or `GT=<folder>`) builds against another checkout of Trame.
 
-`ship` runs `socletool check` before it commits. To check the images without publishing, run the Release
+`ship` runs `socletool check` before it commits. It keeps the commit and tag local.
+Push the commit to master first. To check the images without publishing, run the Release
 workflow manually on the selected branch or tag. The source version must have a changelog entry.
-Only a matching `vX.Y.Z` tag push can publish after CI passes on master for that commit.
-The workflow never replaces a release.
+Starting with 0.17.1, push a new annotated `vX.Y.Z` tag only after CI and Apple Silicon both pass for that
+commit on master. The Release workflow needs the unexpired `socle-darwin-arm64` artifact from that push.
+It publishes both ISOs, `SHA256SUMS`, the DMG and its `.dmg.sha256` file together. It never replaces a release.
 
 Pages runs after a successful Release tag run, on documentation pushes to master, and on manual runs on master.
 It keeps the current site while the latest stable release is older than the changelog.
-The read-only `socletool site release-check <metadata.json>` command checks the GitHub release metadata file,
-matches the remote tag to the local changelog history, and downloads only `SHA256SUMS`.
+The read-only `socletool site release-check <metadata.json>` command requires both ISOs, `SHA256SUMS`, the Apple
+Silicon DMG and its `.sha256` file. It matches the remote tag to the local changelog history. It checks the public
+DMG with HEAD and downloads both checksum files without a token. The site build checks all five download URLs on both layouts.
+
+## Third-party notices
+
+Run `./build/socletool notices` after a change to the embedded artwork, its source records or a linked dependency.
+Run `./build/socletool notices --check` to verify the checked-in file without building the application.
+The standard `check` command also verifies it. Use the pinned Trame checkout and the matching Formula licence.
+The command reads `LICENSE` from `FORMULA_ROOT` or from the Formula installation. If the Apple Silicon compiler
+archive omits the licence, provide the matching Formula source checkout as `FORMULA_ROOT` for this command.
+Cargo needs the locked Trame text dependencies for both Linux and Apple Silicon in its cache or registry.
+
+Before packaging a public Apple Silicon build, review the artwork rights and run `notices --check`.
+The Apple Silicon app embeds Socle's own artwork. Home uses letter tiles for apps and Lucide icons for templates.
+Linux also embeds the desktop artwork, service marks and app icon sheets. The notice file covers both builds.
+The [desktop artwork notices](../assets/pictures/desktop-notices.md) and
+[popular app icon inventory](../assets/pictures/popular-apps.json) record the sources and known terms.
+Resolve missing permissions or remove the affected pictures from the build before distribution.
+
+Use the repository as the packager's application root. It copies `LICENSE` and `THIRD-PARTY-NOTICES` into
+`Socle.app/Contents/Resources` before signing. Darwin CI requires both input files, checks the installed app,
+and compares both files with the repository copies on the final read-only image after verifying its signature.
 
 ## Apple Silicon macOS
 
-Apple Silicon apps are development builds. Use macOS 13 or later for Socle.
+The public Apple Silicon DMG is in GitHub releases from 0.17.1. The
+[Darwin CI workflow](https://github.com/sachahjkl/socle/actions/workflows/darwin.yml) checks the source disk image.
+Trame signs the app with a local ad hoc signature and no notarization. For public installation, see
+[Home on macOS](home.md#on-macos).
+Use macOS 13 or later for Socle.
 Install the Xcode Command Line Tools, Rust with Cargo, Git, and the pinned Formula compiler
 with the `darwin` target. Use the Darwin-capable Trame checkout. Build from the repository root:
 
@@ -195,11 +223,6 @@ magick desktop.png -resize 400x -sampling-factor 4:4:4 -quality 86 -strip deskto
 ```
 
 Use the full Modus frame from Paravent, then apply the same resize. The app decodes the pictures on a worker.
-
-The Flathub mark is from the Flathub team's
-[mini logo](https://github.com/flathub/website/blob/main/frontend/public/img/logo/flathub-logo-mini.svg).
-Its SVG declares [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). The 128-pixel copy adds a
-neutral background under the same licence and identifies the Flathub service.
 
 ## Installer navigation
 

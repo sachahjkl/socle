@@ -26,3 +26,22 @@ commands. The wallpaper licences apply to the parts of each preview that show th
   [official brand kit](https://github.com/system76/brand/tree/02d9c8c3f7de8fe4318ca3d5b3d8167077ee841a/COSMIC%20branding).
   The PNG files preserve the colours and proportions. The mark is 96 pixels wide on a 128-pixel transparent canvas
   so that it has clear space and appears at the same size as the other marks in the app.
+
+## Service and application artwork
+
+- **Flathub:** The [Flathub team mini logo](https://github.com/flathub/website/blob/main/frontend/public/img/logo/flathub-logo-mini.svg)
+  declares [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). The embedded `flathub.png` is a
+  128-pixel rendition with a neutral background, under the same licence.
+- **Atelier and Froment Software:** `atelier.png` and `froment.png` come from Atelier's Froment Software artwork.
+  The current source record does not give a revision or a separate artwork licence.
+- **Atelier program marks:** `atelier-programs.png` combines the `assets/logo_64.png` images of
+  [Papier](https://github.com/sachahjkl/papier), [Classeur](https://github.com/sachahjkl/classeur),
+  [Cliche](https://github.com/sachahjkl/cliche), [Inspecteur](https://github.com/sachahjkl/inspecteur),
+  [Feuille](https://github.com/sachahjkl/feuille), [Plume](https://github.com/sachahjkl/plume),
+  [Galerie](https://github.com/sachahjkl/galerie), [Ardoise](https://github.com/sachahjkl/ardoise) and
+  [Tower](https://github.com/sachahjkl/tower). Their project repositories carry MIT licences. The current source
+  record does not give the artwork revisions or separate terms for the marks.
+- **Popular apps:** The icon inventory in `popular-apps.json` records each icon's source and known terms.
+  A negative cell means the icon is absent from `popular-apps.png`. Socle rasterizes the Git logo by Jason Long
+  ([CC BY 3.0 Unported](https://creativecommons.org/licenses/by/3.0/)) and the GParted SVG for the sheet.
+  The project licence fields describe the applications. They do not establish artwork licences.

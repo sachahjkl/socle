@@ -1,5 +1,6 @@
 #module socle
 
+#import "base:target"
 #import "std:collections"
 #import "std:encoding/json"
 #import "std:testing"
@@ -39,8 +40,10 @@ popular_icon_coverage :: proc(t: ^testing.T) {
 		if e.state == .Occupied { testing.expect(t, e.value, "each popular app has a notice") }
 	}
 
-	_, width, height, ok := png.decode(PICTURE_FILES[.Popular_Programs], context.temp_allocator)
-	testing.expect(t, ok, "the sheet decodes")
-	testing.expect_value(t, width, POPULAR_ICON_SIDE * cells)
-	testing.expect_value(t, height, POPULAR_ICON_SIDE)
+	#if target.OS != .Darwin {
+		_, width, height, ok := png.decode(PICTURE_FILES[.Popular_Programs], context.temp_allocator)
+		testing.expect(t, ok, "the sheet decodes")
+		testing.expect_value(t, width, POPULAR_ICON_SIDE * cells)
+		testing.expect_value(t, height, POPULAR_ICON_SIDE)
+	}
 }

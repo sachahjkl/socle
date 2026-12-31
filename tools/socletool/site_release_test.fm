@@ -6,29 +6,40 @@ fmt :: #import "std:format"
 toolbox :: #import "trame:toolbox"
 
 @(private = "file")
-site_release_fixture :: proc() -> (version, response, checksums: string) {
+site_test_asset :: proc(version, name, digest: string, size: int) -> string {
+	return fmt.temp(`{{"name":"{}","state":"uploaded","size":{},"digest":"sha256:{}","browser_download_url":"https://github.com/sachahjkl/socle/releases/download/v{}/{}"}}`,
+		name, size, digest, version, name)
+}
+
+@(private = "file")
+site_release_fixture :: proc() -> (version, response, checksums, image_checksum: string) {
 	FIXTURE_VERSION :: "1.2.10"
 	version  = FIXTURE_VERSION
 	desktop := fmt.temp("socle-{}-desktop-x86_64-linux.iso", version)
 	minimal := fmt.temp("socle-{}-minimal-x86_64-linux.iso", version)
-	// Use different one-byte contents so swapped checksums fail even when the file size stays the same.
+	image   := fmt.temp("socle-{}-macos-arm64.dmg", version)
+	// Different one-byte contents make a swapped digest fail even when the file size stays the same.
 	desktop_digest := toolbox.sha256_hex(transmute([]byte) "d")
 	minimal_digest := toolbox.sha256_hex(transmute([]byte) "m")
+	package_digest := toolbox.sha256_hex(transmute([]byte) "a")
 	checksums       = fmt.temp("{}  {}\n{}  {}\n", desktop_digest, desktop, minimal_digest, minimal)
-	response = fmt.temp(`{{"tag_name":"v{}","draft":false,"prerelease":false,"published_at":"2026-01-01T00:00:00Z","assets":[
-		{{"name":"{}","state":"uploaded","size":1,"digest":"sha256:{}"}},
-		{{"name":"SHA256SUMS","state":"uploaded","size":{},"digest":"sha256:{}"}},
-		{{"name":"{}","state":"uploaded","size":1,"digest":"sha256:{}"}}
-	]}}`, version, minimal, minimal_digest, len(checksums), toolbox.sha256_hex(transmute([]byte) checksums), desktop, desktop_digest)
+	image_checksum  = fmt.temp("{}  {}\n", package_digest, image)
+	response = fmt.temp(`{{"tag_name":"v{}","draft":false,"prerelease":false,"published_at":"2026-01-01T00:00:00Z","assets":[{},{},{},{},{}]}}`,
+		version,
+		site_test_asset(version, minimal, minimal_digest, len("m")),
+		site_test_asset(version, "SHA256SUMS", toolbox.sha256_hex(transmute([]byte) checksums), len(checksums)),
+		site_test_asset(version, desktop, desktop_digest, len("d")),
+		site_test_asset(version, image, package_digest, len("a")),
+		site_test_asset(version, fmt.temp("{}.sha256", image), toolbox.sha256_hex(transmute([]byte) image_checksum), len(image_checksum)))
 	return
 }
 
 @(test)
 site_release_waits_only_for_an_older_stable_version :: proc(test: ^testing.T) {
 	// The older release's assets do not qualify the new release. Compare versions numerically.
-	version, _, _   := site_release_fixture()
-	previous        := `{"tag_name":"v1.2.3","draft":false,"prerelease":false,"published_at":"2026-01-01T00:00:00Z","assets":[]}`
-	_, waiting, why := site_release_candidate(version, previous)
+	version, _, _, _ := site_release_fixture()
+	previous         := `{"tag_name":"v1.2.3","draft":false,"prerelease":false,"published_at":"2026-01-01T00:00:00Z","assets":[]}`
+	_, waiting, why  := site_release_candidate(version, previous)
 	testing.expect(test, waiting && why == "")
 
 	for response in ([]string { "{", "{}", "[]", "null" }) {
@@ -54,12 +65,13 @@ site_release_waits_only_for_an_older_stable_version :: proc(test: ^testing.T) {
 
 @(test)
 site_release_requires_the_expected_uploads :: proc(test: ^testing.T) {
-	version, response, checksums := site_release_fixture()
-	candidate, waiting, why      := site_release_candidate(version, response)
+	version, response, checksums, image_checksum := site_release_fixture()
+	candidate, waiting, why := site_release_candidate(version, response)
 	testing.expect_value(test, why, "")
 	testing.expect(test, !waiting)
 	testing.expect_value(test, candidate.tag, fmt.temp("v{}", version))
-	testing.expect_value(test, candidate.checksums, checksums)
+	testing.expect_value(test, candidate.checksums[0].expected, checksums)
+	testing.expect_value(test, candidate.checksums[1].expected, image_checksum)
 
 	// GitHub's 2 GiB limit is exclusive. The previous byte still fits.
 	LARGEST_ASSET :: `"size":2147483647,`
@@ -78,6 +90,8 @@ site_release_requires_the_expected_uploads :: proc(test: ^testing.T) {
 			{`"size":1,`, ASSET_AT_LIMIT},
 			{"uploaded", "new"},
 			{"sha256:", "sha256:f"},
+			{`"state":"uploaded"`, `"state":"new","state":"uploaded"`},
+			{`"draft":false`, `"draft":true,"draft":false`},
 		}) {
 		invalid, _        := strings.replace_all(response, change[0], change[1], context.temp_allocator)
 		_, pending, issue := site_release_candidate(version, invalid)
@@ -86,15 +100,51 @@ site_release_requires_the_expected_uploads :: proc(test: ^testing.T) {
 }
 
 @(test)
+site_release_requires_the_exact_public_image_and_checksum_metadata :: proc(test: ^testing.T) {
+	version, response, _, image_checksum := site_release_fixture()
+	image         := fmt.temp("socle-{}-macos-arm64.dmg", version)
+	checksum_name := fmt.temp("{}.sha256", image)
+	image_digest, _, _ := strings.cut(image_checksum, "  ")
+	checksum_digest    := toolbox.sha256_hex(transmute([]byte) image_checksum)
+	download_entry     := site_test_asset(version, image, image_digest, len("a"))
+	checksum_entry     := site_test_asset(version, checksum_name, checksum_digest, len(image_checksum))
+	unlisted_entry     := site_test_asset(version, "extra.txt", image_digest, len("a"))
+	wrong_digest       := toolbox.sha256_hex(transmute([]byte) "b")
+	wrong_image        := site_test_asset(version, image, wrong_digest, len("a"))
+	changed, _         := strings.replace_all(response, download_entry, wrong_image, context.temp_allocator)
+	candidate, waiting, issue := site_release_candidate(version, changed)
+	testing.expect(test, !waiting && issue == "")
+	testing.expect(test, site_release_checksum_issue(candidate.checksums[1], image_checksum) != "")
+
+	for change in ([][2]string {
+			{fmt.temp(",{}", download_entry), ""},
+			{fmt.temp(",{}", checksum_entry), ""},
+			{download_entry, unlisted_entry},
+			{checksum_entry, download_entry},
+			{checksum_entry, fmt.temp("{},{}", checksum_entry, unlisted_entry)},
+			{checksum_entry, site_test_asset(version, checksum_name, checksum_digest, len(image_checksum) + 1)},
+			{download_entry, site_test_asset(version, image, image_digest, 0)},
+			{download_entry, site_test_asset(version, image, fmt.temp("A{}", image_digest[1:]), len("a"))},
+			{checksum_entry, site_test_asset(version, checksum_name, "not-a-digest", len(image_checksum))},
+			{fmt.temp("/v{}/{}\"", version, image), fmt.temp("/latest/{}\"", image)},
+			{fmt.temp("/v{}/{}\"", version, checksum_name), fmt.temp("/v{}/{}?x=1\"", version, checksum_name)},
+		}) {
+		invalid, _      := strings.replace_all(response, change[0], change[1], context.temp_allocator)
+		_, pending, why := site_release_candidate(version, invalid)
+		testing.expectf(test, !pending && why != "", "reject change from {} to {}", change[0], change[1])
+	}
+}
+
+@(test)
 site_release_binds_remote_tags_to_the_changelog_commit :: proc(test: ^testing.T) {
-	version, _, _ := site_release_fixture()
-	reference     := fmt.temp("refs/tags/v{}", version)
-	peeled        := fmt.temp("{}^{{}}", reference)
-	lightweight   := fmt.temp("release\t{}\n", reference)
-	direct        := fmt.temp("object\t{}\n", reference)
-	resolved      := fmt.temp("release\t{}\n", peeled)
-	annotated     := fmt.temp("{}{}", direct, resolved)
-	moved         := fmt.temp("docs\t{}\n", peeled)
+	version, _, _, _ := site_release_fixture()
+	reference        := fmt.temp("refs/tags/v{}", version)
+	peeled      := fmt.temp("{}^{{}}", reference)
+	lightweight := fmt.temp("release\t{}\n", reference)
+	direct      := fmt.temp("object\t{}\n", reference)
+	resolved    := fmt.temp("release\t{}\n", peeled)
+	annotated   := fmt.temp("{}{}", direct, resolved)
+	moved       := fmt.temp("docs\t{}\n", peeled)
 	testing.expect_value(test, site_release_tag_issue(lightweight, reference, peeled, "release"), "")
 	testing.expect_value(test, site_release_tag_issue(annotated, reference, peeled, "release"), "")
 	testing.expect_value(test, site_release_tag_issue(fmt.temp("{}{}", annotated, annotated), reference, peeled, "release"), "")
@@ -115,22 +165,68 @@ site_release_binds_remote_tags_to_the_changelog_commit :: proc(test: ^testing.T)
 
 @(test)
 site_release_binds_both_checksum_lines :: proc(test: ^testing.T) {
-	version, response, checksums := site_release_fixture()
+	version, response, checksums, _ := site_release_fixture()
 	candidate, _, why := site_release_candidate(version, response)
 	testing.expect_value(test, why, "")
-	testing.expect_value(test, site_release_checksum_issue(candidate, checksums), "")
+	checksum := candidate.checksums[0]
+	testing.expect_value(test, site_release_checksum_issue(checksum, checksums), "")
 
-	manifest_digest := candidate.checksum_digest
-	candidate.checksum_digest = toolbox.sha256_hex(transmute([]byte) "other file")
-	testing.expect(test, site_release_checksum_issue(candidate, checksums) != "")
-	candidate.checksum_digest = manifest_digest
-	testing.expect(test, site_release_checksum_issue(candidate, fmt.temp("{}\n", checksums)) != "")
+	manifest_digest      := checksum.asset.digest
+	checksum.asset.digest = toolbox.sha256_hex(transmute([]byte) "other file")
+	testing.expect(test, site_release_checksum_issue(checksum, checksums) != "")
+	checksum.asset.digest = manifest_digest
+	testing.expect(test, site_release_checksum_issue(checksum, fmt.temp("{}\n", checksums)) != "")
 
 	// Even a file with the right GitHub digest must agree with each ISO's metadata.
 	for content in ([]string { "d", "m" }) {
 		digest   := toolbox.sha256_hex(transmute([]byte) content)
 		wrong, _ := strings.replace_all(checksums, digest, manifest_digest, context.temp_allocator)
-		candidate.checksum_digest = toolbox.sha256_hex(transmute([]byte) wrong)
-		testing.expect(test, site_release_checksum_issue(candidate, wrong) != "")
+		checksum.asset.digest = toolbox.sha256_hex(transmute([]byte) wrong)
+		testing.expect(test, site_release_checksum_issue(checksum, wrong) != "")
 	}
+}
+
+@(test)
+site_release_binds_the_exact_image_checksum_line :: proc(test: ^testing.T) {
+	version, response, _, data := site_release_fixture()
+	candidate, _, why := site_release_candidate(version, response)
+	testing.expect_value(test, why, "")
+	checksum := candidate.checksums[1]
+	testing.expect_value(test, site_release_checksum_issue(checksum, data), "")
+
+	hex, name, _ := strings.cut(strings.trim_suffix(data, "\n"), "  ")
+	upper, _     := strings.to_upper(hex, context.temp_allocator)
+	wrong_hash   := toolbox.sha256_hex(transmute([]byte) "wrong image")
+
+	for wrong in ([]string {
+			"",
+			fmt.temp("{}  {}\n", upper, name),
+			fmt.temp("{}  {}\n", wrong_hash, name),
+			fmt.temp("{} {}\n", hex, name),
+			fmt.temp("{}   {}\n", hex, name),
+			fmt.temp("{}\t{}\n", hex, name),
+			fmt.temp("{}  ./{}\n", hex, name),
+			fmt.temp("{}  other.dmg\n", hex),
+			fmt.temp("{}  {}", hex, name),
+			fmt.temp("{}  {}\r\n", hex, name),
+			fmt.temp("{}{}", data, data),
+		}) {
+		// Even metadata for these exact bytes cannot make a noncanonical file valid.
+		checksum.asset.size   = i64(len(wrong))
+		checksum.asset.digest = toolbox.sha256_hex(transmute([]byte) wrong)
+		testing.expectf(test, site_release_checksum_issue(checksum, wrong) != "", "reject {}", wrong)
+	}
+}
+
+@(test)
+site_release_requires_a_public_head_with_the_image_size :: proc(test: ^testing.T) {
+	version, response, _, _ := site_release_fixture()
+	candidate, _, why       := site_release_candidate(version, response)
+	testing.expect_value(test, why, "")
+	ok := fmt.temp("200 {}", candidate.image.size)
+	testing.expect_value(test, site_release_head_issue(candidate.image, ok, 0), "")
+	testing.expect(test, site_release_head_issue(candidate.image, ok, 1) != "")
+	testing.expect(test, site_release_head_issue(candidate.image, fmt.temp("302 {}", candidate.image.size), 0) != "")
+	testing.expect(test, site_release_head_issue(candidate.image, fmt.temp("200 {}", candidate.image.size + 1), 0) != "")
+	testing.expect(test, site_release_head_issue(candidate.image, "200 ", 0) != "")
 }

@@ -1,0 +1,91 @@
+#module socletool
+
+fmt :: #import "std:format"
+#import "std:strings"
+#import "std:testing"
+tk_site :: #import "trame:site"
+
+@(test)
+site_release_requires_exact_links_in_both_generated_layouts :: proc(test: ^testing.T) {
+	// Generate both layouts from the real template, without building its media.
+	VERSION :: "0.17.1"
+	index, read := tk_site.read_utf8("site/index.html")
+	testing.expect(test, read)
+	if !read do return
+	framed, issue := tk_site.with_frame(index, site_meta())
+	testing.expect_value(test, issue, "")
+	release      := tk_site.Release {version = VERSION, date = "2026-12-31"}
+	pages, issue := tk_site.make_pages(framed, {&release}, "Socle", REPOSITORY, downloads = SITE_DOWNLOADS)
+	testing.expect_value(test, issue, "")
+	DOWNLOAD_URL :: "https://github.com/sachahjkl/socle/releases/download/v0.17.1/socle-0.17.1-macos-arm64.dmg"
+	CHECKSUM_URL :: DOWNLOAD_URL + ".sha256"
+	DOWNLOAD_HREF :: `href="` + DOWNLOAD_URL + `"`
+	CHECKSUM_HREF :: `href="` + CHECKSUM_URL + `"`
+	DESKTOP_NAME :: "socle-0.17.1-desktop-x86_64-linux.iso"
+	MINIMAL_NAME :: "socle-0.17.1-minimal-x86_64-linux.iso"
+	MANIFEST_LINK :: `<a href="https://github.com/sachahjkl/socle/releases/download/v0.17.1/SHA256SUMS">NixOS ISO checksums</a>`
+	MAC_SECTION :: `<article class="well mac-download">`
+
+	for path in SITE_RELEASE_PAGES {
+		html := ""
+
+		for page in pages {
+			if page.path == path { html = tk_site.with_version(page.text, VERSION, "{{version}}"); break }
+		}
+
+		classic := path == SITE_RELEASE_CLASSIC_PAGE
+		testing.expect_value(test, site_release_page_issue(html, VERSION, classic), "")
+
+		for change in ([][2]string {
+				{DOWNLOAD_HREF, `href="https://example.com/socle.dmg"`},
+				{CHECKSUM_HREF, DOWNLOAD_HREF},
+				{DOWNLOAD_HREF, CHECKSUM_HREF},
+				{CHECKSUM_HREF, fmt.temp(`href="{}?test=1"`, CHECKSUM_URL)},
+				{"/v0.17.1/socle-", "/v0.17.0/socle-"},
+				{DOWNLOAD_HREF, ""},
+				{CHECKSUM_HREF, ""},
+				{MAC_SECTION, "<!-- " + MAC_SECTION},
+				{`<p class="actions">`, `<!-- <p class="actions">`},
+				{MANIFEST_LINK, ""},
+				{MANIFEST_LINK, "<!-- " + MANIFEST_LINK + " -->"},
+				{"<p>Open the DMG", "<!-- <p>Open the DMG"},
+				{MANIFEST_LINK, MANIFEST_LINK + MANIFEST_LINK},
+				{MANIFEST_LINK, `<a href="https://github.com/other/socle/releases/download/v0.17.1/SHA256SUMS">NixOS ISO checksums</a>`},
+				{"</body>", `<a href="https://github.com/sachahjkl/socle/releases/download/v0.17.1/extra">Extra</a></body>`},
+			}) {
+			invalid, _ := strings.replace_all(html, change[0], change[1], context.temp_allocator)
+			testing.expectf(test, invalid != html && site_release_page_issue(invalid, VERSION, classic) != "",
+				"{} rejects replacing {} with {}", path, change[0], change[1])
+		}
+
+		// Mutate only the chooser. The standalone Mac section and both checksums remain valid.
+		chooser, rest, found := strings.cut(html, MAC_SECTION)
+		testing.expect(test, found)
+		swap_name    := "swapped-desktop-name" // The intermediate name prevents the second replacement from undoing the first.
+		swapped, _   := strings.replace_all(chooser, DESKTOP_NAME, swap_name, context.temp_allocator)
+		swapped, _    = strings.replace_all(swapped, MINIMAL_NAME, DESKTOP_NAME, context.temp_allocator)
+		swapped, _    = strings.replace_all(swapped, swap_name, MINIMAL_NAME, context.temp_allocator)
+		invalid_swap := fmt.temp("{}{}{}", swapped, MAC_SECTION, rest)
+		testing.expectf(test, swapped != chooser && site_release_page_issue(invalid_swap, VERSION, classic) != "",
+			"{} rejects swapped Desktop and Minimal ISO targets", path)
+
+		// Each layout has its own separator between choices.
+		separator := classic ?"</a> - <a": "</a>\n<a data-os"
+		extra     := classic ?`</a> - <a href="https://example.com/extra">Extra</a> - <a`:
+		`</a><a href="https://example.com/extra">Extra</a><a data-os`
+
+		for change in ([][2]string {
+				{DOWNLOAD_HREF, `href="https://github.com/other/socle/releases/download/v0.17.1/socle-0.17.1-macos-arm64.dmg"`},
+				{"/v0.17.1/" + DESKTOP_NAME, "/v0.17.0/" + DESKTOP_NAME},
+				{DOWNLOAD_HREF, fmt.temp(`href="{}?download=1"`, DOWNLOAD_URL)},
+				{DOWNLOAD_HREF, DOWNLOAD_HREF + ` href="https://example.com/socle.dmg"`},
+				{DOWNLOAD_HREF, ""},
+				{separator, extra},
+			}) {
+			changed, _ := strings.replace_all(chooser, change[0], change[1], context.temp_allocator)
+			invalid    := fmt.temp("{}{}{}", changed, MAC_SECTION, rest)
+			testing.expectf(test, changed != chooser && site_release_page_issue(invalid, VERSION, classic) != "",
+				"{} rejects replacing {} with {} only in the chooser", path, change[0], change[1])
+		}
+	}
+}
