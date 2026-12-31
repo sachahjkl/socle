@@ -3,6 +3,17 @@
 All notable changes to socle are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the versions follow [semantic versioning](https://semver.org/).
 
+## [0.17.1] - 2026-12-31 12:04
+
+### Added
+- **Public download for macOS**: get the Apple Silicon disk image and its SHA-256 file from the Socle website.
+- **Third-party notices**: Socle provides the licence and attribution records for the libraries, fonts and artwork in its application.
+The Apple Silicon app leaves out Linux artwork and uses letter tiles in the Home app list.
+
+### Changed
+- **Local release preparation**: `socletool ship` keeps the commit and annotated tag local so you can publish the tag after CI passes.
+- **Website downloads**: Choose the Mac app or either NixOS image on the home page. Both layouts show the release version and link to the checksums.
+
 ## [0.17.0] - 2026-12-31 05:48
 
 ### Added
@@ -224,6 +235,7 @@ It explains that the current Nix installer requires macOS 14 or later and that e
 - **The site and the film**: socle.froment.software presents socle with a film of its window, driven as a person uses it.
 - **The design of socle**: what it does and how, in the intent (src/md), with ten mockups of its screens and its mark.
 
+[0.17.1]: https://github.com/sachahjkl/socle/releases/tag/v0.17.1
 [0.17.0]: https://github.com/sachahjkl/socle/releases/tag/v0.17.0
 [0.16.1]: https://github.com/sachahjkl/socle/releases/tag/v0.16.1
 [0.16.0]: https://github.com/sachahjkl/socle/releases/tag/v0.16.0
