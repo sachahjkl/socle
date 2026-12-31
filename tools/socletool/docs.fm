@@ -17,10 +17,11 @@ docs_build :: proc(source, out: string) -> string {
 	script := between(index, "<script>", "</script>")
 	if header == "" || script == "" { return fmt.temp("{}/index.html has no bar or no script", out) }
 	footer := fmt.temp(`<footer>
+<p class="small">{}</p>
 <p class="small">Socle, MIT licence. These pages are the Markdown files of <a href="{}/tree/master/docs">docs/</a>.</p>
 </footer>
 <script>{}</script>
-`, REPOSITORY, script)
+`, tk_site.developed_in_france_html(), REPOSITORY, script)
 	d := tk_site.Docs {
 		.source,
 		out        = fmt.temp("{}/docs", out),

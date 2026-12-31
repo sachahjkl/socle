@@ -38,6 +38,7 @@ darwin_menu_lists_the_loaded_home_pages_in_sidebar_order :: proc(test: ^testing.
 		{OPEN_HOME, "Open Home Configuration…"},
 		{OPEN_HOME_FILE, "Open flake.nix…"},
 		{RELOAD_HOME, "Reload Configuration"},
+		{PAGE_IDS[.App_Updates], APP_UPDATES_TITLE},
 		{HELP_COMMAND, HELP_TITLE},
 	}
 	if !testing.expect_value(test, len(model), len(expected)) do return
@@ -48,7 +49,8 @@ darwin_menu_lists_the_loaded_home_pages_in_sidebar_order :: proc(test: ^testing.
 		testing.expect(test, !item.disabled)
 		switch item.command {
 		case OPEN_HOME, OPEN_HOME_FILE, RELOAD_HOME: testing.expect(test, item.menu == .File)
-		case SETTINGS_SEARCH.id, HELP_COMMAND:
+		case PAGE_IDS[.App_Updates], HELP_COMMAND: testing.expect(test, item.menu == .Help)
+		case SETTINGS_SEARCH.id:
 		case: testing.expect(test, item.menu == .Go)
 		}
 	}
@@ -144,6 +146,7 @@ darwin_menu_rechecks_availability_after_delivery :: proc(test: ^testing.T) {
 
 	for unavailable in ([]Unavailable_Home {
 			{source = .Folder, target = .Home, load = .Absent},
+			{source = .Folder, target = .Home, load = .Nix_Missing},
 			{source = .Folder, target = .System, load = .Ready, .info},
 			{source = .Demo, target = .Home, load = .Ready, .info},
 		}) {
@@ -153,6 +156,7 @@ darwin_menu_rechecks_availability_after_delivery :: proc(test: ^testing.T) {
 		testing.expect(test, !state.pages_listed && !state.pages_enabled && state.help_enabled)
 		testing.expect(test, !menu_choose(&app, SETTINGS_SEARCH.id))
 		testing.expect(test, !menu_choose(&app, "Overview"))
+		testing.expect(test, menu_choose(&app, PAGE_IDS[.App_Updates]) && app.page == .App_Updates)
 		testing.expect(test, menu_choose(&app, HELP_COMMAND) && app.page == .Whats_New)
 	}
 }

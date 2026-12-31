@@ -29,6 +29,7 @@ rm -f build/socletool.o
 | `changelog new <type> <text>`, `check`, `preview` | a fragment of `changelog.d/`, their check, what the next version brings |
 | `ship <patch\|minor\|major\|x.y.z>`, `notes <version>` | a version: the changelog's section, `src/version.fm`, a local commit and annotated tag; a version's notes |
 | `logo` | `assets/logo*.png`, `assets/socle.ico` and `.project/image.png`, drawn by Trame's paint package |
+| `update check-config`, `update manifest-dmg`, `update verify-dmg` | Check the Socle update identity. Sign or verify the manifest for an Apple Silicon disk image. |
 | `icons` | Fetch the popular app icons from `nix/popular.nix` and refresh the embedded image and notices |
 | `notices [--check]` | Generate or verify `THIRD-PARTY-NOTICES` for the application on all supported systems |
 | `mockups [names]` | `docs/mockups/*.html` drawn to PNG at 1280 × 800 by a headless Chromium |
@@ -44,13 +45,22 @@ Push the commit to master first. To check the images without publishing, run the
 workflow manually on the selected branch or tag. The source version must have a changelog entry.
 Starting with 0.17.1, push a new annotated `vX.Y.Z` tag only after CI and Apple Silicon both pass for that
 commit on master. The Release workflow needs the unexpired `socle-darwin-arm64` artifact from that push.
-It publishes both ISOs, `SHA256SUMS`, the DMG and its `.dmg.sha256` file together. It never replaces a release.
+It publishes both ISOs, `SHA256SUMS`, the DMG, its checksum, and the two update manifest files together.
+It never replaces a release.
+
+Put the Socle update public key in `assets/update-public-key.txt`. Use one line with the 32-byte Ed25519 public key
+in base64url without padding. A local build accepts an empty file. Preparing or publishing a release requires the key.
+Configure the corresponding private key as the repository secret `UPDATE_SIGNING_KEY`.
+Keep its [encrypted recovery copy](../secrets/README.md) with the release sources.
+The signing step alone receives the secret. It signs and verifies the exact disk image selected from Darwin CI.
+Socle embeds the public key from the same commit that CI builds. Keep the key stable across releases.
 
 Pages runs after a successful Release tag run, on documentation pushes to master, and on manual runs on master.
 It keeps the current site while the latest stable release is older than the changelog.
 The read-only `socletool site release-check <metadata.json>` command requires both ISOs, `SHA256SUMS`, the Apple
-Silicon DMG and its `.sha256` file. It matches the remote tag to the local changelog history. It checks the public
-DMG with HEAD and downloads both checksum files without a token. The site build checks all five download URLs on both layouts.
+Silicon DMG and its checksum. Releases after 0.17.1 also require the signed update manifest.
+The command matches the remote tag to the local changelog history. It checks the public DMG with HEAD and downloads
+the checksum and manifest files without a token. The site build checks all five download URLs on both layouts.
 
 ## Third-party notices
 

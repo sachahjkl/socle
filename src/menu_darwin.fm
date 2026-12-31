@@ -80,6 +80,7 @@ menu_update :: proc(app: ^App) -> (state: Native_Menu_State, items: []platform.M
 			{menu = .File, title = i18n.tr("Open Home Configuration…"), command = OPEN_HOME, key = "o", mods = {.Ctrl}, disabled = !state.file_enabled},
 			{menu = .File, title = i18n.tr("Open flake.nix…"), command = OPEN_HOME_FILE, disabled = !state.file_enabled},
 			{menu = .File, title = i18n.tr("Reload Configuration"), command = RELOAD_HOME, key = "r", mods = {.Ctrl}, disabled = !state.file_enabled},
+			{menu = .Help, title = i18n.tr(APP_UPDATES_TITLE), command = PAGE_IDS[.App_Updates], disabled = !state.help_enabled},
 			{menu = .Help, title = i18n.tr(HELP_TITLE), command = HELP_COMMAND, disabled = !state.help_enabled},
 		})
 	return state, collections.to_slice(&model)
@@ -104,6 +105,11 @@ menu_choose :: proc(app: ^App, command: string) -> bool {
 	}
 	if command == HELP_COMMAND {
 		about_open_whats_new(app)
+		app.focus_options_search = false
+		return true
+	}
+	if command == PAGE_IDS[.App_Updates] {
+		app.page = .App_Updates
 		app.focus_options_search = false
 		return true
 	}

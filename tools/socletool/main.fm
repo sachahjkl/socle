@@ -10,12 +10,14 @@
 #module socletool
 
 #import "std:collections"
+#import "std:os"
 changelog :: #import "trame:changelog"
 cli :: #import "trame:cli"
 release :: #import "trame:release"
 toolbox :: #import "trame:toolbox"
+distribution :: #import "../../src/distribution"
 
-REPOSITORY :: "https://github.com/sachahjkl/socle"
+REPOSITORY :: "https://github.com/" + distribution.REPOSITORY
 PROGRAM :: "build/socle"
 DESKTOP_NOTICES :: "assets/pictures/desktop-notices.md"
 
@@ -53,9 +55,13 @@ commands :: proc() -> []toolbox.Command {
 	// The tag must wait for the Apple Silicon build of the release commit on master.
 	r := release.commands({
 			project = p, dist = "build/dist", prepare_only = true,
-			check = proc() -> cli.Exit { return toolbox.ended(socle_check()) },
+			check = proc() -> cli.Exit {
+				if result := app_update_run(distribution.product(), { "check-config" }); result != .Done do return result
+				return toolbox.ended(socle_check())
+			},
 		})
 	_ = collections.append_slice(&list, []toolbox.Command {r[1], r[2]})
+	_ = collections.append(&list, app_update_command())
 	_ = collections.append(&list, toolbox.logo_command(logo()))
 	_ = collections.append(&list, site_command())
 	_ = collections.append(&list, toolbox.Command {name = "demo", usage = "src/demo/info.json: the evaluation of tests/demo that socle --demo shows", run = demo_run})
@@ -67,5 +73,10 @@ commands :: proc() -> []toolbox.Command {
 }
 
 main :: proc() {
+	// The signing action runs the compiled tool inside the prepared download directory.
+	if len(os.args) > 1 && os.args[1] == "update" {
+		toolbox.tool_main("socletool", {app_update_command()})
+		return
+	}
 	toolbox.tool_main("socletool", commands(), "flake.nix")
 }

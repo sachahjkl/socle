@@ -1,0 +1,18 @@
+#module distribution
+
+#import "std:strings"
+#import "trame:signing"
+#import "trame:update"
+
+REPOSITORY :: "sachahjkl/socle"
+PUBLIC_KEY_FILE :: "assets/update-public-key.txt"
+PUBLIC_KEY :: #load("../../assets/update-public-key.txt", string)
+
+product :: proc(key: string = PUBLIC_KEY) -> update.Product {
+	return {name = "socle", sign_context = "socle-update-v1\n", public_key = strings.trim_space(key)}
+}
+
+key_valid :: proc(key: string) -> bool {
+	raw := signing.key_decode(key) or { return false }
+	return signing.key_encode(raw, context.temp_allocator) == key
+}

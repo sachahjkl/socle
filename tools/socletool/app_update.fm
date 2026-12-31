@@ -1,0 +1,37 @@
+#module socletool
+
+fmt :: #import "std:format"
+#import "std:os"
+#import "trame:cli"
+#import "trame:toolbox"
+#import "trame:update"
+distribution :: #import "../../src/distribution"
+
+app_update_command :: proc() -> toolbox.Command {
+	return {
+		name  = "update",
+		usage = "check-config | manifest-dmg <image> <version> <channel|-> <manifest> | verify-dmg <manifest> <image> <version> <channel|->",
+		run   = proc(args: []string) -> cli.Exit { return app_update_run(distribution.product(), args) },
+	}
+}
+
+app_update_run :: proc(product: update.Product, args: []string) -> cli.Exit {
+	switch {
+	case len(args) == 1 && args[0] == "check-config":
+	case len(args) == 5 && (args[0] == "manifest-dmg" || args[0] == "verify-dmg"):
+	case:
+		return toolbox.done("use check-config, manifest-dmg or verify-dmg; run socletool help update for arguments")
+	}
+	if !distribution.key_valid(product.public_key) {
+		_ = os.write_standard_error(fmt.temp("update: {} must contain the Socle update public key\n", distribution.PUBLIC_KEY_FILE))
+		return .Failed
+	}
+	if args[0] == "check-config" do return .Done
+	return toolbox.update_command(product, args)
+}
+
+app_update_check :: proc() -> bool {
+	product := distribution.product()
+	// A checkout can build and run before the release key is provisioned.
+	return product.public_key == "" || app_update_run(product, {"check-config"}) == .Done
+}

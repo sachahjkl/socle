@@ -4,6 +4,7 @@ fmt :: #import "std:format"
 #import "std:strings"
 #import "std:testing"
 toolbox :: #import "trame:toolbox"
+#import "trame:update"
 
 @(private = "file")
 site_test_asset :: proc(version, name, digest: string, size: int) -> string {
@@ -12,9 +13,8 @@ site_test_asset :: proc(version, name, digest: string, size: int) -> string {
 }
 
 @(private = "file")
-site_release_fixture :: proc() -> (version, response, checksums, image_checksum: string) {
-	FIXTURE_VERSION :: "1.2.10"
-	version  = FIXTURE_VERSION
+site_release_fixture :: proc(release_version: string = "1.2.10", signed: bool = true) -> (version, response, checksums, image_checksum: string) {
+	version  = release_version
 	desktop := fmt.temp("socle-{}-desktop-x86_64-linux.iso", version)
 	minimal := fmt.temp("socle-{}-minimal-x86_64-linux.iso", version)
 	image   := fmt.temp("socle-{}-macos-arm64.dmg", version)
@@ -24,13 +24,20 @@ site_release_fixture :: proc() -> (version, response, checksums, image_checksum:
 	package_digest := toolbox.sha256_hex(transmute([]byte) "a")
 	checksums       = fmt.temp("{}  {}\n{}  {}\n", desktop_digest, desktop, minimal_digest, minimal)
 	image_checksum  = fmt.temp("{}  {}\n", package_digest, image)
-	response = fmt.temp(`{{"tag_name":"v{}","draft":false,"prerelease":false,"published_at":"2026-01-01T00:00:00Z","assets":[{},{},{},{},{}]}}`,
+	update_assets  := ""
+	if signed {
+		name := update.manifest_name(update.PLATFORM_MACOS_ARM64, "", context.temp_allocator)
+		update_assets = fmt.temp(",{},{}", site_test_asset(version, name, package_digest, 300),
+			site_test_asset(version, fmt.temp("{}.sig", name), package_digest, 86))
+	}
+	response = fmt.temp(`{{"tag_name":"v{}","draft":false,"prerelease":false,"published_at":"2026-01-01T00:00:00Z","assets":[{},{},{},{},{}{}]}}`,
 		version,
 		site_test_asset(version, minimal, minimal_digest, len("m")),
 		site_test_asset(version, "SHA256SUMS", toolbox.sha256_hex(transmute([]byte) checksums), len(checksums)),
 		site_test_asset(version, desktop, desktop_digest, len("d")),
 		site_test_asset(version, image, package_digest, len("a")),
-		site_test_asset(version, fmt.temp("{}.sha256", image), toolbox.sha256_hex(transmute([]byte) image_checksum), len(image_checksum)))
+		site_test_asset(version, fmt.temp("{}.sha256", image), toolbox.sha256_hex(transmute([]byte) image_checksum), len(image_checksum)),
+		update_assets)
 	return
 }
 
@@ -72,6 +79,8 @@ site_release_requires_the_expected_uploads :: proc(test: ^testing.T) {
 	testing.expect_value(test, candidate.tag, fmt.temp("v{}", version))
 	testing.expect_value(test, candidate.checksums[0].expected, checksums)
 	testing.expect_value(test, candidate.checksums[1].expected, image_checksum)
+	testing.expect_value(test, candidate.signed[0].name, "update-macos-arm64.json")
+	testing.expect_value(test, candidate.signed[1].name, "update-macos-arm64.json.sig")
 
 	// GitHub's 2 GiB limit is exclusive. The previous byte still fits.
 	LARGEST_ASSET :: `"size":2147483647,`
@@ -84,6 +93,8 @@ site_release_requires_the_expected_uploads :: proc(test: ^testing.T) {
 			{"desktop-x86_64-linux.iso", "minimal-x86_64-linux.iso"},
 			{"minimal-x86_64-linux.iso", "minimal-aarch64-linux.iso"},
 			{"SHA256SUMS", "SHA256SUMS.txt"},
+			{"update-macos-arm64.json.sig", "update-linux-x64.json.sig"},
+			{`"size":300,`, `"size":16385,`},
 			{fmt.temp(`"size":{},`, len(checksums)), fmt.temp(`"size":{},`, len(checksums) + 1)},
 			{`"size":1,`, `"size":0,`},
 			{`"size":1,`, `"size":1.5,`},
@@ -97,6 +108,17 @@ site_release_requires_the_expected_uploads :: proc(test: ^testing.T) {
 		_, pending, issue := site_release_candidate(version, invalid)
 		testing.expectf(test, !pending && issue != "", "reject {}", change[1])
 	}
+}
+
+@(test)
+site_release_requires_signed_assets_after_the_first_public_disk_image :: proc(test: ^testing.T) {
+	version, response, _, _ := site_release_fixture("0.17.1", signed = false)
+	candidate, waiting, why := site_release_candidate(version, response)
+	testing.expect(test, !waiting && why == "")
+	testing.expect_value(test, candidate.signed[0].name, "")
+	version, response, _, _ = site_release_fixture("0.17.2", signed = false)
+	_, waiting, why         = site_release_candidate(version, response)
+	testing.expect(test, !waiting && why != "")
 }
 
 @(test)

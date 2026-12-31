@@ -40,20 +40,20 @@ settings_search_open :: proc(app: ^App) {
 PAGE_TITLES := [Page]string {
 	.Overview = "Overview", .Apps = "Apps", .People = "People", .Desktop = "Desktop", .Region = "Region", .Feature = "",
 	.Updates = "Updates", .History = "History", .Templates = "Templates", .All_Settings = "All settings",
-	.Whats_New = "What's new",
+	.Whats_New = "What's new", .App_Updates = APP_UPDATES_TITLE,
 }
 
 PAGE_IDS := [Page]string {
 	.Overview = "Overview", .Apps = "Apps", .People = "People", .Desktop = "Desktop", .Region = "Region", .Feature = "Feature",
 	.Updates = "Updates", .History = "History", .Templates = "Templates", .All_Settings = "All_Settings",
-	.Whats_New = "Whats_New",
+	.Whats_New = "Whats_New", .App_Updates = "App_Updates",
 }
 
 PAGE_ICONS := [Page]string {
 	.Overview = lucide.LAYOUT_DASHBOARD, .Apps = lucide.PACKAGE, .People = lucide.USERS, .Desktop = lucide.MONITOR, .Region = lucide.GLOBE,
 	.Feature = lucide.SLIDERS_HORIZONTAL, .Updates = lucide.REFRESH_CW, .History = lucide.HISTORY,
 	.Templates = lucide.LAYOUT_GRID, .All_Settings = lucide.SLIDERS_HORIZONTAL,
-	.Whats_New = lucide.SCROLL_TEXT,
+	.Whats_New = lucide.SCROLL_TEXT, .App_Updates = lucide.DOWNLOAD,
 }
 
 // A Lucide icon by the name a feature gives (socle.ui.pages.<id>.icon).
@@ -118,6 +118,7 @@ build :: proc(h: ^host.Host, size: host.Vec2) {
 	// (in the build: what moves with the clock asks for its frames and its wakes here)
 	apply_step(app)
 	evaluator_step(app)
+	#if target.OS == .Darwin { app_updates_follow(app) }
 	if _, ended := ui.view_ended(ui.state_views(&app.main.state), COMPARISON_VIEW); ended {
 		comparison_cancel(&app.comparison)
 	}
@@ -125,7 +126,7 @@ build :: proc(h: ^host.Host, size: host.Vec2) {
 	if ui.column(id = "###app") {
 		top_bar(app, em, size.x)
 		ui.next({width = ui.fill(), height = ui.fill(), axis = .X})
-		if app.load == .Nix_Missing && app.page != .Whats_New && !app.loading && !app.updating {
+		if app.load == .Nix_Missing && app.page != .Whats_New && app.page != .App_Updates && !app.loading && !app.updating {
 			switch missing_nix_page() {
 			case 0: ui.open("https://nixos.org/download/#nix-install-macos", .Url)
 			case 1: load_start(app)
@@ -149,7 +150,8 @@ build :: proc(h: ^host.Host, size: host.Vec2) {
 						if ui.column(id = "###page") {
 							ui.spacer(ui.px(em * 1.4))
 							switch {
-							case app.page == .Whats_New: whats_new_page(app, em, ready)
+							case app.page == .Whats_New || app.page == .App_Updates:
+								page_build(app, em, content_width, ready)
 							case home_build_only(app) && (app.loading || app.updating): loading_page(app, em)
 							case home_build_only(app) && app.templates.linking:
 								page_head("Reading the home template", "", em)
@@ -170,7 +172,7 @@ build :: proc(h: ^host.Host, size: host.Vec2) {
 						ui.spacer(ui.px(em * 1.8))
 					}
 				}
-				if ready {
+				if ready && app.page != .App_Updates {
 					build_log_panel(app, em)
 					changes_bar(app, em)
 				}
@@ -182,7 +184,7 @@ build :: proc(h: ^host.Host, size: host.Vec2) {
 }
 
 @(private = "file")
-page_build :: proc(app: ^App, em, width: f32) {
+page_build :: proc(app: ^App, em, width: f32, has_sidebar: bool = true) {
 	if home_build_only(app) {
 		switch app.page {
 		case .People, .Desktop, .Region: app.page = .Overview
@@ -200,7 +202,9 @@ page_build :: proc(app: ^App, em, width: f32) {
 	case .History: history_page(app, em)
 	case .Templates: templates_page(app, em, width)
 	case .All_Settings: settings_page(app, em, width)
-	case .Whats_New: whats_new_page(app, em, true)
+	case .Whats_New: whats_new_page(app, em, has_sidebar)
+	case .App_Updates:
+		#if target.OS == .Darwin { app_updates_page(app, em, has_sidebar) }
 	}
 }
 
@@ -316,6 +320,11 @@ sidebar :: proc(app: ^App, em: f32) {
 
 				for p in MANAGE_PAGES {
 					if nav_line(app, PAGE_IDS[p], i18n.tr(PAGE_TITLES[p]), PAGE_ICONS[p], app.page == p, em) { app.page = p }
+				}
+
+				#if target.OS == .Darwin {
+					page := Page.App_Updates
+					if nav_line(app, PAGE_IDS[page], i18n.tr(PAGE_TITLES[page]), PAGE_ICONS[page], app.page == page, em) { app.page = page }
 				}
 			}
 		}

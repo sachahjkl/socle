@@ -96,11 +96,13 @@ jobs:
           expect_tests ./build/test_src home_request_reply_survives_a_full_post_queue 1
           expect_tests ./build/test_src home_layer_records_platform_without_making_it_a_home_manager_option 1
           expect_tests ./build/test_src home_fixture_plans_activation_package 1
+          expect_tests ./build/test_src socle_app_restart_ 1
           # Each filter selects one named test for the picture sources or their fallback UI.
           expect_tests ./build/test_src picture_inventory_matches_supported_workflows 1
           expect_tests ./build/test_src home_app_tile_has_a_letter_when_artwork_is_absent 1
           expect_tests ./build/test_src popular_icon_coverage 1
           expect_tests ./build/test_tools_socletool notices_command_includes_the_embedded_artwork_sources 1
+          expect_tests ./build/test_tools_socletool app_update_ 2
           expect_tests ./build/test_tools_socletool installed_window_ 3
       - name: Require both distribution notices before packaging
         run: |

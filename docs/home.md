@@ -65,6 +65,10 @@ macOS 14 or later.
 Apple has not notarized this locally signed app. macOS can block the first launch.
 For local builds and CI development artifacts, see [Development](development.md#apple-silicon-macos).
 
+To update the installed app, choose **Help → Socle Updates**. Select **Check now**, then install the offered version.
+You can turn on automatic app updates. Select **Restart now** when you are ready to use the new version.
+The **Updates** page for your Home Manager configuration still manages its inputs.
+
 Start a managed home in `~/.config/socle`. To open another managed home, choose **File → Open Home Configuration…**
 or **File → Open flake.nix…**. Confirm only a folder whose inputs and custom Nix you trust.
 

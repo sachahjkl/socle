@@ -1,0 +1,149 @@
+#module socle
+
+fmt :: #import "std:format"
+#import "std:memory"
+#import "std:os"
+filepath :: #import "std:path"
+time :: #import "std:temporal"
+#import "trame:config"
+#import "trame:platform"
+#import "trame:prefs_page"
+#import "trame:process"
+#import "trame:setup"
+#import "trame:ui"
+#import "trame:update"
+lucide :: #import "trame:lucide"
+distribution :: #import "distribution"
+fixture :: #import "../tools/socletool/fixture"
+
+APP_UPDATE_AUTO :: prefs_page.UPDATE_AUTO_PREF
+
+App_Updates :: struct {
+	prefs:      config.Prefs,
+	writer:     config.User_Writer,
+	page:       prefs_page.Page,
+	updates:    prefs_page.Updates,
+	executable: string,
+	window_options: Window_Options,
+	restart:        bool,
+}
+
+app_updates_prepare :: proc(app: ^App) {
+	if fixture.runtime_requested() do return
+	product := distribution.product()
+	if !distribution.key_valid(product.public_key) do return
+	directory := platform.user_dir(.Config, APP_NAME, context.temp_allocator)
+	if !filepath.is_absolute(directory) do return
+	settings := &app.app_updates
+	settings.executable = process.executable_path(os.heap_allocator())
+	if settings.executable == "" do return
+	settings.prefs = config.prefs_make(os.heap_allocator())
+	config.register(&settings.prefs, []config.Def {{
+				name = APP_UPDATE_AUTO, title = "Install Socle updates automatically", kind = .Bool,
+			}})
+	path := join(directory, "app-updates.txt")
+	_, _  = config.load_file(&settings.prefs, path, .User)
+	config.user_writer_start(&settings.writer, &settings.prefs, path)
+}
+
+app_updates_start :: proc(app: ^App) {
+	if app.app_updates.executable == "" || platform.is_offscreen(app.main.win) do return
+	prefs_page.updates_start(&app.app_updates.updates, {
+			product = distribution.product(), repository = distribution.REPOSITORY, version = APP_VERSION,
+			prefs = &app.app_updates.prefs, window = app.main.win,
+		})
+}
+
+app_updates_follow :: proc(app: ^App) {
+	settings := &app.app_updates
+	if settings.updates.updater == nil do return
+	changed, status := prefs_page.updates_follow(&settings.updates)
+	if changed && status.phase == .Installed && app.page != .App_Updates {
+		ui.announce(&app.announcer, .Good, "Socle update installed", "To restart, open Socle Updates in the Help menu.")
+	}
+	if config.user_writer_failed(&settings.writer) {
+		ui.announce(&app.announcer, .Bad, "Socle update setting was not saved", "Change the setting to try again.")
+	}
+}
+
+app_updates_stop :: proc(app: ^App) {
+	settings := &app.app_updates
+	if settings.executable == "" do return
+	prefs_page.updates_stop(&settings.updates)
+	if !config.user_writer_stop(&settings.writer, &settings.prefs) {
+		_ = os.write_standard_error("socle: The app update setting could not be saved.\n")
+	}
+	prefs_page.destroy(&settings.page)
+	config.prefs_destroy(&settings.prefs)
+	memory.free(settings.executable, os.heap_allocator())
+	settings^ = {}
+}
+
+app_updates_page :: proc(app: ^App, em: f32, has_sidebar: bool) {
+	page_head(APP_UPDATES_TITLE, fmt.temp("Version {}", APP_VERSION), em)
+	if !has_sidebar && ui.button("app_updates_back", "Back to Overview", lucide.ARROW_LEFT, { face = .Link }).clicked {
+		app.page = .Overview
+	}
+	ui.spacer(ui.px(em))
+	settings := &app.app_updates
+	if settings.updates.updater == nil {
+		weak("App updates are unavailable in this build.", "app_updates_unavailable")
+		return
+	}
+	prefs_page.setting_line(&settings.page, &settings.prefs, {
+			updater = settings.updates.updater, restart = app_updates_restart, user = app,
+			changed = proc(user: rawptr, _: string) {
+				settings := &(^App)(user).app_updates
+				config.user_writer_save(&settings.writer, &settings.prefs)
+			},
+		}, APP_UPDATE_AUTO)
+}
+
+app_updates_restart :: proc(user: rawptr) {
+	app     := (^App)(user)
+	updater := app.app_updates.updates.updater
+	if updater == nil || update.status(updater).phase != .Installed do return
+	app.app_updates.restart = platform.request_close(app.main.win) || app.app_updates.restart
+}
+
+App_Relaunch :: struct {
+	executable, folder: string,
+	window_options:     Window_Options,
+	opened: bool,
+}
+
+app_updates_relaunch :: proc(app: ^App) -> App_Relaunch {
+	if !app.app_updates.restart do return {}
+	launch := App_Relaunch {executable = clone_str(app.app_updates.executable), window_options = app.app_updates.window_options}
+	if folder_valid(app.folder) do launch.folder = clone_str(app.folder)
+	return launch
+}
+
+app_updates_relaunch_arguments :: proc(launch: ^App_Relaunch, arguments: ^[3]string) -> []string {
+	count := 0
+	if launch.folder != "" {
+		arguments[count] = fmt.temp("--folder={}", launch.folder)
+		count += 1
+	}
+	if launch.window_options.light {
+		arguments[count] = "--light"
+		count += 1
+	}
+	size := launch.window_options.size
+	if size[0] > 0 {
+		arguments[count] = fmt.temp("--size={}x{}", size[0], size[1])
+		count += 1
+	}
+	return arguments[:count]
+}
+
+app_updates_launch :: proc(launch: ^App_Relaunch) -> bool {
+	defer { free_str(launch.executable); free_str(launch.folder) }
+	if launch.executable == "" do return true
+	// Only .Installed can request a restart. The worker installs only from a running app bundle.
+	return platform.run_shutdown(proc(data: rawptr) {
+			launch := (^App_Relaunch)(data)
+			arguments: [3]string
+			launch.opened = setup.launch(launch.executable, app_updates_relaunch_arguments(launch, &arguments))
+		}, launch, 12 * time.Second) && launch.opened
+}

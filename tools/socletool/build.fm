@@ -154,6 +154,7 @@ socle_check :: proc() -> bool {
 	if !toolbox.check_scopes("src", trame_src) do return false
 	// 3. Flake toolkit pin and notices
 	if !socle_toolkit_check(p) do return false
+	if !app_update_check() do return false
 	if why := toolbox.third_party_notices(p, toolbox.NOTICES_FILE, check_only = true); why != "" {
 		_ = os.write_standard_error(fmt.temp("check: {}\n", why))
 		return false

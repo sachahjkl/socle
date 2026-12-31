@@ -10,12 +10,14 @@ cli :: #import "trame:cli"
 release :: #import "trame:release"
 toolbox :: #import "trame:toolbox"
 update :: #import "trame:update"
+distribution :: #import "../../src/distribution"
 
 @(private)
 Site_Release :: struct {
 	tag:       string,
 	image:     Site_Asset,
 	checksums: [2]Site_Checksum,
+	signed:    [2]Site_Asset,
 }
 
 @(private)
@@ -47,6 +49,9 @@ site_release_iso_name :: proc(version, edition: string) -> string {
 
 @(private)
 SITE_RELEASE_LINUX_CHECKSUMS :: "SHA256SUMS"
+
+// The first public DMG shipped before Socle published update manifests.
+@(private = "file") LAST_UNSIGNED_MAC_RELEASE :: "0.17.1"
 
 @(private = "file")
 site_metadata_text :: proc(tape: ^json.Tape, object: json.Value_Index, key: string) -> string {
@@ -95,14 +100,21 @@ site_release_candidate :: proc(version, response: string) -> (candidate: Site_Re
 		return {}, false, fmt.temp("expected release tag v{}, got {}", version, tag)
 	}
 
-	desktop  := Site_Asset {name = site_release_iso_name(version, "desktop")}
-	minimal  := Site_Asset {name = site_release_iso_name(version, "minimal")}
-	manifest := Site_Asset {name = SITE_RELEASE_LINUX_CHECKSUMS}
-	image    := Site_Asset {name = site_release_image_name(version)}
-	checksum := Site_Asset {name = fmt.temp("{}.sha256", image.name)}
-	expected := [&desktop, &minimal, &manifest, &image, &checksum]
+	desktop     := Site_Asset {name = site_release_iso_name(version, "desktop")}
+	minimal     := Site_Asset {name = site_release_iso_name(version, "minimal")}
+	manifest    := Site_Asset {name = SITE_RELEASE_LINUX_CHECKSUMS}
+	image       := Site_Asset {name = site_release_image_name(version)}
+	checksum    := Site_Asset {name = fmt.temp("{}.sha256", image.name)}
+	update_name := update.manifest_name(update.PLATFORM_MACOS_ARM64, "", context.temp_allocator)
+	signed      := [2]Site_Asset {{name = update_name}, {name = fmt.temp("{}.sig", update_name)}}
+	expected_assets := [&desktop, &minimal, &manifest, &image, &checksum, &signed[0], &signed[1]]
+	expected        := expected_assets[:]
+	if !release.semver_newer(LAST_UNSIGNED_MAC_RELEASE, version) {
+		expected = expected[:len(expected) - len(signed)]
+		signed   = {}
+	}
 	if json.tape_array_count(&tape, assets) != len(expected) {
-		return {}, false, "expected exactly both ISOs, SHA256SUMS, the DMG and its SHA-256 file"
+		return {}, false, fmt.temp("expected exactly {} GitHub release assets for {}", len(expected), tag)
 	}
 
 	// GitHub requires each release asset to be smaller than 2 GiB.
@@ -148,7 +160,11 @@ site_release_candidate :: proc(version, response: string) -> (candidate: Site_Re
 		}
 	}
 
-	return {tag, image, checksums}, false, ""
+	if signed[0].size > update.MAX_MANIFEST || signed[1].size > update.MAX_SIGNATURE_TEXT {
+		return {}, false, "the Socle update manifest or signature exceeds its size limit"
+	}
+
+	return {tag, image, checksums, signed}, false, ""
 }
 
 @(private)
@@ -182,10 +198,28 @@ site_release_tag_issue :: proc(remote_refs, reference, peeled_reference, changel
 
 @(private)
 site_release_checksum_issue :: proc(checksum: Site_Checksum, data: string) -> string {
-	if i64(len(data)) != checksum.asset.size || toolbox.sha256_hex(transmute([]byte) data) != checksum.asset.digest {
-		return fmt.temp("{} does not match its GitHub size and digest", checksum.asset.name)
-	}
+	if issue := site_release_extent_issue(checksum.asset, data); issue != "" do return issue
 	if data != checksum.expected do return fmt.temp("{} does not match the GitHub download digests and file names", checksum.asset.name)
+	return ""
+}
+
+@(private = "file")
+site_release_extent_issue :: proc(asset: Site_Asset, data: string) -> string {
+	if i64(len(data)) != asset.size || toolbox.sha256_hex(transmute([]byte) data) != asset.digest {
+		return fmt.temp("{} does not match its GitHub size and digest", asset.name)
+	}
+	return ""
+}
+
+@(private)
+site_release_update_issue :: proc(product: update.Product, candidate: Site_Release, manifest, signature: string) -> string {
+	version := strings.trim_prefix(candidate.tag, "v")
+	offer := update.verify(product, transmute([]byte) manifest, signature, {platform = update.PLATFORM_MACOS_ARM64},
+		context.temp_allocator) or err { return update.error_text(err) }
+	if offer.version != version || offer.file != candidate.image.name ||
+	offer.size != candidate.image.size || offer.sha256 != candidate.image.digest {
+		return "the signed update manifest does not describe the published Socle disk image"
+	}
 	return ""
 }
 
@@ -202,6 +236,17 @@ site_release_request :: proc(options: ..string) -> (string, int) {
 @(private = "file")
 HTTP_OK :: "200"
 
+@(private = "file")
+site_release_download_small :: proc(asset: Site_Asset) -> (data, issue: string) {
+	// Appending the HTTP status keeps the body byte-for-byte, including its final newline.
+	result, code := site_release_request("--max-filesize", fmt.temp("{}", asset.size),
+		"--write-out", "%{response_code}", asset.url)
+	if code != 0 || !strings.has_suffix(result, HTTP_OK) {
+		return "", fmt.temp("cannot download {}", asset.name)
+	}
+	return strings.trim_suffix(result, HTTP_OK), ""
+}
+
 @(private)
 site_release_head_issue :: proc(image: Site_Asset, result: string, exit_code: int) -> string {
 	status, length, _ := strings.cut_byte(result, ' ')
@@ -217,16 +262,22 @@ site_release_download_issue :: proc(candidate: Site_Release) -> string {
 	if issue := site_release_head_issue(candidate.image, head, head_code); issue != "" do return issue
 
 	for checksum in candidate.checksums {
-		// Appending the HTTP status keeps the body byte-for-byte, including its final newline.
-		result, download_code := site_release_request("--max-filesize", fmt.temp("{}", checksum.asset.size),
-			"--write-out", "%{response_code}", checksum.asset.url)
-		if download_code != 0 || !strings.has_suffix(result, HTTP_OK) {
-			return fmt.temp("cannot download {}", checksum.asset.name)
-		}
-		if issue := site_release_checksum_issue(checksum, strings.trim_suffix(result, HTTP_OK)); issue != "" do return issue
+		data, issue := site_release_download_small(checksum.asset)
+		if issue != "" do return issue
+		if checksum_issue := site_release_checksum_issue(checksum, data); checksum_issue != "" do return checksum_issue
 	}
 
-	return ""
+	if candidate.signed[0].name == "" do return ""
+	pair: [2]string
+
+	for asset, index in candidate.signed {
+		data, issue := site_release_download_small(asset)
+		if issue != "" do return issue
+		if extent_issue := site_release_extent_issue(asset, data); extent_issue != "" do return extent_issue
+		pair[index] = data
+	}
+
+	return site_release_update_issue(distribution.product(), candidate, pair[0], pair[1])
 }
 
 @(private)

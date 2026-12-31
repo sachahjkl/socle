@@ -1,0 +1,75 @@
+#module socletool
+
+fmt :: #import "std:format"
+#import "std:os"
+#import "std:testing"
+#import "trame:cli"
+#import "trame:signing"
+fixture :: #import "trame:testkit/update_fixture"
+#import "trame:update"
+distribution :: #import "../../src/distribution"
+
+@(test)
+app_update_requires_the_socle_product_key :: proc(test: ^testing.T) {
+	empty   := distribution.product("\n")
+	invalid := distribution.product("not a public key")
+
+	for product in [empty, invalid] {
+		testing.expect_value(test, app_update_run(product, {"check-config"}), cli.Exit.Failed)
+		testing.expect_value(test, app_update_run(product,
+				{"manifest-dmg", "socle-1.2.3-macos-arm64.dmg", "1.2.3", "-", "update-macos-arm64.json"}), cli.Exit.Failed)
+	}
+
+	testing.expect_value(test, empty.name, "socle")
+	testing.expect_value(test, empty.sign_context, "socle-update-v1\n")
+}
+
+@(test)
+app_update_verifies_the_signed_socle_disk_image :: proc(test: ^testing.T) {
+	seed    := transmute([]byte) string(fixture.TEST_SEED)
+	key     := signing.public_key_of(seed, context.temp_allocator) or_else ""
+	product := distribution.product(key)
+	if !testing.expect_value(test, app_update_run(product, { "check-config" }), cli.Exit.Done) do return
+
+	version :: "1.2.3"
+	platform :: update.PLATFORM_MACOS_ARM64
+	directory := os.make_directory_temp("", "socle-update-*", context.temp_allocator) or {
+		testing.expect(test, false, "Cannot create the app update fixture directory.")
+		return
+	}
+	defer _ = os.remove_all(directory)
+	data := fixture.disk_image()
+	if !testing.expect(test, len(data) == update.MIN_BINARY) do return
+
+	manifest  := update.manifest_of(product, data, {.version, .platform}, context.temp_allocator)
+	bytes     := update.manifest_bytes(product, manifest, context.temp_allocator)
+	signature := update.sign(product, seed, bytes, context.temp_allocator) or_else ""
+	image     := fmt.temp("{}/{}", directory, manifest.file)
+	file      := fmt.temp("{}/{}", directory, update.manifest_name(platform, "", context.temp_allocator))
+	signature_file := fmt.temp("{}.sig", file)
+	if !testing.expect_value(test, os.write_entire_file(image, data), os.Error.None) do return
+	if !testing.expect_value(test, os.write_entire_file(file, bytes), os.Error.None) do return
+	if !testing.expect_value(test, os.write_entire_file(signature_file, transmute([]byte) signature), os.Error.None) do return
+	args := []string {"verify-dmg", file, image, version, "-"}
+	testing.expect_value(test, app_update_run(product, args), cli.Exit.Done)
+	testing.expect_value(test, app_update_run(distribution.product(""), args), cli.Exit.Failed)
+	testing.expect_value(test, app_update_run(product, {"verify", file, "-"}), cli.Exit.Failed)
+
+	like_release := Site_Release {
+		tag = "v" + version, image = {name = manifest.file, size = manifest.size, digest = manifest.sha256},
+	}
+	testing.expect_value(test, site_release_update_issue(product, like_release, string(bytes), signature), "")
+	like_release.image.size += 1
+	testing.expect(test, site_release_update_issue(product, like_release, string(bytes), signature) != "")
+
+	other := product
+	other.sign_context = "other-update-v1\n"
+	other_signature   := update.sign(other, seed, bytes, context.temp_allocator) or_else ""
+	if !testing.expect_value(test, os.write_entire_file(signature_file, transmute([]byte) other_signature), os.Error.None) do return
+	testing.expect_value(test, app_update_run(product, args), cli.Exit.Failed)
+
+	if !testing.expect_value(test, os.write_entire_file(signature_file, transmute([]byte) signature), os.Error.None) do return
+	data[0] = 1
+	if !testing.expect_value(test, os.write_entire_file(image, data), os.Error.None) do return
+	testing.expect_value(test, app_update_run(product, args), cli.Exit.Failed)
+}

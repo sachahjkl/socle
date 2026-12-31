@@ -92,13 +92,17 @@ home_open_folder :: proc(app: ^App, choose_file: bool = false) {
 @(private = "file")
 HOME_SHUTDOWN_BOUND :: 10 * time.Second
 
-window_discard_prepared :: proc(server: ^^devtools.Server) -> bool {
+window_discard_prepared :: proc(server: ^^devtools.Server, app: ^App = nil) -> bool {
 	devtools.stop_begin(server^)
+	Discard :: struct { server: ^devtools.Server, app: ^App }
+	discard := Discard {server^, .app}
 	if !platform.run_shutdown(proc(data: rawptr) {
-			devtools.stop_finish((^devtools.Server)(data))
+			discard := (^Discard)(data)
+			devtools.stop_finish(discard.server)
+			if discard.app != nil { app_updates_stop(discard.app) }
 			stopped := ui.chores_stop(bound = 0)
 			assert(stopped, "The shutdown worker did not join the chores.")
-		}, server^, HOME_SHUTDOWN_BOUND) do return false
+		}, &discard, HOME_SHUTDOWN_BOUND) do return false
 	server^ = nil
 	return true
 }
@@ -127,6 +131,7 @@ home_close :: proc(app: ^App, run_shutdown: proc(work: proc(data: rawptr), data:
 			context = worker_context
 			devtools.stop_finish(app.devtools)
 			app.devtools = nil
+			app_updates_stop(app)
 			home_nix_join(shutdown.requests)
 			home_requests_release(shutdown.requests)
 			// The platform watchdog owns the deadline. Do not return while a chore can still use app data.

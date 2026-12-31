@@ -1,0 +1,46 @@
+#module socle
+
+#import "std:testing"
+
+@(test)
+socle_app_restart_keeps_the_folder_and_window_options :: proc(test: ^testing.T) {
+	bundle_executable :: "/Users/test/Applications/Socle.app/Contents/MacOS/socle"
+	folder :: "/Users/test/Home Settings"
+	app := App {.folder, home_trusted = true, app_updates = {executable = bundle_executable}}
+	testing.expect_value(test, app_updates_relaunch(&app).executable, "")
+	app_updates_restart(&app)
+	testing.expect(test, !app.app_updates.restart, "A session without an installed update cannot restart.")
+
+	folder_argument :: "--folder=" + folder
+	cases := []struct { options, expected: []string } {
+		{nil, {folder_argument}},
+		{{"--light"}, {folder_argument, "--light"}},
+		{{"--size=1280x800"}, {folder_argument, "--size=1280x800"}},
+		{{"--size=0b100_0000x0o100"}, {folder_argument, "--size=64x64"}},
+		{
+			{"--light", "--size=600x400", "--size=+0X400x+0x300", "--size=0x100",
+				"--trust-home", "--home-test-revision=fixture", "--page=settings", "--headless", "--home"},
+			{folder_argument, "--light", "--size=1024x768"},
+		},
+		{
+			{"--light=true", "--size", "600x400", "--size=700X500", "--size=invalid", "--size=-700x500"},
+			{folder_argument},
+		},
+	}
+
+	app.app_updates.restart = true
+
+	for scenario in cases {
+		app.app_updates.window_options = window_options(scenario.options)
+		launch := app_updates_relaunch(&app)
+		defer { free_str(launch.executable); free_str(launch.folder) }
+		testing.expect_value(test, launch.executable, bundle_executable)
+		arguments: [3]string
+		actual := app_updates_relaunch_arguments(&launch, &arguments)
+		if !testing.expect_value(test, len(actual), len(scenario.expected)) do continue
+
+		for expected, index in scenario.expected {
+			testing.expect_value(test, actual[index], expected)
+		}
+	}
+}

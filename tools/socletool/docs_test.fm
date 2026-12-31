@@ -1,0 +1,33 @@
+#module socletool
+
+fmt :: #import "std:format"
+#import "std:os"
+#import "std:strings"
+#import "std:testing"
+tk_site :: #import "trame:site"
+
+@(test)
+docs_footer_credits_france_once :: proc(test: ^testing.T) {
+	out, error := os.make_directory_temp("", "socle-docs-", context.temp_allocator)
+	if !testing.expect_value(test, error, .None) do return
+	defer _ = os.remove_all(out)
+
+	template, read := tk_site.read_utf8("site/index.html")
+	if !testing.expect(test, read) do return
+	home, frame_issue := tk_site.with_frame(template, site_meta())
+	if !testing.expect(test, frame_issue == "", frame_issue) do return
+	if !testing.expect_value(test, os.write_entire_file(fmt.temp("{}/index.html", out), transmute([]u8) home), .None) do return
+
+	docs_issue := docs_build("docs", out)
+	if !testing.expect(test, docs_issue == "", docs_issue) do return
+	page, read_page := tk_site.read_utf8(fmt.temp("{}/docs/index.html", out))
+	if !testing.expect(test, read_page) do return
+	_, after_open, opened := strings.cut(page, "<footer>")
+	footer, _, closed     := strings.cut(after_open, "</footer>")
+	if !testing.expect(test, opened && closed) do return
+	label :: "Developed in France"
+	_, after, credited := strings.cut(footer, label)
+	testing.expect(test, credited && !strings.contains(after, label), "The footer credits France once in English.")
+	testing.expect(test, strings.contains(footer, tk_site.developed_in_france_html()), "The credit includes the shared flag.")
+	testing.expect(test, strings.contains(footer, REPOSITORY + "/tree/master/docs"), "The source link remains available.")
+}

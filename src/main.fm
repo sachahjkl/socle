@@ -26,13 +26,14 @@ markdown :: #import "trame:markdown"
 #import "trame:ui"
 
 APP_NAME :: "socle"
-APP_TITLE :: "Socle"
+APP\       _TITLE :: "Socle"
+APP_UPDATES_TITLE :: "Socle Updates"
 
 WINDOW_SIZE :: [1280, 800]
 
 // The pages of the sidebar: socle's own, then the features' pages that the evaluation lists (generic: made from their
 // options' declarations).
-Page :: enum { Overview, Apps, People, Desktop, Region, Feature, Updates, History, Templates, All_Settings, Whats_New }
+Page :: enum { Overview, Apps, People, Desktop, Region, Feature, Updates, History, Templates, All_Settings, Whats_New, App_Updates }
 
 Native_Menu_State :: struct {
 	pages_listed, pages_enabled, help_enabled, file_enabled: bool,
@@ -111,6 +112,7 @@ App :: struct {
 	atelier:       []Atelier_Program,
 	program_icons: Program_Icons,
 	devtools:      ^devtools.Server,
+	app_updates:   App_Updates,
 
 	// the installer's window, in place of the system's: nil unless `socle install`
 	installer: ^Installer,
@@ -133,6 +135,31 @@ Open_Options :: struct {
 	install:  bool, // the installer's window
 }
 
+Window_Options :: struct {
+	light: bool,
+	size:  [2]int,
+}
+
+window_options :: proc(args: []string) -> Window_Options {
+	options: Window_Options
+	size_prefix :: "--size="
+
+	for argument in args {
+		switch {
+		case argument == "--light": options.light = true
+		case strings.has_prefix(argument, size_prefix):
+			value := argument[len(size_prefix):]
+			if separator := strings.index_byte(value, 'x'); separator > 0 {
+				width, width_valid   := strconv.parse_int(value[:separator])
+				height, height_valid := strconv.parse_int(value[separator + 1:])
+				if width_valid && height_valid && width > 0 && height > 0 { options.size = { width, height } }
+			}
+		}
+	}
+
+	return options
+}
+
 // socle's colours: the Midnight theme with the blue of its mark (Nix's).
 THEME_SOCLE :: `[Socle]
 from = Midnight
@@ -146,18 +173,22 @@ open :: proc(o: Open_Options) -> ^App {
 	#if target.OS == .Darwin { if o.install do return nil }
 	app, _ := memory.new(App)
 	if app == nil do return nil
+	window    := window_options(o.args)
 	headless  := o.headless
-	size      := WINDOW_SIZE
+	size      := window.size[0] > 0 ?window.size: WINDOW_SIZE
 	app.choice = {name = "Socle", mode = .Dark, finish = .Machined, glow = 1}
+	if window.light do app.choice.mode = .Light
 	app.source = .Folder
-	#if target.OS == .Darwin { app.target = .Home }
+	#if target.OS == .Darwin {
+		app.target = .Home
+		app.app_updates.window_options = window
+	}
 	else { app.folder = clone_str(DEFAULT_FOLDER) }
 	page := ""
 
 	for a in o.args {
 		switch {
 		case a == "--headless": headless = true
-		case a == "--light": app.choice.mode = .Light
 		case a == "--demo": app.source = .Demo
 		case strings.has_prefix(a, "--folder="):
 			free_str(app.folder)
@@ -177,17 +208,10 @@ open :: proc(o: Open_Options) -> ^App {
 				app.folder, app.target, app.folder_named = home_folder(), .Home, true
 			}
 		case strings.has_prefix(a, "--page="): page = a[len("--page="):]
-		case strings.has_prefix(a, "--size="):
-			v := a[len("--size="):]
-			if x := strings.index_byte(v, 'x'); x > 0 {
-				w, wok := strconv.parse_int(v[:x])
-				h, hok := strconv.parse_int(v[x + 1:])
-				if wok && hok && w > 0 && h > 0 { size = { w, h } }
-			}
 		}
 	}
 
-	startup := Window_Startup {args = o.args}
+	startup := Window_Startup {args = o.args, .app, .headless}
 	if !tasks.run_startup(window_prepare, &startup) || !startup.ready {
 		free_str(app.folder)
 		memory.free(app)
@@ -195,7 +219,7 @@ open :: proc(o: Open_Options) -> ^App {
 	}
 	// (socle draws its own title bar: GNOME draws none, and the bar holds the search and the window buttons)
 	if !host.host_open(&app.main, &app.shared, { title = APP_TITLE, .size, integrated_title = !headless, .headless, headless_gpu = o.gpu }, build, app) {
-		if !window_discard_prepared(&startup.server) { os.exit(1) }
+		if !window_discard_prepared(&startup.server, app) { os.exit(1) }
 		free_str(app.folder)
 		memory.free(app)
 		return nil
@@ -244,6 +268,7 @@ open :: proc(o: Open_Options) -> ^App {
 		}
 		app.home_requests = home_requests_open(&h.state)
 		ui.set_file_dialogs(&h.state, .System)
+		app_updates_start(app)
 	}
 	load_start(app)
 	page_open(app, page)
@@ -252,7 +277,13 @@ open :: proc(o: Open_Options) -> ^App {
 }
 
 @(private)
-Window_Startup :: struct { args: []string, server: ^devtools.Server, ready: bool }
+Window_Startup :: struct {
+	args:     []string,
+	app:      ^App,
+	headless: bool,
+	server:   ^devtools.Server,
+	ready:    bool,
+}
 
 @(private)
 window_prepare :: proc(data: rawptr) {
@@ -271,6 +302,9 @@ window_prepare :: proc(data: rawptr) {
 		return
 	}
 	startup.server, startup.ready = server, true
+	#if target.OS == .Darwin {
+		if startup.app != nil && !startup.headless { app_updates_prepare(startup.app) }
+	}
 }
 
 // A page by its name on the command line.
@@ -408,8 +442,21 @@ main :: proc() {
 		frame(app)
 	}
 
-	if !close(app) {
-		_ = os.write_standard_error("socle: The shutdown worker could not be started.\n")
-		os.exit(1)
+	#if target.OS == .Darwin {
+		relaunch := app_updates_relaunch(app)
+		close_or_exit(app)
+		if !app_updates_launch(&relaunch) {
+			_ = os.write_standard_error("socle: Could not restart Socle. Open the installed app in Finder.\n")
+			os.exit(1)
+		}
+	} else {
+		close_or_exit(app)
 	}
+}
+
+@(private = "file")
+close_or_exit :: proc(app: ^App) {
+	if close(app) do return
+	_ = os.write_standard_error("socle: The shutdown worker could not be started.\n")
+	os.exit(1)
 }

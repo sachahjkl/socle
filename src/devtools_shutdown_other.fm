@@ -9,6 +9,8 @@ time :: #import "std:temporal"
 #import "trame:ui"
 
 #if target.OS != .Darwin {
+	App_Updates :: struct {}
+
 	Desktop_Shutdown :: struct {
 		server: ^devtools.Server,
 		wake:   platform.Wake_Target,
@@ -23,7 +25,7 @@ time :: #import "std:temporal"
 		return desktop_finish_shutdown(app.main.win, &app.devtools)
 	}
 
-	window_discard_prepared :: proc(server: ^^devtools.Server) -> bool {
+	window_discard_prepared :: proc(server: ^^devtools.Server, _: ^App = nil) -> bool {
 		devtools.stop_begin(server^)
 		// A failed host has no event source. Use an offscreen event source without a native window.
 		wait_source := platform.open_window_offscreen(APP_TITLE, {1, 1})

@@ -36,9 +36,9 @@ jobs:
           if [[ $GITHUB_EVENT_NAME == push ]]; then
             [[ $GITHUB_REF == "refs/tags/v$version" ]]
             [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
-            # Earlier releases predate the public Apple Silicon download.
-            readonly first_macos_release=0.17.1
-            printf '%s\n' "$first_macos_release" "$version" | sort --check=quiet --version-sort
+            # Pages expects the original five files through the last release without a signed Mac update.
+            readonly last_unsigned_mac_release=0.17.1
+            printf '%s\n' "$last_unsigned_mac_release" "$version" | sort --check=quiet --version-sort --unique
             jq -e --arg ref "$GITHUB_REF" \
               '.ref == $ref and .created == true and .deleted == false and .forced == false' \
               "$GITHUB_EVENT_PATH" > /dev/null
@@ -67,6 +67,9 @@ jobs:
             formula build --emit obj --collection trame=ext/trame/src --collection vendor=ext/trame/vendor tools/socletool -o build/socletool.o
             cc -no-pie build/socletool.o -lm -ldl -lpthread -o build/socletool
             rm -f build/socletool.o
+            if [ "$GITHUB_EVENT_NAME" = push ]; then
+              ./build/socletool update check-config
+            fi
             ./build/socletool notes "$VERSION" > dist/notes.md
           SH
           grep -q '^- [^[:space:]]' dist/notes.md
@@ -106,9 +109,14 @@ jobs:
     env:
       VERSION: ${{ needs.images.outputs.version }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           name: images
+          path: dist
       - name: Verify the tag, Linux downloads and release notes
         id: release
         env:
@@ -117,8 +125,10 @@ jobs:
         shell: bash
         run: |
           [[ $GITHUB_REF == "refs/tags/v$VERSION" ]]
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
           desktop="socle-$VERSION-desktop-x86_64-linux.iso"
           minimal="socle-$VERSION-minimal-x86_64-linux.iso"
+          cd dist
           sha256sum -- "$desktop" "$minimal" | cmp - SHA256SUMS
           grep -q '^- [^[:space:]]' notes.md
 
@@ -133,11 +143,34 @@ jobs:
           printf 'tag-sha=%s\ncommit=%s\n' "$tag_sha" "$commit" >> "$GITHUB_OUTPUT"
       - name: Prepare the tested Apple Silicon download
         id: macos
-        uses: sachahjkl/trame/.github/actions/prepare-macos-download@0689473af03313c6cb8d90dfef3d6f3df7399746
+        uses: ./ext/trame/.github/actions/prepare-macos-download
         with:
           name: Socle
           version: ${{ env.VERSION }}
           commit: ${{ steps.release.outputs.commit }}
+      - uses: DeterminateSystems/nix-installer-action@v16
+        with:
+          extra-conf: |
+            extra-substituters = https://cache.froment.software
+            extra-trusted-public-keys = homelab-cache-1:ZaUHSv8slKsAKc9kd0AGI8p1HUjUumfho7ShgUVlnUg=
+      - uses: DeterminateSystems/magic-nix-cache-action@v8
+      - name: Build the update tool
+        run: |
+          nix develop --no-write-lock-file --command sh -e <<'SH'
+            mkdir -p build
+            formula build --emit obj --collection trame=ext/trame/src --collection vendor=ext/trame/vendor tools/socletool -o build/socletool.o
+            cc -no-pie build/socletool.o -lm -ldl -lpthread -o build/socletool
+            rm -f build/socletool.o
+            ./build/socletool update check-config
+          SH
+      - name: Sign the Apple Silicon update
+        uses: ./ext/trame/.github/actions/sign-macos-update
+        with:
+          tool: ./build/socletool
+          directory: ${{ steps.macos.outputs.directory }}
+          version: ${{ env.VERSION }}
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -157,7 +190,9 @@ jobs:
           # Bind the release to the same annotated tag checked before downloading the Mac files.
           current_tag=$(gh api "repos/$GH_REPO/git/ref/tags/$GITHUB_REF_NAME" --jq '.object | select(.type == "tag") | .sha')
           [[ $current_tag == "$TAG_SHA" ]]
+          cd dist
           # With assets, gh uploads to a draft before it publishes.
           gh release create "$GITHUB_REF_NAME" --verify-tag --title "socle $VERSION" \
             --notes-file notes.md "$desktop" "$minimal" SHA256SUMS \
-            "$MACOS_DOWNLOAD/$macos" "$MACOS_DOWNLOAD/$macos.sha256"
+            "$MACOS_DOWNLOAD/$macos" "$MACOS_DOWNLOAD/$macos.sha256" \
+            "$MACOS_DOWNLOAD/update-macos-arm64.json" "$MACOS_DOWNLOAD/update-macos-arm64.json.sig"

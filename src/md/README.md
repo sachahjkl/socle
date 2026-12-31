@@ -102,6 +102,7 @@ These tests come before any window, because each one can break the design:
 - [features/window.md](features/window.md): the pages, the bar of changes, the words that the window uses for Nix's
   concepts
 - [features/home-window.md](features/home-window.md): the loaded Home frame, request ownership and native shutdown
+- [features/app-updates.md](features/app-updates.md): the installed app, update settings, restart and release identity
 - [features/installer.md](features/installer.md): the install from the live image, the disk, the hardware, the first
   start
 - [features/region.md](features/region.md): the time zone, the language and the keyboard after the install: why they
