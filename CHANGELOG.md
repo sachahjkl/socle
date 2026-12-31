@@ -3,6 +3,29 @@
 All notable changes to socle are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the versions follow [semantic versioning](https://semver.org/).
 
+## [0.17.0] - 2026-12-31 05:48
+
+### Added
+- **Local Home templates on macOS**: export portable settings from a draft and import them into another managed home for review.
+- **Open and reload homes on macOS**: choose a managed folder or its flake.nix, confirm trust, and reload the draft. Cancel a load or show its folder and generations in Finder.
+- **Native macOS menus**: Search Home Manager settings with Command-K and use the Go menu to change pages. Close Socle without waiting for the initial load or package build.
+- **Home Manager on Apple Silicon**: start or open a managed home on macOS 13 or later, edit its settings, and review and build a package. Apply the package from Terminal.
+
+### Changed
+- **Clearer interface text**: Socle uses shorter instructions and clearer status, error, and confirmation text across setup, the main window, and the installer.
+- **Window drawing on Apple Silicon.** Metal now draws the text and controls in the Home Manager window directly.
+- **Rysana Mono is the default monospace font.** If you selected another font, the application keeps your choice.
+
+### Fixed
+- **Installer and Region.** Socle stays open when the time zones appear. Keeping a version in the demo also works again.
+- **Missing Nix on macOS.** Socle shows the installation guide and a Retry button instead of a configuration error.
+It explains that the current Nix installer requires macOS 14 or later and that existing Nix installations work with Socle on macOS 13.
+- **Home commands on macOS**: Keep the loaded Home pages in the Go menu while reloading. Stop opening the window if DevTools preparation fails.
+- **macOS menu order**: Socle applies earlier input before a menu action and checks that the selected page is still available.
+- **Finder startup**: Socle opens from Finder when macOS supplies a launch argument.
+- **macOS navigation and Help**: Go lists the loaded Home pages. Navigation waits while a dialog is open. Help opens release notes and lets you copy diagnostics.
+- **Home draft errors and restore**: Socle displays Nix evaluation errors. On macOS, Discard restores the recorded settings and input lock for new homes.
+
 ## [0.16.1] - 2026-12-18 21:16
 
 ### Fixed
@@ -201,6 +224,7 @@ and the versions follow [semantic versioning](https://semver.org/).
 - **The site and the film**: socle.froment.software presents socle with a film of its window, driven as a person uses it.
 - **The design of socle**: what it does and how, in the intent (src/md), with ten mockups of its screens and its mark.
 
+[0.17.0]: https://github.com/sachahjkl/socle/releases/tag/v0.17.0
 [0.16.1]: https://github.com/sachahjkl/socle/releases/tag/v0.16.1
 [0.16.0]: https://github.com/sachahjkl/socle/releases/tag/v0.16.0
 [0.15.2]: https://github.com/sachahjkl/socle/releases/tag/v0.15.2
