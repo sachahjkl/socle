@@ -13,11 +13,12 @@ on:
       - "tools/socletool/**"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: pages
@@ -25,28 +26,76 @@ concurrency:
 
 jobs:
   build:
+    if: >-
+      github.ref == 'refs/heads/master' &&
+      (github.event_name != 'workflow_run' ||
+       (github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.head_repository.id == github.event.repository.id &&
+        github.event.workflow_run.path == '.github/workflows/release.yml'))
     runs-on: ubuntu-24.04
+    timeout-minutes: 30 # Match Linux CI and bound checkout, build and remote release checks.
+    outputs:
+      ready: ${{ steps.qualify.outputs.ready }}
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
           submodules: recursive
-      - uses: actions/configure-pages@v5
       - uses: DeterminateSystems/nix-installer-action@v16
         with:
           extra-conf: |
             extra-substituters = https://cache.froment.software
             extra-trusted-public-keys = homelab-cache-1:ZaUHSv8slKsAKc9kd0AGI8p1HUjUumfho7ShgUVlnUg=
       - uses: DeterminateSystems/magic-nix-cache-action@v8
-      - run: |
-          nix develop --command sh -c '
+      - name: Build socletool
+        run: |
+          nix develop --no-write-lock-file --command sh -c '
             set -e
             mkdir -p build
             formula build --emit obj --collection trame=ext/trame/src --collection vendor=ext/trame/vendor tools/socletool -o build/socletool.o
             cc -no-pie build/socletool.o -lm -ldl -lpthread -o build/socletool
             rm -f build/socletool.o
-            ./build/socletool site build site _site
           '
+      - name: Read the latest release metadata
+        id: metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          export -n GH_TOKEN
+          path=$(mktemp "$RUNNER_TEMP/socle-release.XXXXXXXX")
+          trap 'rm -f -- "$path"' ERR
+          # A minute allows GitHub to return the small JSON response and bounds a stalled request.
+          metadata_timeout=60s
+          GH_TOKEN="${GH_TOKEN:?}" timeout "$metadata_timeout" gh api --hostname github.com \
+            "repos/$GITHUB_REPOSITORY/releases/latest" > "$path"
+          echo "path=$path" >> "$GITHUB_OUTPUT"
+      - name: Qualify the current ISO release
+        id: qualify
+        env:
+          RELEASE_METADATA: ${{ steps.metadata.outputs.path }}
+        shell: bash
+        run: |
+          trap 'rm -f -- "$RELEASE_METADATA"' EXIT
+          current=$(git ls-remote --exit-code origin refs/heads/master)
+          if [[ "$current" != "$GITHUB_SHA"$'\t'refs/heads/master ]]; then
+            echo "Master changed. Keep the current site."
+            exit 0
+          fi
+          result=$(./build/socletool site release-check "$RELEASE_METADATA")
+          case "$result" in
+            ready) echo "ready=true" >> "$GITHUB_OUTPUT" ;;
+            waiting) echo "The release is still pending. Keep the current site." ;;
+            *) echo "Unexpected release check result." >&2; exit 1 ;;
+          esac
+      - name: Build the site
+        if: steps.qualify.outputs.ready == 'true'
+        run: nix develop --no-write-lock-file --command ./build/socletool site build site _site
       - uses: actions/upload-pages-artifact@v3
+        if: steps.qualify.outputs.ready == 'true'
         with:
           path: _site
 
@@ -54,10 +103,26 @@ jobs:
   # It can also run again alone.
   deploy:
     needs: build
+    if: needs.build.outputs.ready == 'true'
     runs-on: ubuntu-24.04
+    timeout-minutes: 15 # Allow the Pages action's 10-minute deployment timeout and bound the master check.
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - name: Require the current master commit
+        id: master
+        shell: bash
+        run: |
+          current=$(git ls-remote --exit-code "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" refs/heads/master)
+          if [[ "$current" == "$GITHUB_SHA"$'\t'refs/heads/master ]]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Master changed before deployment. Keep the current site."
+          fi
       - id: deployment
+        if: steps.master.outputs.ready == 'true'
         uses: actions/deploy-pages@v4

@@ -4,12 +4,17 @@
 // command: build <site> <out>, check, card), and the Docs section after them: `site build` makes both, and
 // `site check` checks both. This file says what this site is: its address, names and colours.
 
+fmt :: #import "std:format"
 #import "std:memory"
+#import "std:os"
 cli :: #import "trame:cli"
 tk_site :: #import "trame:site"
 toolbox :: #import "trame:toolbox"
 
 SITE_URL :: "https://socle.froment.software/"
+
+@(private = "file")
+SITE_USAGE :: tk_site.COMMAND_USAGE + "; release-check <metadata.json>: qualify the current ISO release"
 
 SITE_LD := [3][2]string {
 	{"applicationCategory", "UtilitiesApplication"},
@@ -27,7 +32,7 @@ site_meta :: proc() -> tk_site.Meta {
 site_command :: proc() -> toolbox.Command {
 	toolkit := tk_site.command({meta = site_meta(), images = tk_site.images_default()})
 	kept, _ := memory.new_clone(toolkit)
-	return {name = "site", usage = toolkit.usage, run_with = site_run, user = kept}
+	return {name = "site", usage = SITE_USAGE, run_with = site_run, user = kept}
 }
 
 @(private = "file")
@@ -35,6 +40,14 @@ site_run :: proc(args: []string, user: rawptr) -> cli.Exit {
 	toolkit := (^toolbox.Command)(user)
 	what    := len(args) > 0 ?args[0]: ""
 	switch what {
+	case "--help":
+		if len(args) != 1 do break
+		fmt.println("socletool site " + SITE_USAGE)
+		return .Done
+	case "release-check":
+		if len(args) == 2 do return site_release_check(args[1])
+		_ = os.write_standard_error("socletool site " + SITE_USAGE + "\n")
+		return .Usage
 	case "build":
 		if len(args) != 3 do break
 		if made := toolkit.run_with(args, toolkit.user); made != .Done { return made }

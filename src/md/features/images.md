@@ -31,6 +31,17 @@ The build checks both image names and sizes, their checksums and the version's c
 A separate job verifies the transferred files and the remote tag before creating the release once.
 It cannot replace published images. A retry must leave existing downloads and their checksums intact.
 
+Pages keeps the public `releases/latest` links. A push can put the new notes on master before Release publishes
+the images. While GitHub still reports an older stable version, Pages keeps the current site.
+A successful Release tag run in this repository triggers Pages again. Pages uses master, not the tag checkout.
+
+The latest stable release must match the newest changelog version. Its tag must resolve to the last commit that
+changed `CHANGELOG.md`. A later documentation commit can pass this check without a new release.
+The read-only check compares the two published ISO names, sizes and GitHub digests with `SHA256SUMS`.
+It downloads and verifies only `SHA256SUMS`, because Release has already checked the ISO contents.
+Invalid release data stops publication. The deploy job checks the current master commit again before deploying
+an artifact, including when a maintainer reruns only that job.
+
 ### Choices
 
 - **Every managed system uses the Froment cache.** socle itself is not in Nixpkgs' cache: without ours, each update of

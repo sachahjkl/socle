@@ -1,0 +1,146 @@
+#module socletool
+
+json :: #import "std:encoding/json"
+fmt :: #import "std:format"
+#import "std:os"
+#import "std:strings"
+changelog :: #import "trame:changelog"
+cli :: #import "trame:cli"
+release :: #import "trame:release"
+toolbox :: #import "trame:toolbox"
+update :: #import "trame:update"
+
+@(private)
+Site_Release :: struct {
+	tag, checksums, checksum_digest: string,
+}
+
+@(private)
+site_release_candidate :: proc(version, response: string) -> (candidate: Site_Release, waiting: bool, why: string) {
+	_, stable := release.semver(version)
+	if !update.version_valid(version) || !stable {
+		return {}, false, "CHANGELOG.md needs a stable X.Y.Z heading"
+	}
+	value, error := json.parse(response, allocator = context.temp_allocator)
+	if error.kind != .None do return {}, false, "invalid GitHub release JSON"
+	assets, has_assets := (json.get(value, "assets") or_else nil).(json.Array)
+	if json.boolean(value, "draft", default = true) || json.boolean(value, "prerelease", default = true) ||
+	json.text(value, "published_at") == "" || !has_assets {
+		return {}, false, "expected metadata for a published stable GitHub release"
+	}
+	tag := json.text(value, "tag_name")
+	if tag != fmt.temp("v{}", version) {
+		published := strings.trim_prefix(tag, "v")
+		if published != tag && update.version_valid(published) && release.semver_newer(published, version) {
+			return {}, true, ""
+		}
+		return {}, false, fmt.temp("expected release tag v{}, got {}", version, tag)
+	}
+
+	Asset :: struct {
+		name, digest: string,
+		size:         i64,
+	}
+	desktop  := Asset {name = fmt.temp("socle-{}-desktop-x86_64-linux.iso", version)}
+	minimal  := Asset {name = fmt.temp("socle-{}-minimal-x86_64-linux.iso", version)}
+	manifest := Asset {name = "SHA256SUMS"}
+	expected := [&desktop, &minimal, &manifest]
+	if json.array_len(&assets) != len(expected) do return {}, false, "expected both ISOs and SHA256SUMS"
+
+	// GitHub requires each release asset to be smaller than 2 GiB.
+	ASSET_SIZE_LIMIT :: 2 * 1024 * 1024 * 1024
+
+	for target in expected {
+		for asset in json.array_slice(&assets) {
+			if json.text(asset, "name") != target.name do continue
+			size, integer        := (json.get(asset, "size") or_else nil).(json.Integer)
+			algorithm, digest, _ := strings.cut_byte(json.text(asset, "digest"), ':')
+			if json.text(asset, "state") != "uploaded" || !integer || size <= 0 || size >= ASSET_SIZE_LIMIT ||
+			algorithm != "sha256" || !update.hex_digest_ok(digest) {
+				return {}, false, fmt.temp("invalid GitHub asset: {}", target.name)
+			}
+			target.digest, target.size = digest, size
+			break
+		}
+
+		if target.digest == "" do return {}, false, fmt.temp("missing GitHub asset: {}", target.name)
+	}
+
+	// Release writes this exact file with sha256sum, in desktop then minimal order.
+	checksums := fmt.temp("{}  {}\n{}  {}\n", desktop.digest, desktop.name, minimal.digest, minimal.name)
+	if manifest.size != i64(len(checksums)) do return {}, false, "invalid GitHub size for SHA256SUMS"
+	return {tag, checksums, manifest.digest}, false, ""
+}
+
+@(private)
+site_release_tag_issue :: proc(remote_refs, reference, peeled_reference, changelog_commit: string) -> string {
+	tag_commit, peeled_commit: string
+
+	for line in strings.lines_iterator(&remote_refs) {
+		commit, name, _ := strings.cut_byte(line, '\t')
+		selected: ^string
+		switch name {
+		case reference:
+			selected = &tag_commit
+		case peeled_reference:
+			selected = &peeled_commit
+		case:
+			continue
+		}
+		if commit == "" || (selected^ != "" && selected^ != commit) {
+			return fmt.temp("invalid Git reference: {}", name)
+		}
+		selected^ = commit
+	}
+
+	// An annotated tag's direct reference names the tag object, not the commit.
+	resolved := peeled_commit != "" ?peeled_commit: tag_commit
+	if tag_commit == "" || resolved != changelog_commit {
+		return "the release tag must point to the last commit that changed CHANGELOG.md"
+	}
+	return ""
+}
+
+@(private)
+site_release_checksum_issue :: proc(candidate: Site_Release, checksums: string) -> string {
+	if toolbox.sha256_hex(transmute([]byte) checksums) != candidate.checksum_digest {
+		return "SHA256SUMS does not match its GitHub digest"
+	}
+	if checksums != candidate.checksums do return "SHA256SUMS does not match the two GitHub ISO digests"
+	return ""
+}
+
+@(private)
+site_release_check :: proc(metadata_path: string) -> cli.Exit {
+	response, error := os.read_entire_file(metadata_path, context.temp_allocator)
+	if error != .None do return toolbox.done("cannot read the GitHub release metadata file")
+	candidate, waiting, why := site_release_candidate(changelog.read_changelog(".").last_version, string(response))
+	if why != "" do return toolbox.done(why)
+	if waiting {
+		fmt.println("waiting")
+		return .Done
+	}
+
+	reference        := fmt.temp("refs/tags/{}", candidate.tag)
+	peeled_reference := fmt.temp("{}^{{}}", reference)
+	// Release can publish the tag after Pages checks out master.
+	remote_refs, tag_code := toolbox.capture({"git", "ls-remote", "--exit-code", REPOSITORY, reference, peeled_reference})
+	if tag_code != 0 do return toolbox.done(fmt.temp("cannot resolve release tag {}", candidate.tag))
+	last_change, log_code := toolbox.capture({"git", "log", "-1", "--format=%H", "--", "CHANGELOG.md"})
+	if log_code != 0 do return toolbox.done("cannot read CHANGELOG.md history")
+	if issue := site_release_tag_issue(remote_refs, reference, peeled_reference, strings.trim_space(last_change)); issue != "" {
+		return toolbox.done(issue)
+	}
+
+	url := fmt.temp("{}/releases/download/{}/SHA256SUMS", REPOSITORY, candidate.tag)
+	// One minute allows the HTTPS redirect for the small checksum file and bounds a stalled download.
+	REQUEST_TIMEOUT_SECONDS :: "60"
+	checksums, download_code := toolbox.capture({"curl", "-q", "-fsSL", "--proto", "=https", "--max-time",
+			REQUEST_TIMEOUT_SECONDS, "--max-filesize", fmt.temp("{}", len(candidate.checksums)), url})
+	if download_code != 0 do return toolbox.done("cannot download SHA256SUMS")
+	if issue := site_release_checksum_issue(candidate, checksums); issue != "" {
+		return toolbox.done(issue)
+	}
+	fmt.println("ready")
+	return .Done
+}

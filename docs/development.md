@@ -43,6 +43,11 @@ workflow manually on the selected branch or tag. The source version must have a 
 Only a matching `vX.Y.Z` tag push can publish after CI passes on master for that commit.
 The workflow never replaces a release.
 
+Pages runs after a successful Release tag run, on documentation pushes to master, and on manual runs on master.
+It keeps the current site while the latest stable release is older than the changelog.
+The read-only `socletool site release-check <metadata.json>` command checks the GitHub release metadata file,
+matches the remote tag to the local changelog history, and downloads only `SHA256SUMS`.
+
 ## Apple Silicon macOS
 
 Apple Silicon apps are development builds. Use macOS 13 or later for Socle.

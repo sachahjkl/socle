@@ -1,0 +1,136 @@
+#module socletool
+
+fmt :: #import "std:format"
+#import "std:strings"
+#import "std:testing"
+toolbox :: #import "trame:toolbox"
+
+@(private = "file")
+site_release_fixture :: proc() -> (version, response, checksums: string) {
+	FIXTURE_VERSION :: "1.2.10"
+	version  = FIXTURE_VERSION
+	desktop := fmt.temp("socle-{}-desktop-x86_64-linux.iso", version)
+	minimal := fmt.temp("socle-{}-minimal-x86_64-linux.iso", version)
+	// Use different one-byte contents so swapped checksums fail even when the file size stays the same.
+	desktop_digest := toolbox.sha256_hex(transmute([]byte) "d")
+	minimal_digest := toolbox.sha256_hex(transmute([]byte) "m")
+	checksums       = fmt.temp("{}  {}\n{}  {}\n", desktop_digest, desktop, minimal_digest, minimal)
+	response = fmt.temp(`{{"tag_name":"v{}","draft":false,"prerelease":false,"published_at":"2026-01-01T00:00:00Z","assets":[
+		{{"name":"{}","state":"uploaded","size":1,"digest":"sha256:{}"}},
+		{{"name":"SHA256SUMS","state":"uploaded","size":{},"digest":"sha256:{}"}},
+		{{"name":"{}","state":"uploaded","size":1,"digest":"sha256:{}"}}
+	]}}`, version, minimal, minimal_digest, len(checksums), toolbox.sha256_hex(transmute([]byte) checksums), desktop, desktop_digest)
+	return
+}
+
+@(test)
+site_release_waits_only_for_an_older_stable_version :: proc(test: ^testing.T) {
+	// The older release's assets do not qualify the new release. Compare versions numerically.
+	version, _, _   := site_release_fixture()
+	previous        := `{"tag_name":"v1.2.3","draft":false,"prerelease":false,"published_at":"2026-01-01T00:00:00Z","assets":[]}`
+	_, waiting, why := site_release_candidate(version, previous)
+	testing.expect(test, waiting && why == "")
+
+	for response in ([]string { "{", "{}", "[]", "null" }) {
+		_, pending, issue := site_release_candidate(version, response)
+		testing.expect(test, !pending && issue != "")
+	}
+
+	for change in ([][2]string {
+			{"v1.2.3", "v1.2.11"},
+			{"v1.2.3", "v1.02.3"},
+			{"v1.2.3", "v1.2.3-beta"},
+			{"v1.2.3", "1.2.3"},
+			{`"draft":false`, `"draft":true`},
+			{`"prerelease":false`, `"prerelease":"false"`},
+			{`"assets":[]`, `"assets":null`},
+			{"published_at", "missing"},
+		}) {
+		invalid, _        := strings.replace_all(previous, change[0], change[1], context.temp_allocator)
+		_, pending, issue := site_release_candidate(version, invalid)
+		testing.expectf(test, !pending && issue != "", "reject {}", change[1])
+	}
+}
+
+@(test)
+site_release_requires_the_expected_uploads :: proc(test: ^testing.T) {
+	version, response, checksums := site_release_fixture()
+	candidate, waiting, why      := site_release_candidate(version, response)
+	testing.expect_value(test, why, "")
+	testing.expect(test, !waiting)
+	testing.expect_value(test, candidate.tag, fmt.temp("v{}", version))
+	testing.expect_value(test, candidate.checksums, checksums)
+
+	// GitHub's 2 GiB limit is exclusive. The previous byte still fits.
+	LARGEST_ASSET :: `"size":2147483647,`
+	ASSET_AT_LIMIT :: `"size":2147483648,`
+	large, _ := strings.replace_all(response, `"size":1,`, LARGEST_ASSET, context.temp_allocator)
+	_, _, large_issue := site_release_candidate(version, large)
+	testing.expect_value(test, large_issue, "")
+
+	for change in ([][2]string {
+			{"desktop-x86_64-linux.iso", "minimal-x86_64-linux.iso"},
+			{"minimal-x86_64-linux.iso", "minimal-aarch64-linux.iso"},
+			{"SHA256SUMS", "SHA256SUMS.txt"},
+			{fmt.temp(`"size":{},`, len(checksums)), fmt.temp(`"size":{},`, len(checksums) + 1)},
+			{`"size":1,`, `"size":0,`},
+			{`"size":1,`, `"size":1.5,`},
+			{`"size":1,`, ASSET_AT_LIMIT},
+			{"uploaded", "new"},
+			{"sha256:", "sha256:f"},
+		}) {
+		invalid, _        := strings.replace_all(response, change[0], change[1], context.temp_allocator)
+		_, pending, issue := site_release_candidate(version, invalid)
+		testing.expectf(test, !pending && issue != "", "reject {}", change[1])
+	}
+}
+
+@(test)
+site_release_binds_remote_tags_to_the_changelog_commit :: proc(test: ^testing.T) {
+	version, _, _ := site_release_fixture()
+	reference     := fmt.temp("refs/tags/v{}", version)
+	peeled        := fmt.temp("{}^{{}}", reference)
+	lightweight   := fmt.temp("release\t{}\n", reference)
+	direct        := fmt.temp("object\t{}\n", reference)
+	resolved      := fmt.temp("release\t{}\n", peeled)
+	annotated     := fmt.temp("{}{}", direct, resolved)
+	moved         := fmt.temp("docs\t{}\n", peeled)
+	testing.expect_value(test, site_release_tag_issue(lightweight, reference, peeled, "release"), "")
+	testing.expect_value(test, site_release_tag_issue(annotated, reference, peeled, "release"), "")
+	testing.expect_value(test, site_release_tag_issue(fmt.temp("{}{}", annotated, annotated), reference, peeled, "release"), "")
+
+	for remote_refs in ([]string {
+			"",
+			resolved,
+			fmt.temp("\t{}\n{}", reference, resolved),
+			fmt.temp("{}{}", direct, moved),
+			fmt.temp("{}{}", lightweight, annotated),
+			fmt.temp("{}{}", moved, annotated),
+		}) {
+		testing.expectf(test, site_release_tag_issue(remote_refs, reference, peeled, "release") != "", "reject {}", remote_refs)
+	}
+
+	testing.expect(test, site_release_tag_issue("", reference, peeled, "") != "")
+}
+
+@(test)
+site_release_binds_both_checksum_lines :: proc(test: ^testing.T) {
+	version, response, checksums := site_release_fixture()
+	candidate, _, why := site_release_candidate(version, response)
+	testing.expect_value(test, why, "")
+	testing.expect_value(test, site_release_checksum_issue(candidate, checksums), "")
+
+	manifest_digest := candidate.checksum_digest
+	candidate.checksum_digest = toolbox.sha256_hex(transmute([]byte) "other file")
+	testing.expect(test, site_release_checksum_issue(candidate, checksums) != "")
+	candidate.checksum_digest = manifest_digest
+	testing.expect(test, site_release_checksum_issue(candidate, fmt.temp("{}\n", checksums)) != "")
+
+	// Even a file with the right GitHub digest must agree with each ISO's metadata.
+	for content in ([]string { "d", "m" }) {
+		digest   := toolbox.sha256_hex(transmute([]byte) content)
+		wrong, _ := strings.replace_all(checksums, digest, manifest_digest, context.temp_allocator)
+		candidate.checksum_digest = toolbox.sha256_hex(transmute([]byte) wrong)
+		testing.expect(test, site_release_checksum_issue(candidate, wrong) != "")
+	}
+}
