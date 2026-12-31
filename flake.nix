@@ -21,7 +21,7 @@
     # the toolkit the program is built on: the same commit as the ext/trame submodule (socletool check says so). An
     # input, not the submodule, for the package: a github: flake comes without its submodules
     trame = {
-      url = "github:sachahjkl/trame/71b76bf96b09daa81963f13eec7c0d0318883e83";
+      url = "github:sachahjkl/trame/2884817afd7198f0a901ab30695ffa1211aa8700";
       inputs.nixpkgs.follows = "nixpkgs";
       inputs.git-hooks.follows = "git-hooks";
     };
