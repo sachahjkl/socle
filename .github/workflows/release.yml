@@ -1,72 +1,113 @@
 name: Release
 
-# A version's tag (socletool ship): socle's live images built from it (nix/images.nix) and published as the version's
-# GitHub release, with their checksums and the changelog's section as its notes. The program itself is the flake's
-# package: a person runs it with nix, the images carry it.
 on:
   push:
-    tags: ["v*"]
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
   workflow_dispatch:
-    inputs:
-      tag:
-        description: "The version's tag (v0.3.0)"
-        required: true
 
 concurrency:
-  group: release-${{ inputs.tag || github.ref_name }}
+  group: release-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: false
 
 permissions:
-  contents: write
+  contents: read
+  actions: read
+  checks: read
 
 jobs:
   images:
     name: Live images
     runs-on: ubuntu-24.04
     timeout-minutes: 150
-    env:
-      TAG: ${{ inputs.tag || github.ref_name }}
     steps:
-      # (a desktop's closure and its squashed image: the runner's tools leave too little room)
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - name: Check the source version
+        shell: bash
+        run: |
+          version=$(sed -n 's/^APP_VERSION :: "\([^"]*\)"$/\1/p' src/version.fm)
+          number='(0|[1-9][0-9]*)'
+          [[ $version =~ ^$number\.$number\.$number$ ]]
+          if [[ $GITHUB_EVENT_NAME == push ]]; then
+            [[ $GITHUB_REF == "refs/tags/v$version" ]]
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - name: Require master CI for this commit
+        if: github.event_name == 'push'
+        uses: sachahjkl/trame/.github/actions/require-branch-ci@0b4312c064701a8ea7960d41c2d8f6e58551e73e
+      # The desktop closure and its compressed image need space on the same runner.
       - name: Room for the images
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache /usr/local/share/boost
           df -h /
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ env.TAG }}
-          submodules: recursive
       - uses: DeterminateSystems/nix-installer-action@v16
         with:
           extra-conf: |
             extra-substituters = https://cache.froment.software
             extra-trusted-public-keys = homelab-cache-1:ZaUHSv8slKsAKc9kd0AGI8p1HUjUumfho7ShgUVlnUg=
       - uses: DeterminateSystems/magic-nix-cache-action@v8
-      - name: Images
-        run: |
-          mkdir dist
-          for image in desktop minimal; do
-            nix build ".#iso-$image" -o "result-$image"
-            cp result-$image/iso/*.iso dist/
-          done
-          (cd dist && sha256sum *.iso > SHA256SUMS)
-          ls -la dist
       - name: Notes
         run: |
-          nix develop --command sh -c '
-            set -e
+          mkdir dist
+          nix develop --command sh -e <<'SH'
             mkdir -p build
             formula build --emit obj --collection trame=ext/trame/src --collection vendor=ext/trame/vendor tools/socletool -o build/socletool.o
             cc -no-pie build/socletool.o -lm -ldl -lpthread -o build/socletool
             rm -f build/socletool.o
-            ./build/socletool notes "${TAG#v}" > notes.md
-          '
-      - name: Release
+            ./build/socletool notes "$VERSION" > dist/notes.md
+          SH
+          grep -q '^- [^[:space:]]' dist/notes.md
+      - name: Images
+        shell: bash
+        run: |
+          # GitHub requires each release asset to be smaller than 2 GiB.
+          readonly github_limit=$((2 * 1024 * 1024 * 1024))
+          shopt -s nullglob dotglob
+          for image in desktop minimal; do
+            nix build ".#iso-$image" -o "result-$image"
+            files=("result-$image"/iso/*.iso)
+            name="socle-$VERSION-$image-x86_64-linux.iso"
+            [[ ${#files[@]} == 1 && ${files[0]##*/} == "$name" && -f ${files[0]} ]]
+            size=$(stat -Lc %s "${files[0]}")
+            (( size > 0 && size < github_limit ))
+            cp "${files[0]}" "dist/$name"
+          done
+          cd dist || exit 1
+          sha256sum -- *.iso > SHA256SUMS
+          sha256sum --check --strict SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push'
+        with:
+          name: images
+          path: dist/
+          compression-level: 0
+          retention-days: 1
+
+  publish:
+    if: github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted
+    needs: images
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: images
+      - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
         run: |
-          if gh release view "$TAG" > /dev/null 2>&1; then
-            gh release upload "$TAG" dist/* --clobber
-          else
-            gh release create "$TAG" --title "socle ${TAG#v}" --notes-file notes.md dist/*
-          fi
+          tag=$GITHUB_REF_NAME
+          desktop="socle-${tag#v}-desktop-x86_64-linux.iso"
+          minimal="socle-${tag#v}-minimal-x86_64-linux.iso"
+          sha256sum -- "$desktop" "$minimal" | cmp - SHA256SUMS
+          grep -q '^- [^[:space:]]' notes.md
+          # A tag can move while Nix builds the images.
+          commit=$(gh api "repos/$GH_REPO/commits/$GITHUB_REF" --jq .sha)
+          [[ $commit == "$GITHUB_SHA" ]]
+          gh release create "$tag" --verify-tag --title "socle ${tag#v}" \
+            --notes-file notes.md "$desktop" "$minimal" SHA256SUMS

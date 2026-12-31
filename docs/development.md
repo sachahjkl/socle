@@ -38,6 +38,11 @@ rm -f build/socletool.o
 
 `TRAME=<folder>` (or `GT=<folder>`) builds against another checkout of Trame.
 
+`ship` runs `socletool check` before it commits. To check the images without publishing, run the Release
+workflow manually on the selected branch or tag. The source version must have a changelog entry.
+Only a matching `vX.Y.Z` tag push can publish after CI passes on master for that commit.
+The workflow never replaces a release.
+
 ## Apple Silicon macOS
 
 Use macOS 13 or later. Install the Xcode Command Line Tools, Rust with Cargo, Git, and the pinned Formula compiler

@@ -19,7 +19,17 @@ live image:
 
 Each image carries socle's base (Determinate Nix, nh, nix-output-monitor) and what the installer runs (git, mkpasswd,
 nixos-facter), and NetworkManager for the Wi-Fi. bootvine is off on the images: they start from their own boot
-loader. The CI builds the images at each release and publishes them beside the program.
+loader.
+
+### Publication
+
+`socletool ship` runs the project checks before it commits. A manual Release run checks the selected
+revision without publication rights. Only a stable tag push can publish. Its version must match the
+sources, and CI must pass on the same commit on master.
+
+The build checks both image names and sizes, their checksums and the version's changelog section.
+A separate job verifies the transferred files and the remote tag before creating the release once.
+It cannot replace published images. A retry must leave existing downloads and their checksums intact.
 
 ### Choices
 

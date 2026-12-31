@@ -40,7 +40,7 @@ commands :: proc() -> []toolbox.Command {
 	_     = collections.append_slice(&list, []toolbox.Command {b[0], b[1], b[2]})
 	_     = collections.append(&list, changelog.command(p))
 	// (notes and ship: a version is the changelog's section, its tag and the site)
-	r := release.commands({ project = p, dist = "build/dist", check = proc() -> cli.Exit { return .Done } })
+	r := release.commands({ project = p, dist = "build/dist", check = proc() -> cli.Exit { return toolbox.ended(socle_check()) } })
 	_  = collections.append_slice(&list, []toolbox.Command {r[1], r[2]})
 	_  = collections.append(&list, toolbox.logo_command(logo()))
 	_  = collections.append(&list, site_command())
