@@ -11,7 +11,7 @@ posix :: #import "std:sys/posix"
 fixture :: #import "../tools/socletool/fixture"
 
 HOME_PLATFORM :: "aarch64-darwin"
-NIX_MISSING :: "Nix was not found. Install Nix for macOS, then reload this folder."
+NIX_MISSING :: "Nix was not found. " + NIX_INSTALLER_NOTE + " After installing Nix, reload the configuration."
 FIXTURE_COMMAND_REFUSED :: "Cannot run this Nix command in the private fixture."
 // Managed inputs are two short URLs. This bound also protects the generated flake comparison.
 MANAGED_INPUT_BYTES :: 16 * 1024

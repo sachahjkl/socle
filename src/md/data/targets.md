@@ -22,6 +22,8 @@ trust for the named folder. Reload reads from disk and keeps the selected folder
 Finder does not load shell profiles. Resolve Nix on a worker from the Nix profile locations and absolute PATH
 entries. Run the selected binary with fixed arguments. Enable flakes for those commands without changing Nix
 configuration. If Nix is absent, give the prerequisite before offering to create a folder.
+Distinguish the requirements in the missing-Nix screen and failed requests. Socle can use an existing Nix
+installation on macOS 13. The installer in the linked Nix guide requires macOS 14 or later.
 
 The review builds an activation package from tracked settings, with no change to the lock or Git index.
 Finder can reveal the result. The build leaves the draft pending and never runs the package. History prefers the

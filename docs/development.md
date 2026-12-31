@@ -45,7 +45,8 @@ The workflow never replaces a release.
 
 ## Apple Silicon macOS
 
-Use macOS 13 or later. Install the Xcode Command Line Tools, Rust with Cargo, Git, and the pinned Formula compiler
+Apple Silicon apps are development builds. Use macOS 13 or later for Socle.
+Install the Xcode Command Line Tools, Rust with Cargo, Git, and the pinned Formula compiler
 with the `darwin` target. Use the Darwin-capable Trame checkout. Build from the repository root:
 
 ```sh
@@ -63,7 +64,9 @@ Trame's build links the app, its native text library, and the AppKit and Metal f
 app's version before it reports success. The root Nix flake still packages Linux. These commands produce a local
 macOS executable.
 
-Install Nix and Git before opening Socle. Finder does not load shell profiles. Socle checks the absolute directories
+Socle needs working Nix and Git. If you need to install Nix, the current
+[Nix installer](https://nixos.org/download/#nix-install-macos) requires macOS 14 or later.
+Finder does not load shell profiles. Socle checks the absolute directories
 in `PATH`, the user's Nix profiles and `/nix/var/nix/profiles/default/bin`. If a prerequisite is missing, install it
 and select **File → Reload Configuration**.
 

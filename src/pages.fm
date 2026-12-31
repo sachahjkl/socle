@@ -126,10 +126,13 @@ loading_page :: proc(app: ^App, em: f32) {
 	}
 }
 
+// The linked installer has a higher macOS minimum than Socle.
+NIX_INSTALLER_NOTE :: "Socle works on macOS 13 with an existing Nix installation. The current Nix installer requires macOS 14 or later."
+
 missing_nix_page :: proc() -> int {
 	return ui.empty_state("missing_nix", {
 			icon = lucide.PACKAGE_OPEN, title = "Nix not found",
-			note = "Install Nix to use Home Manager.",
+			note = NIX_INSTALLER_NOTE,
 			actions = {
 				{text = "Installation guide", icon = lucide.EXTERNAL_LINK, intent = .Primary},
 				{text = "Retry", icon = lucide.REFRESH_CW},

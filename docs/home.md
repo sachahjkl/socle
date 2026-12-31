@@ -53,8 +53,9 @@ It takes the home of `<you>@<this computer>`, the one that Socle wrote.
 
 ## On macOS
 
-Socle supports Apple Silicon with macOS 13 or later. Install Nix and Git before opening the app.
-See [Development](development.md#apple-silicon-macos) to build the app.
+Apple Silicon apps are development builds. Socle runs on macOS 13 or later with working Nix and Git.
+If you need to install Nix, the current [Nix installer](https://nixos.org/download/#nix-install-macos) requires
+macOS 14 or later. See [Development](development.md#apple-silicon-macos) to build the app.
 
 Start a managed home in `~/.config/socle`. To open another managed home, choose **File → Open Home Configuration…**
 or **File → Open flake.nix…**. Confirm only a folder whose inputs and custom Nix you trust.

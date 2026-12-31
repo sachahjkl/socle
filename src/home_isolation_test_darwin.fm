@@ -1,6 +1,7 @@
 #module socle
 
 #import "std:os"
+#import "std:strings"
 #import "std:testing"
 #import "trame:testkit"
 fixture :: #import "../tools/socletool/fixture"
@@ -56,6 +57,7 @@ missing_nix_preserves_configuration_errors :: proc(test: ^testing.T) {
 			absent := Loaded {folder = clone_str(path)}
 			defer { free_str(absent.folder); free_str(absent.why) }
 			testing.expect(test, !load_folder(&absent) && absent.state == .Nix_Missing && absent.why == NIX_MISSING)
+			testing.expect(test, strings.contains(absent.why, "macOS 13") && strings.contains(absent.why, "macOS 14 or later"))
 			if !testing.expect(test, os.write_entire_file(path, {}) == .None) do return
 			invalid := Loaded {folder = clone_str(path)}
 			defer { free_str(invalid.folder); free_str(invalid.why) }

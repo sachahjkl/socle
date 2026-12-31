@@ -2,7 +2,9 @@
 
 #import "std:collections"
 fmt :: #import "std:format"
+#import "std:math"
 #import "std:testing"
+#import "trame:font"
 #import "trame:testkit/session"
 #import "trame:ui"
 
@@ -64,13 +66,15 @@ home_overview_readiness_rejects_empty_or_unavailable_content :: proc(test: ^test
 
 @(test)
 missing_nix_offers_installation_and_retry :: proc(test: ^testing.T) {
-	// Match the installed window capture and a narrow portrait window.
+	// Match the installed window capture.
 	installed_size :: [1024, 674]
-	narrow\  _size :: [320, 480]
+	// Keep the narrow portrait layout covered.
+	portrait_size :: [320, 480]
 	// The first frame resolves the text bounds. The next frame positions the actions.
 	layout_frames :: 2
 	// Each outer edge can round to the next physical pixel.
 	margin_tolerance :: 2
+	expected_note :: "Socle works on macOS 13 with an existing Nix installation. The current Nix installer requires macOS 14 or later."
 	app := App {source = .Folder, target = .Home, load = .Nix_Missing, folder = HOME_FIXTURE_FOLDER}
 	s := session.start(test, {user = &app, size = installed_size, no_renderer = true,
 			build = proc(s: ^session.Session) {
@@ -81,7 +85,7 @@ missing_nix_offers_installation_and_retry :: proc(test: ^testing.T) {
 			}})
 	s.state.icon_font = ui.lucide_icons()
 
-	for size in ([installed_size, narrow_size]) {
+	for size in ([installed_size, portrait_size]) {
 		session.resize(s, size)
 		session.frames(s, layout_frames)
 		guide := session.find(s, "empty_action0")
@@ -89,6 +93,13 @@ missing_nix_offers_installation_and_retry :: proc(test: ^testing.T) {
 		note  := session.find(s, "empty_note")
 		if !testing.expect(test, guide != nil && retry != nil && note != nil) do return
 		testing.expect(test, session.find_text(s, "Nix not found") != nil)
+		testing.expect(test, session.find_text(s, expected_note) == note)
+		testing.expect(test, .Text_Wrap in note.flags && note.rect.min.x >= 0 && note.rect.max.x <= f32(size.x))
+		if size == portrait_size {
+			metrics := font.metrics(s.state.fonts, note.font, note.font_size)
+			testing.expect(test, note.rect.max.y - note.rect.min.y > math.ceiling(metrics.line_height))
+		}
+		testing.expect(test, session.find(s, "top") != nil && session.find(s, "top", 1) == nil)
 		testing.expect(test, session.find_text(s, HOME_FIXTURE_FOLDER) == nil && session.find(s, "search") == nil)
 		testing.expect(test, guide.rect.min.y == retry.rect.min.y && guide.rect.max.x < retry.rect.min.x)
 		testing.expect(test, guide.rect.min.x > 0 && retry.rect.max.x < f32(size.x))
