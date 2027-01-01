@@ -23,6 +23,7 @@ cli :: #import "trame:cli"
 host :: #import "trame:host"
 markdown :: #import "trame:markdown"
 #import "trame:platform"
+#import "trame:prefs_page"
 #import "trame:render"
 #import "trame:tasks"
 #import "trame:ui"
@@ -114,6 +115,7 @@ App :: struct {
 	templates:       Template_State, // Templates: save as a template, start from a link
 
 	// About modal and built-in What's new page
+	trial:         prefs_page.Trial,
 	about_open:    bool,
 	about_return:  Page,
 	changelog_doc: markdown.Doc,
@@ -279,6 +281,9 @@ open :: proc(o: Open_Options) -> ^App {
 		ui.set_file_dialogs(&h.state, .System)
 		app_updates_attach_window(app)
 	}
+	if startup.trial_enabled && app.source != .Demo && app.home_test_revision == nil {
+		prefs_page.trial_begin(&app.trial, &h.state, {program = APP_NAME, days = 7})
+	}
 	load_start(app)
 	page_open(app, page)
 	#if target.OS == .Darwin { menu_attach(app) }
@@ -290,8 +295,9 @@ Window_Startup :: struct {
 	args:     []string,
 	app:      ^App,
 	headless: bool,
-	server:   ^devtools.Server,
-	ready:    bool,
+	trial_enabled: bool,
+	server:        ^devtools.Server,
+	ready:         bool,
 }
 
 @(private)
@@ -312,6 +318,9 @@ window_prepare :: proc(data: rawptr) {
 		return
 	}
 	startup.server, startup.ready = server, true
+	startup.trial_enabled         = !#config(TEST, false) && !startup.headless && status == .Disabled &&
+	os.get_env("TRAME_DEVTOOLS", context.temp_allocator) == "" &&
+	os.get_env("TRAME_WINDOW_TEST", context.temp_allocator) == ""
 	if startup.app != nil {
 		// A discard decides what close can write even when all ordinary chores are occupied.
 		tasks.start(&startup.app.discard_worker, {threads = 1, submission_capacity = 1})

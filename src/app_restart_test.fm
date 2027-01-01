@@ -52,6 +52,8 @@ check_restart_after_saves :: proc(test: ^testing.T, scenario: Restart_Save_Case)
 	app := open({args = {"--demo"}, headless = true})
 	if !testing.expect(test, app != nil) do return
 	defer if app != nil { _ = close(app) }
+	testing.expect(test, app.trial.run == nil)
+	app.trial = {ready = true, status = {state = .Expired}}
 	app.source, app.target = .Folder, .Home
 	free_str(app.folder)
 	app.folder = clone_str(folder)

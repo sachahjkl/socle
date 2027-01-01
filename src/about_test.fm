@@ -21,6 +21,11 @@ about_info_and_whats_new_work_without_a_window :: proc(t: ^testing.T) {
 	testing.expect_value(t, info.version, APP_VERSION)
 	testing.expect_value(t, info.tagline, "")
 	testing.expect_value(t, info.licence, "MIT")
+	app.trial = {ready = true, status = {state = .Trial, days = 7}}
+	testing.expect(t, strings.contains(about_info(app).tagline, "Trial: 7 days left"))
+	app.trial.status = {state = .Expired}
+	testing.expect_value(t, about_info(app).tagline, "Trial expired\nAll features remain available after the trial ends.")
+	testing.expect_value(t, about_info(app).licence, "MIT")
 	testing.expect(t, info.on_whats_new != nil, "About has a built-in What's new action")
 	testing.expect_value(t, info.website_url, APP_WEBSITE_URL)
 	testing.expect_value(t, info.releases_url, APP_RELEASES_URL)

@@ -9,6 +9,7 @@ fmt :: #import "std:format"
 #import "trame:i18n"
 lucide :: #import "trame:lucide"
 markdown :: #import "trame:markdown"
+#import "trame:prefs_page"
 #import "trame:render"
 #import "trame:ui"
 
@@ -38,6 +39,7 @@ about_init :: proc(app: ^App) {
 }
 
 about_destroy :: proc(app: ^App) {
+	prefs_page.trial_end(&app.trial)
 	markdown.doc_destroy(&app.changelog_doc)
 }
 
@@ -59,6 +61,7 @@ about_diagnostics :: proc(app: ^App, allocator: Allocator = context.temp_allocat
 about_info :: proc(app: ^App) -> ui.About_Info {
 	return {
 		name         = APP_NAME,
+		tagline      = prefs_page.trial_text(&app.trial, explain = true),
 		version      = APP_VERSION,
 		licence      = APP_LICENCE,
 		copyright    = APP_COPYRIGHT,

@@ -1,5 +1,9 @@
 # socle: intent
 
+About shows a seven-day trial. The installer and the configuration editor never use its status.
+All features stay free under the MIT licence after expiry. Only interactive sessions with a persistent profile
+start the clock. Trame reads and updates it on workers so saving and closing remain independent of its status.
+
 socle is a control panel for a whole NixOS system, or for a person's Nix setup on any other system
 ([data/targets.md](data/targets.md)). It owns one configuration: it creates it from a template, changes it from forms,
 builds it, switches to it, and goes back to an earlier generation. It is also the installer of socle's own live images,
