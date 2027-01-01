@@ -1,0 +1,152 @@
+#module socle
+
+#import "base:target"
+#import "std:memory"
+#import "std:os"
+time :: #import "std:temporal"
+#import "trame:process"
+#import "trame:tasks"
+#import "trame:ui"
+
+draft_discard_busy :: proc(app: ^App) -> bool {
+	if app.discarding || app.discard_uncertain || app.loading || app.saving || app.evaluating || app.updating ||
+	app.templates.linking || apply_busy(app) do return true
+	#if target.OS == .Darwin { return home_busy(app) }
+	return false
+}
+
+draft_discard :: proc(app: ^App) {
+	if app.source == .Demo {
+		layer_destroy(&app.draft)
+		app.draft = layer_clone(app.committed)
+		draft_changed(app)
+		return
+	}
+	if draft_discard_busy(app) || app.draft_write_closed.load(.Acquire) do return
+	allocator := os.heap_allocator()
+	job := memory.new(Draft_Discard, allocator) or {
+		draft_discard_refused(app)
+		return
+	}
+	folder := clone_str(app.folder, allocator)
+	if folder == "" {
+		memory.free(job, allocator)
+		draft_discard_refused(app)
+		return
+	}
+	link  := ui.task_link(&app.main.state)
+	reply := ui.task_reply_reserve(link)
+	ui.task_link_release(link)
+	job^ = {.app, .folder, .reply, eval_due_ms = app.eval_due_ms}
+	app.loading, app.discarding = true, true
+	app.discard_restored        = false
+	app.discard_revision        = app.draft_revision
+	app.eval_due_ms = 0
+	eval_due_ms    := job.eval_due_ms
+	if reply == nil || !tasks.submit(&app.discard_worker, draft_discard_work, job) {
+		if reply != nil { ui.task_reply_release(reply) }
+		draft_discard_lost(job)
+		app.discarding, app.loading = false, false
+		app.eval_due_ms = eval_due_ms
+		draft_discard_refused(app)
+	}
+}
+
+// Only the accepted revision is covered by the Git result.
+draft_discard_needs_save :: proc(app: ^App) -> bool {
+	return !app.discard_restored || app.draft_revision != app.discard_revision
+}
+
+@(private = "file")
+Draft_Discard :: struct {
+	app: ^App,
+	folder, error: string,
+	reply:         ^ui.Task_Reply,
+	eval_due_ms:   f64,
+}
+
+@(private = "file")
+draft_discard_work :: proc(data: rawptr) {
+	job     := (^Draft_Discard)(data)
+	git     := Discard_Git {deadline = time.monotonic_advance(time.monotonic_now(), DISCARD_GIT_BOUND)}
+	problem := discard_restore(job.folder, &git)
+	job.app.discard_restored  = problem == ""
+	job.app.discard_uncertain = git.uncertain
+	job.error = clone_str(problem, os.heap_allocator())
+	_         = ui.task_reply_post(job.reply, draft_discard_done, job, draft_discard_lost)
+}
+
+@(private = "file")
+draft_discard_done :: proc(data: rawptr, _: u64) {
+	job := (^Draft_Discard)(data)
+	defer draft_discard_lost(job)
+	app := job.app
+	app.discarding, app.loading = false, false
+	app.save_pending = draft_discard_needs_save(app)
+	if app.discard_uncertain {
+		draft_save_failed(app, DISCARD_UNCONFIRMED)
+		host_settle(app)
+		return
+	}
+	if !app.discard_restored {
+		if app.draft_revision == app.discard_revision { app.eval_due_ms = job.eval_due_ms }
+		ui.announce(&app.announcer, .Bad, "Draft not discarded", job.error, stays = true)
+	} else if app.save_pending {
+		app.reload_after_discard = true
+	} else {
+		app.reload_after_discard = false
+		layer_destroy(&app.draft)
+		app.draft       = layer_clone(app.committed)
+		app.eval_due_ms = 0
+		load_start(app)
+		return
+	}
+	save_start(app)
+}
+
+@(private = "file")
+draft_discard_lost :: proc(data: rawptr) {
+	job       := (^Draft_Discard)(data)
+	allocator := os.heap_allocator()
+	free_str(job.folder, allocator)
+	free_str(job.error, allocator)
+	memory.free(job, allocator)
+}
+
+@(private = "file")
+draft_discard_refused :: proc(app: ^App) {
+	ui.announce(&app.announcer, .Bad, "Draft not discarded", "The discard task could not be started. Try again.")
+}
+
+// Leave time for Trame to stop the tree and for the final draft save under the close watchdog.
+@(private = "file") DISCARD_GIT_BOUND :: 3 * time.Second
+#if target.OS == .Darwin { @(private = "file") DISCARD_GIT_REAP :: time.Second }
+DISCARD_UNCONFIRMED :: "Socle could not confirm that Git stopped restoring the draft. Check the configuration folder."
+
+Discard_Git :: struct { deadline: time.Monotonic_Instant, uncertain: bool }
+
+discard_git :: proc(git: ^Discard_Git, command: []string, options: process.Run_Options, restore: bool = false) -> Ran {
+	if git == nil { return process.run(command, options, context.temp_allocator) }
+	timeout_message :: "Git did not respond before the discard deadline."
+	Wait :: struct { deadline: time.Monotonic_Instant, timed_out: bool }
+	wait := Wait {deadline = git.deadline}
+	result, settled := run_captured_tree(command, options,
+		proc(user: rawptr) -> bool { return time.monotonic_now() < (^Wait)(user).deadline },
+		proc(tree: ^process.Tree, user: rawptr) -> (process.Tree_End, bool) {
+			wait := (^Wait)(user)
+			if end, exited := process.tree_wait(tree, max(0, time.monotonic_diff(time.monotonic_now(), wait.deadline))); exited {
+				return end, true
+			}
+			wait.timed_out = true
+			#if target.OS == .Darwin {
+				// Darwin's tree_close reaps without recording the exit. Observe it first.
+				process.tree_kill(tree)
+				return process.tree_wait(tree, DISCARD_GIT_REAP)
+			} else {
+				return {}, false
+			}
+		}, &wait, timeout_message, accept_exit_during_close = true, capture_output = !restore, allocator = context.temp_allocator)
+	if restore && !settled { git.uncertain = true }
+	if wait.timed_out && !result.ok && result.stderr == "" { result.stderr = timeout_message }
+	return result
+}

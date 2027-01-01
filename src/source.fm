@@ -18,6 +18,7 @@ fmt :: #import "std:format"
 filepath :: #import "std:path"
 #import "std:slice"
 #import "std:strings"
+#import "std:sync"
 time :: #import "std:temporal"
 #import "std:text/strconv"
 #import "trame:ui"
@@ -75,8 +76,9 @@ Loaded :: struct {
 	pick:     bool, // no folder named: the target comes from what socle runs on
 	trusted:  bool,
 	revision: u64,
-	host:     string,
-	info:     ^Info,
+	draft_revision: u64,
+	host: string,
+	info: ^Info,
 	setup_templates:  collections.Array(Gallery_Entry),
 	draft, committed: string,
 	machine: string, // the machine's layer (socle/hosts/<host>.json): read only, its values shown as "this machine"
@@ -91,6 +93,7 @@ Loaded :: struct {
 // Reads the folder again (the whole of it: after an apply, an update, a start).
 load_start :: proc(app: ^App) {
 	if app.source == .Demo { demo_load(app); return }
+	if !draft_ready_to_load(app) do return
 	home_readiness_reset(app)
 	app.loading         = true
 	app.evaluating      = false
@@ -99,7 +102,8 @@ load_start :: proc(app: ^App) {
 	job := memory.new(Loaded) or_else nil
 	if job != nil {
 		job^ = {.app, host = clone_str(app.host), folder = clone_str(app.folder), target = app.target,
-			pick = !app.folder_named, trusted = app.home_trusted, revision = app.load_revision}
+			pick = !app.folder_named, trusted = app.home_trusted, revision = app.load_revision,
+			draft_revision = app.draft_revision}
 	}
 	submitted: bool
 	#if machine_target.OS == .Darwin {
@@ -185,33 +189,45 @@ load_done :: proc(data: rawptr, _: u64) {
 	}
 	home_readiness_reset(app)
 	app.loading = false
+	keep_draft := app.save_pending || app.saving || l.draft_revision != app.draft_revision
+	if keep_draft && app.folder != l.folder {
+		app.load = app.info != nil ? .Ready: .Failed
+		load_lost(l)
+		host_settle(app)
+		return
+	}
 	free_str(app.load_error)
 	app.load, app.load_error, l.why = l.state, l.why, ""
 	app.target = l.target
 	app.store_installed   = l.store_installed
 	app.home_lock_changed = l.lock_changed
 	app.home_generation   = l.home_generation
+	if app.folder != l.folder { app.save_pending = false }
 	free_str(app.folder)
 	app.folder, l.folder = l.folder, ""
 	if l.state == .Absent {
 		gallery_destroy(&app.setup_templates)
 		app.setup_templates, l.setup_templates = l.setup_templates, {}
 	}
-	#if machine_target.OS == .Darwin {
+	if !keep_draft {
 		free_str(app.eval_error)
-		app.eval_error = ""
-		home_clear_search(app)
+		free_str(app.save_error)
+		app.eval_error, app.save_error = "", ""
 	}
+	#if machine_target.OS == .Darwin { home_clear_search(app) }
 	if home_build_only(app) || l.info != nil || l.host == "" {
 		app_info_replace(app, l.info)
 		l.info = nil
 	}
 	if home_build_only(app) || l.host != "" { free_str(app.host); app.host, l.host = l.host, "" }
 	if l.state == .Ready || l.state == .Failed || l.state == .Nix_Missing {
-		layer_destroy(&app.draft)
+		if !keep_draft {
+			app.save_pending = false
+			layer_destroy(&app.draft)
+			app.draft, l.draft_layer = l.draft_layer, {}
+		}
 		layer_destroy(&app.committed)
 		comparison_cancel(&app.comparison)
-		app.draft, l.draft_layer         = l.draft_layer, {}
 		app.committed, l.committed_layer = l.committed_layer, {}
 		layer_destroy(&app.machine)
 		app.machine, l.machine_layer = l.machine_layer, {}
@@ -479,56 +495,90 @@ link_target :: proc(path: string) -> string {
 ////////////////////////////////
 // The draft, saved and evaluated
 
+draft_ready_to_load :: proc(app: ^App) -> bool {
+	if app.discarding || app.discard_uncertain do return false
+	if app.target != .Home || !(app.save_pending || app.saving) do return true
+	if !app.saving { save_start(app) }
+	if app.main.win != nil && app.saving {
+		ui.announce(&app.announcer, .Info, "Wait for Socle to save the draft", "Then open or reload the configuration again.")
+	}
+	return false
+}
+
 // The draft changed: its file is written at once (no Save button), the changes made again, and an evaluation asked
 // for a moment after the last change.
 draft_changed :: proc(app: ^App) {
 	comparison_cancel(&app.comparison)
 	changes_update(app)
-	if app.source != .Folder do return
+	if app.source != .Folder || app.draft_write_closed.load(.Acquire) do return
 	home_readiness_reset(app)
 	app.draft_revision += 1
 	#if machine_target.OS == .Darwin { home_requests_set_draft(app.home_requests, app.draft_revision) }
-	app.eval_due_ms = ui.now_ms() + EVAL_DELAY_MS
-	if app.saving { app.save_pending = true } else { save_start(app) }
+	app.eval_due_ms  = ui.now_ms() + EVAL_DELAY_MS
+	app.save_pending = true
+	if !app.saving && !app.discarding { save_start(app) }
 }
 
 EVAL_DELAY_MS :: 1200.0
 
-@(private = "file")
-Save :: struct { app: ^App, path: string, draft: Layer, error: os.Error }
+Save :: struct { app: ^App, path: string, draft: Layer, final: bool, error: os.Error }
 
 @(private = "file")
-save_job :: proc(app: ^App) -> ^Save {
-	return alloc_clone(Save {.app, path = clone_str(join(app.folder, "socle", "system.json")), draft = layer_snapshot(&app.draft)})
+save_job :: proc(app: ^App, final: bool = false) -> ^Save {
+	job  := memory.new(Save) or { return nil }
+	path := clone_str(join(app.folder, "socle", "system.json"))
+	if path == "" {
+		memory.free(job)
+		return nil
+	}
+	job^ = {.app, .path, draft = layer_snapshot(&app.draft), .final}
+	return job
 }
 
-// After the chores stop, the last queued save has run but its reply cannot start the newest draft.
-save_finish_pending :: proc(app: ^App) {
-	if !app.save_pending do return
-	app.save_pending = false
-	job := save_job(app)
-	save_work(job)
+// The pending draft or an unacknowledged save can be newer than the file.
+save_finish_pending :: proc(app: ^App, allocator: Allocator = context.temp_allocator) -> bool {
+	app.draft_write_closed.store(true, .Release)
+	if app.discard_uncertain {
+		_ = os.write_standard_error("socle: " + DISCARD_UNCONFIRMED + "\n")
+		return false
+	}
+	if app.source != .Folder || !(app.save_pending || app.saving) do return true
+	job := app.folder != "" ?save_job(app, final = true): nil
+	if job == nil {
+		_ = os.write_standard_error("socle: The draft save could not start. Check the configuration folder before trying again.\n")
+		return false
+	}
+	save_draft(job, allocator)
+	app.save_pending = job.error != .None
 	if job.error != .None {
-		_ = os.write_standard_error(fmt.temp("The draft could not be saved: {}\n", job.path))
+		_ = os.write_standard_error(fmt.temp("socle: Draft not saved. {}\n", draft_save_problem(job.path, job.error)))
 	}
 	save_lost(job)
+	return !app.save_pending
 }
 
-@(private = "file")
 save_start :: proc(app: ^App) {
+	if app.discarding || app.discard_uncertain || app.draft_write_closed.load(.Acquire) do return
 	app.saving = true
 	job       := save_job(app)
-	if !ui.task(&app.main.state, save_work, save_done, job, save_lost) {
-		app.saving      = false
-		app.eval_due_ms = 0
-		free_str(app.eval_error)
-		app.eval_error = clone_str("The draft could not be saved.")
+	if job != nil && ui.task(&app.main.state, save_work, save_done, job, save_lost) {
+		app.save_pending = false
+	} else {
+		app.saving = false
+		draft_save_failed(app, "The save task could not start. Edit the draft to try again.")
 	}
 }
 
 @(private = "file")
 save_work :: proc(data: rawptr) {
-	s := (^Save)(data)
+	save_draft((^Save)(data), context.temp_allocator)
+}
+
+@(private = "file")
+save_draft :: proc(s: ^Save, allocator: Allocator) {
+	if !s.final && s.app.draft_write_closed.load(.Acquire) do return
+	text := layer_text(s.draft, allocator)
+	if text == "" { s.error = .Invalid_File; return }
 	// A unique directory keeps the write on the same filesystem and away from any existing temporary file.
 	parent := filepath.parent(s.path)
 	#if machine_target.OS == .Darwin {
@@ -539,9 +589,16 @@ save_work :: proc(data: rawptr) {
 	if error != .None { s.error = error; return }
 	defer _ = os.remove_all(dir)
 	temporary := join(dir, "system.json")
-	text      := layer_text(s.draft, context.temp_allocator)
 	s.error    = os.write_entire_file(temporary, transmute([]u8) text)
-	if s.error == .None { s.error = os.rename(temporary, s.path) }
+	if s.error == .None { s.error = save_replace(s, temporary) }
+}
+
+save_replace :: proc(s: ^Save, temporary: string) -> os.Error {
+	// Serialize only the commit. An old worker can prepare its file without holding up close.
+	sync.mutex_lock(&s.app.draft_replace_lock)
+	defer sync.mutex_unlock(&s.app.draft_replace_lock)
+	if !s.final && s.app.draft_write_closed.load(.Acquire) do return .None
+	return os.rename(temporary, s.path)
 }
 
 @(private = "file")
@@ -550,15 +607,36 @@ save_done :: proc(data: rawptr, _: u64) {
 	app       := s.app
 	app.saving = false
 	if app.save_pending {
-		app.save_pending = false
 		save_start(app)
 	} else if s.error != .None {
-		app.eval_due_ms = 0
-		free_str(app.eval_error)
-		app.eval_error = fmt.to_string("The draft could not be saved: {}", s.path)
+		draft_save_failed(app, draft_save_problem(s.path, s.error))
+	} else {
+		if app.save_error != "" {
+			free_str(app.save_error)
+			app.save_error = ""
+			if app.eval_due_ms == 0 { app.eval_due_ms = ui.now_ms() + EVAL_DELAY_MS }
+		}
+		if app.reload_after_discard {
+			app.reload_after_discard = false
+			load_start(app)
+		}
 	}
 	save_lost(s)
 	host_settle(app)
+}
+
+@(private = "file")
+draft_save_problem :: proc(path: string, error: os.Error) -> string {
+	if error == .Invalid_File { return fmt.temp("Socle could not prepare {} for writing. Review your draft and try again.", path) }
+	return fmt.temp("{}: {}. Check the file and its parent folder before trying again.", path, os.error_string(error))
+}
+
+draft_save_failed :: proc(app: ^App, problem: string) {
+	app.save_pending = true
+	app.eval_due_ms  = 0
+	free_str(app.save_error)
+	app.save_error = clone_str(problem)
+	if app.main.win != nil { ui.announce(&app.announcer, .Bad, "Draft not saved", app.save_error, stays = true) }
 }
 
 @(private = "file")
@@ -572,7 +650,7 @@ save_lost :: proc(data: rawptr) {
 // The evaluator (README.md, "State machines"): one evaluation at a time; a newer draft makes one more after it. Its
 // result replaces the info and says whether the draft is valid. Called before each build.
 evaluator_step :: proc(app: ^App) {
-	if app.source != .Folder || app.eval_due_ms == 0 || app.load != .Ready || app.saving do return
+	if app.source != .Folder || app.eval_due_ms == 0 || app.load != .Ready || app.saving || app.save_pending || app.discarding do return
 	if home_build_only(app) && (!app.home_trusted || app.loading || app.updating || app.templates.linking) do return
 	if now := ui.now_ms(); now < app.eval_due_ms {
 		ui.wake_within(&app.main.state, int(app.eval_due_ms - now) + 5)
@@ -658,6 +736,7 @@ eval_lost :: proc(data: rawptr) {
 
 // Moves the folder's sources forward (nix flake update): the lock changes like any draft, and the review shows it.
 updates_start :: proc(app: ^App) {
+	if app.discarding do return
 	#if machine_target.OS == .Darwin {
 		if app.load != .Ready || home_busy(app) do return
 	}

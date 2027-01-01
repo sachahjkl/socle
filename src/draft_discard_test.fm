@@ -1,0 +1,201 @@
+#module socle
+
+#import "base:target"
+#import "std:os"
+#import "std:sync"
+#import "std:testing"
+#import "std:threads"
+#import "trame:base"
+#import "trame:config"
+#import "trame:platform"
+#import "trame:tasks"
+#import "trame:testkit"
+#import "trame:ui"
+
+#if target.OS != .Darwin {
+	@(test)
+	desktop_discard_close_respects_the_recorded_draft :: proc(test: ^testing.T) {
+		run_headless_fixture(test, "desktop_discard_close_respects_the_recorded_draft", proc(test: ^testing.T) {
+				check_desktop_discard_close(test, .Restored)
+			})
+	}
+
+	@(test)
+	desktop_discard_close_saves_the_last_draft_if_git_refuses :: proc(test: ^testing.T) {
+		run_headless_fixture(test, "desktop_discard_close_saves_the_last_draft_if_git_refuses", proc(test: ^testing.T) {
+				check_desktop_discard_close(test, .Refused)
+			})
+	}
+
+	@(test)
+	desktop_discard_close_saves_an_edit_after_admission :: proc(test: ^testing.T) {
+		run_headless_fixture(test, "desktop_discard_close_saves_an_edit_after_admission", proc(test: ^testing.T) {
+				check_desktop_discard_close(test, .Edited)
+			})
+	}
+
+	@(test)
+	desktop_discard_retries_a_failed_save_and_rearms_evaluation :: proc(test: ^testing.T) {
+		run_headless_fixture(test, "desktop_discard_retries_a_failed_save_and_rearms_evaluation", proc(test: ^testing.T) {
+				check_desktop_discard_close(test, .Retry_Save)
+			})
+	}
+
+	@(private = "file")
+	Desktop_Discard_Case :: enum { Restored, Refused, Edited, Retry_Save, Hanging_Git }
+
+	@(private = "file")
+	check_desktop_discard_close :: proc(test: ^testing.T, scenario: Desktop_Discard_Case) {
+		folder := update_preference_fixture(test)
+		if folder == "" do return
+		defer _ = os.remove_all(folder)
+		if !write_home_fixture(test, folder, locked = true) do return
+		path := join(folder, FIXTURE_LAYER)
+		if scenario == .Restored {
+			// A save would reformat these bytes even if it wrote the same values.
+			unformatted :: "{\"socle\":1,\"values\":{}}\n"
+			if !testing.expect_value(test, os.write_entire_file(path, transmute([]u8) unformatted), os.Error.None) do return
+			if !testing.expect_value(test, home_record(folder, "fixture"), "") do return
+		}
+		recorded := read_text(path, context.temp_allocator)
+		inputs   := join(folder, "socle", INPUTS_FILE)
+		recorded_inputs := read_text(inputs, context.temp_allocator)
+		previous :: "{\"draft\":\"older\"}\n"
+		if !testing.expect_value(test, os.write_entire_file(path, transmute([]u8) previous), os.Error.None) do return
+		if scenario == .Refused || scenario == .Retry_Save {
+			// A lock refuses the real Git update to the index and worktree.
+			lock := join(folder, ".git", "index.lock")
+			if !testing.expect_value(test, os.write_entire_file(lock, {}), os.Error.None) do return
+		}
+
+		app := open({args = {"--demo"}, headless = true})
+		if !testing.expect(test, app != nil) do return
+		defer if app != nil { _ = close(app) }
+		app.source, app.target = .Folder, .System
+		free_str(app.folder)
+		app.folder = clone_str(folder)
+		layer_destroy(&app.draft)
+		layer_destroy(&app.committed)
+		app.draft, app.committed = layer_parse(FIXTURE_PENDING_LAYER), layer_parse(recorded)
+		app.save_pending         = true
+		latest     := layer_text(app.draft, context.temp_allocator)
+		preference := join(folder, "app-updates.txt")
+		app_updates_load_preferences(&app.app_updates, preference)
+		_ = config.set_bool(&app.app_updates.prefs, APP_UPDATE_AUTO, true)
+
+		if scenario == .Retry_Save {
+			// A directory at the draft path refuses the first real rename.
+			if !testing.expect(test, os.remove(path) == .None && os.make_directory(path) == .None) do return
+			app.eval_error  = clone_str("Previous evaluation error")
+			app.eval_due_ms = ui.now_ms() + EVAL_DELAY_MS
+			save_start(app)
+			if !testing.expect(test, wait_discard_test_pool(ui.chores_running())) do return
+			ui.use(&app.main.state)
+			_ = ui.drain_posts(&app.main.state)
+			if !testing.expect(test, app.save_error != "" && app.save_pending && app.eval_due_ms == 0) do return
+			if !testing.expect(test, os.remove(path) == .None) do return
+		}
+
+		watch := Discard_Test_Watch {.path, .latest, .preference, pool = ui.chores_running(),
+			git_ready = join(folder, ".git", "discard-ready")}
+		watcher: ^threads.Thread
+		defer if watcher != nil { threads.join(watcher); threads.destroy(watcher) }
+		if scenario == .Hanging_Git {
+			// A required smudge filter holds the real checkout in the mutating Git command.
+			filter :: "printf ready > .git/discard-ready; exec cat .git/discard-gate"
+			attributes :: "socle/system.json filter=socle-delay\n"
+			if !testing.expect_value(test, os.write_entire_file(join(folder, ".git", "info", "attributes"), transmute([]u8) attributes), os.Error.None) do return
+			if !testing.expect(test, run({ "git", "config", "filter.socle-delay.smudge", filter }, dir = folder, allocator = context.temp_allocator).ok &&
+				run({"git", "config", "filter.socle-delay.required", "true"}, dir = folder, allocator = context.temp_allocator).ok &&
+				run({"mkfifo", join(folder, ".git", "discard-gate")}, allocator = context.temp_allocator).ok) do return
+			watcher = threads.create_and_start_with_poly_data(&watch, watch_discard_close)
+			if !testing.expect(test, watcher != nil && sync.sema_wait_with_timeout(&watch.entered, UPDATE_TEST_BOUND)) do return
+
+			for _ in 0..<watch.pool.o.submission_capacity {
+				if !testing.expect(test, ui.chore_submit(proc(_: rawptr) {}, nil)) do return
+			}
+
+			if !testing.expect_value(test, tasks.try_submit(watch.pool, proc(_: rawptr) {}, nil), tasks.Submit_Result.Full) do return
+		}
+
+		before := base.blocking_count_here()
+		draft_discard(app)
+		if !testing.expect(test, app.discarding) do return
+		testing.expect_value(test, base.blocking_count_here(), before)
+		if scenario == .Edited {
+			layer_destroy(&app.draft)
+			app.draft = layer_parse("{\"draft\":\"after discard\"}")
+			draft_changed(app)
+			latest = layer_text(app.draft, context.temp_allocator)
+		}
+		if scenario == .Restored {
+			// Wait for Git without delivering the interface reply. Closing still has to read the result.
+			if !testing.expect(test, wait_discard_test_pool(&app.discard_worker)) do return
+		} else if scenario == .Retry_Save {
+			if !testing.expect(test, wait_discard_test_pool(&app.discard_worker)) do return
+			_ = ui.drain_posts(&app.main.state)
+			if !testing.expect(test, wait_discard_test_pool(ui.chores_running())) do return
+			_ = ui.drain_posts(&app.main.state)
+			testing.expect(test, !app.saving && !app.save_pending && app.save_error == "" && app.eval_due_ms > 0)
+			testing.expect_value(test, app.eval_error, "Previous evaluation error")
+		}
+		relaunched := false
+		result     := close(app, record_test_relaunch, &relaunched)
+		app         = nil
+		testing.expect_value(test, result, App_Exit.Closed)
+		testing.expect(test, relaunched)
+		testing.expect_value(test, read_text(path, context.temp_allocator), scenario == .Restored ?recorded: latest)
+		testing.expect_value(test, read_text(inputs, context.temp_allocator), recorded_inputs)
+		update_preference_expect(test, preference, .Enabled)
+		if watcher != nil {
+			threads.join(watcher)
+			threads.destroy(watcher)
+			watcher = nil
+			testing.expect(test, watch.preference_before_git, "The preference reached disk while Git still held the discard.")
+			testing.expect(test, watch.draft_before_drain, "The draft reached disk while the ordinary queue was still full.")
+		}
+	}
+
+	@(private = "file")
+	wait_discard_test_pool :: proc(pool: ^tasks.Pool) -> bool {
+		Wait :: struct { pool: ^tasks.Pool, joined: bool }
+		wait := Wait {.pool}
+		return platform.run_shutdown(proc(data: rawptr) {
+				wait       := (^Wait)(data)
+				wait.joined = tasks.wait_rest(wait.pool, UPDATE_TEST_BOUND)
+			}, &wait, SHUTDOWN_BOUND) && wait.joined
+	}
+
+	@(private = "file")
+	Discard_Test_Watch :: struct {
+		pool: ^tasks.Pool,
+		path, latest, preference, git_ready: string,
+		entered: sync.Sema,
+		preference_before_git, draft_before_drain: bool,
+	}
+
+	@(private = "file")
+	watch_discard_close :: proc(watch: ^Discard_Test_Watch) {
+		sync.mutex_lock(&watch.pool.lock)
+		defer sync.mutex_unlock(&watch.pool.lock)
+		sync.sema_post(&watch.entered)
+		// Hold admission until both close saves have had a chance to run without the ordinary queue.
+		watch.preference_before_git = testkit.await(watch, proc(watch: ^Discard_Test_Watch) -> bool {
+				return os.is_file(watch.git_ready) && os.is_file(watch.preference)
+			}, UPDATE_TEST_BOUND) && read_text(watch.path, context.temp_allocator) != watch.latest
+		watch.draft_before_drain = testkit.await(watch, proc(watch: ^Discard_Test_Watch) -> bool {
+				text := read_text(watch.path)
+				defer free_str(text)
+				return text == watch.latest
+			}, UPDATE_TEST_BOUND)
+	}
+}
+
+#if target.OS == .Linux {
+	@(test)
+	desktop_discard_close_bounds_git_with_a_saturated_chore_queue :: proc(test: ^testing.T) {
+		run_headless_fixture(test, "desktop_discard_close_bounds_git_with_a_saturated_chore_queue", proc(test: ^testing.T) {
+				check_desktop_discard_close(test, .Hanging_Git)
+			})
+	}
+}

@@ -1,0 +1,170 @@
+#module socle
+
+fmt :: #import "std:format"
+#import "std:memory"
+#import "std:os"
+#import "std:sync"
+#import "trame:config"
+#import "trame:platform"
+#import "trame:prefs_page"
+#import "trame:tasks"
+
+APP_UPDATE_AUTO :: prefs_page.UPDATE_AUTO_PREF
+
+@(private = "file")
+APP_UPDATE_AUTO_DEFINITION :: ([]config.Def {{name = APP_UPDATE_AUTO, title = "Install Socle updates automatically", kind = .Bool}})
+
+App_Update_Choice :: enum u8 { Idle, Absent, Disabled, Enabled, Closed }
+
+App_Updates :: struct {
+	prefs:      config.Prefs,
+	page:       prefs_page.Page,
+	updates:    prefs_page.Updates,
+	window:     Atomic(^platform.Window),
+	chores:     ^tasks.Pool,
+	prefs_path: string,
+	auto_ref:   config.Ref,
+	offered_version: u64,
+	pending:         Atomic(App_Update_Choice),
+	confirmed:       App_Update_Choice,
+	write_uncertain: bool,
+	save_lock:       sync.Mutex,
+	save_active, save_failed: Atomic(bool),
+	executable:     string,
+	window_options: Window_Options,
+	restart:        bool,
+}
+
+app_updates_load_preferences :: proc(settings: ^App_Updates, path: string) {
+	settings.prefs = config.prefs_make(os.heap_allocator())
+	config.register(&settings.prefs, APP_UPDATE_AUTO_DEFINITION)
+	settings.auto_ref   = config.ref_of(&settings.prefs, APP_UPDATE_AUTO)
+	settings.prefs_path = clone_str(path, os.heap_allocator())
+	stored := config.prefs_make(context.temp_allocator)
+	defer config.prefs_destroy(&stored)
+	if _, ok := app_updates_read_preferences(&stored, settings.prefs_path); ok {
+		settings.confirmed = app_updates_preference(&stored)
+		if settings.confirmed != .Absent {
+			_ = config.set_bool(&settings.prefs, APP_UPDATE_AUTO, settings.confirmed == .Enabled)
+		}
+	}
+	settings.offered_version = settings.prefs.user_version
+}
+
+app_updates_preference :: proc(prefs: ^config.Prefs) -> App_Update_Choice {
+	return app_updates_choice(config.entry(prefs, config.ref_of(prefs, APP_UPDATE_AUTO)))
+}
+
+@(private = "file")
+app_updates_choice :: proc(entry: ^config.Entry) -> App_Update_Choice {
+	if entry.source != .User do return .Absent
+	return entry.value.b ? .Enabled: .Disabled
+}
+
+@(private = "file")
+app_updates_read_preferences :: proc(prefs: ^config.Prefs, path: string) -> (present, ok: bool) {
+	config.register(prefs, APP_UPDATE_AUTO_DEFINITION)
+	info, error := os.lstat(path, context.temp_allocator)
+	if error == .Not_Found do return false, true
+	if error != .None || info.type != .Regular do return false, false
+	data := os.read_entire_file(path, context.temp_allocator) or { return false, false }
+	if len(data) == 0 do return false, false
+	_, problems := config.load_text(prefs, string(data), .User, path)
+	return true, problems.count == 0
+}
+
+app_updates_save_preference :: proc(settings: ^App_Updates, choice: App_Update_Choice,
+	save: proc(prefs: ^config.Prefs, path: string, loc: Source_Place) -> bool = config.save_user, loc := #caller_location) -> bool {
+	if choice == settings.confirmed && !settings.write_uncertain do return true
+	stored := config.prefs_make(context.temp_allocator)
+	defer config.prefs_destroy(&stored)
+	present := app_updates_read_preferences(&stored, settings.prefs_path) or { return false }
+	// A failed sync can follow a replacement. A visible value alone does not confirm that write.
+	if (!present && choice == .Absent) || (!settings.write_uncertain && app_updates_preference(&stored) == choice) {
+		settings.confirmed       = choice
+		settings.write_uncertain = false
+		return true
+	}
+	edit := choice == .Absent ?config.reset(&stored, APP_UPDATE_AUTO): config.set_bool(&stored, APP_UPDATE_AUTO, choice == .Enabled)
+	if edit != .None do return false
+	saved := save(&stored, settings.prefs_path, loc)
+	settings.write_uncertain = !saved
+	if saved { settings.confirmed = choice }
+	return saved
+}
+
+app_updates_take_preference :: proc(settings: ^App_Updates) -> App_Update_Choice {
+	for {
+		choice := settings.pending.load(.Acquire)
+		if choice == .Idle || choice == .Closed do return .Idle
+		_, taken := settings.pending.compare_exchange(choice, .Idle, .Acq_Rel, .Acquire)
+		if taken do return choice
+	}
+}
+
+@(private = "file")
+app_updates_write_pending :: proc(data: rawptr) {
+	settings := (^App_Updates)(data)
+	sync.mutex_lock(&settings.save_lock)
+	if choice := app_updates_take_preference(settings); choice != .Idle {
+		settings.save_failed.store(!app_updates_save_preference(settings, choice), .Release)
+	}
+	sync.mutex_unlock(&settings.save_lock)
+	settings.save_active.store(false, .Release)
+	if window := settings.window.load(.Acquire); window != nil { platform.wake(window) }
+}
+
+@(nonblocking)
+app_updates_submit_preference :: proc(settings: ^App_Updates) -> bool #no_alloc {
+	if app_updates_closed(settings) do return true
+	if version := settings.prefs.user_version; version != settings.offered_version {
+		settings.offered_version = version
+		settings.pending.store(app_updates_choice(config.entry(&settings.prefs, settings.auto_ref)), .Release)
+	}
+	if settings.save_active.load(.Acquire) do return true
+	choice := settings.pending.load(.Acquire)
+	if choice == .Idle do return true
+	if choice == settings.confirmed && !settings.write_uncertain {
+		settings.pending.store(.Idle, .Release)
+		return true
+	}
+
+	settings.save_active.store(true, .Release)
+	if tasks.submit(settings.chores, app_updates_write_pending, settings) do return true
+	// The attempted edit remains in the UI for the closing save. Do not retry every frame.
+	settings.pending.store(.Idle, .Release)
+	settings.save_active.store(false, .Release)
+	return false
+}
+
+@(nonblocking)
+app_updates_closed :: proc(settings: ^App_Updates) -> bool { return settings.pending.load(.Acquire) == .Closed }
+
+@(nonblocking)
+app_updates_close_admission :: proc(settings: ^App_Updates) {
+	if settings.prefs_path == "" do return
+	settings.pending.store(.Closed, .Release)
+	settings.window.store(nil, .Release)
+}
+
+app_updates_save_on_close :: proc(settings: ^App_Updates) -> bool {
+	if settings.prefs_path == "" do return true
+	// Only a preference already claimed by a worker can delay the final preference.
+	sync.mutex_lock(&settings.save_lock)
+	defer sync.mutex_unlock(&settings.save_lock)
+	// A failed startup read leaves the choice unknown. A fresh registry with no edits does not write it back.
+	if settings.confirmed == .Idle && settings.prefs.user_version == 0 do return true
+	if app_updates_save_preference(settings, app_updates_preference(&settings.prefs)) do return true
+	_ = os.write_standard_error(fmt.temp("socle: App update setting not saved. Check {} and its parent folder before trying again.\n", settings.prefs_path))
+	return false
+}
+
+app_updates_finish :: proc(settings: ^App_Updates) {
+	if settings.prefs_path == "" do return
+	assert(!settings.save_active.load(.Acquire), "The chores must drain before freeing app update settings.")
+	prefs_page.destroy(&settings.page)
+	config.prefs_destroy(&settings.prefs)
+	memory.free(settings.executable, os.heap_allocator())
+	free_str(settings.prefs_path, os.heap_allocator())
+	settings.executable, settings.prefs_path = "", ""
+}

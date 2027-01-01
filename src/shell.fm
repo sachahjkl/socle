@@ -8,8 +8,6 @@
 #import "std:collections"
 fmt :: #import "std:format"
 #import "std:math"
-#import "std:memory"
-#import "std:os"
 #import "std:strings"
 host :: #import "trame:host"
 lucide :: #import "trame:lucide"
@@ -118,7 +116,6 @@ build :: proc(h: ^host.Host, size: host.Vec2) {
 	// (in the build: what moves with the clock asks for its frames and its wakes here)
 	apply_step(app)
 	evaluator_step(app)
-	#if target.OS == .Darwin { app_updates_follow(app) }
 	if _, ended := ui.view_ended(ui.state_views(&app.main.state), COMPARISON_VIEW); ended {
 		comparison_cancel(&app.comparison)
 	}
@@ -180,6 +177,7 @@ build :: proc(h: ^host.Host, size: host.Vec2) {
 		}
 	}
 	about_modal_build(app)
+	#if target.OS == .Darwin { app_updates_follow(app) }
 	ui.set_toast_area({{0, ui.dense(em * 2.8)}, {size.x, size.y - ui.dense(em * 3.6)}})
 }
 
@@ -335,9 +333,10 @@ sidebar :: proc(app: ^App, em: f32) {
 // place that says that changes wait (window.md).
 @(private = "file")
 changes_bar :: proc(app: ^App, em: f32) {
-	stage      := app.apply.stage
-	build_only := home_build_only(app)
-	if app.changes.count == 0 && stage == .Idle && app.eval_error == "" && !build_only do return
+	stage         := app.apply.stage
+	build_only    := home_build_only(app)
+	draft_problem := app.save_error != "" || app.eval_error != ""
+	if app.changes.count == 0 && stage == .Idle && !draft_problem && !build_only do return
 	ui.next({width = ui.fill(), height = ui.px(ui.dense(em * 3.4)), axis = .X, cross = .Center, radius = 0})
 	if ui.row(.Center, { .Draw_Background, .Draw_Side_Top }, "###changes_bar") {
 		ui.spacer(ui.px(em * 1.6))
@@ -364,7 +363,7 @@ changes_bar :: proc(app: ^App, em: f32) {
 			ui.button("###changes_busy", "Freeing space", o = {face = ui.Button_Face.Ghost, busy = true})
 			ui.spacer(ui.fill())
 		case .Idle:
-			if app.eval_error != "" {
+			if draft_problem {
 				ui.dot("###changes_dot", em * 0.55, .Danger)
 			} else {
 				ui.dot("###changes_dot", em * 0.55, .Primary)
@@ -375,11 +374,12 @@ changes_bar :: proc(app: ^App, em: f32) {
 			if app.evaluating {
 				ui.spacer(ui.px(em * 0.9))
 				ui.button("###changes_checking", "Checking", o = {face = ui.Button_Face.Ghost, busy = true, size = .Small})
-			} else if app.eval_error != "" {
+			} else if draft_problem {
 				ui.spacer(ui.px(em * 0.9))
 				if ui.tags("weak") {
 					ui.next({width = ui.text_size(0, 0), height = ui.pct(1), text_pad = 0})
-					ui.label("Check failed. See review.###changes_invalid")
+					message := app.save_error != "" ?"Draft not saved. See review.###changes_invalid": "Check failed. See review.###changes_invalid"
+					ui.label(message)
 				}
 			}
 			ui.spacer(ui.fill())
@@ -389,42 +389,14 @@ changes_bar :: proc(app: ^App, em: f32) {
 				ui.spacer(ui.px(em * 0.5))
 			}
 			if !build_only || app.changes.count > 0 {
-				discard_disabled := false
-				#if target.OS == .Darwin { discard_disabled = home_busy(app) }
-				if ui.button("changes_discard", "Discard", o = { face = ui.Button_Face.Ghost, disabled = discard_disabled }).clicked { draft_discard(app) }
+				if ui.button("changes_discard", "Discard", o = { face = .Ghost, busy = app.discarding, disabled = draft_discard_busy(app) }).clicked { draft_discard(app) }
 				ui.spacer(ui.px(em * 0.5))
 			}
-			disabled := build_only ? (app.load != .Ready || app.loading || app.updating || app.templates.linking): app.changes.count == 0
+			disabled := app.discarding || (build_only ? (app.load != .Ready || app.loading || app.updating || app.templates.linking): app.changes.count == 0)
 			if ui.button("changes_review", build_only ?"Review and build": "Review and apply", lucide.ARROW_RIGHT, { intent = .Primary, .disabled }).clicked { review_open(app) }
 		}
 		ui.spacer(ui.px(em * 1.2))
 	}
-}
-
-// The draft brought back to the committed layer, and the lock to the committed one.
-draft_discard :: proc(app: ^App) {
-	#if target.OS == .Darwin {
-		if home_build_only(app) { discard_start(app); return }
-	}
-	layer_destroy(&app.draft)
-	app.draft = layer_clone(app.committed)
-	draft_changed(app)
-	if app.source != .Folder do return
-	// (socle's own files of the folder as its last commit has them: a template's link, the sources moved forward)
-	Discard :: struct { app: ^App, folder: string }
-	ui.task(&app.main.state, proc(d: rawptr) {
-			x := (^Discard)(d)
-			// (system.json too, before the folder is read again: the draft's save may not have ended, and both hold the
-			// commit's values)
-			_       = run({"git", "-C", x.folder, "checkout", "HEAD", "--", "flake.nix", "flake.lock", "socle/system.json"}, allocator = context.temp_allocator)
-			inputs := join(x.folder, "socle", INPUTS_FILE)
-			if !run({ "git", "-C", x.folder, "checkout", "HEAD", "--", "socle/inputs.json" }, allocator = context.temp_allocator).ok { _ = os.remove(inputs) }
-		}, proc(d: rawptr, _: u64) {
-			x := (^Discard)(d)
-			load_start(x.app)
-			free_str(x.folder)
-			memory.free(x)
-		}, alloc_clone(Discard { .app, folder = clone_str(app.folder) }), proc(d: rawptr) { memory.free((^Discard)(d)) })
 }
 
 // The build's lines unfolded above the bar, or folded.

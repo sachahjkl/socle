@@ -6,7 +6,6 @@ host :: #import "trame:host"
 #import "std:memory"
 #import "std:os"
 filepath :: #import "std:path"
-time :: #import "std:temporal"
 #import "trame:platform"
 #import "trame:ui"
 lucide :: #import "trame:lucide"
@@ -88,70 +87,53 @@ home_open_folder :: proc(app: ^App, choose_file: bool = false) {
 		}, app)
 }
 
-// Allow time for child cleanup, native completions and final writes. A stuck worker cannot hold the process open.
-@(private = "file")
-HOME_SHUTDOWN_BOUND :: 10 * time.Second
-
-window_discard_prepared :: proc(server: ^^devtools.Server, app: ^App = nil) -> bool {
-	devtools.stop_begin(server^)
-	Discard :: struct { server: ^devtools.Server, app: ^App }
-	discard := Discard {server^, .app}
-	if !platform.run_shutdown(proc(data: rawptr) {
-			discard := (^Discard)(data)
-			devtools.stop_finish(discard.server)
-			if discard.app != nil { app_updates_stop(discard.app) }
-			stopped := ui.chores_stop(bound = 0)
-			assert(stopped, "The shutdown worker did not join the chores.")
-		}, &discard, HOME_SHUTDOWN_BOUND) do return false
-	server^ = nil
-	return true
-}
-
-home_close :: proc(app: ^App, run_shutdown: proc(work: proc(data: rawptr), data: rawptr, bound: time.Duration) -> bool = platform.run_shutdown) -> bool {
+home_close :: proc(app: ^App, run_shutdown: Shutdown_Run) -> App_Exit {
+	comparison_cancel(&app.comparison)
 	state := &app.main.state
 	devtools.stop_begin(app.devtools, state)
-	home_requests_close(app.home_requests, state)
-	platform.darwin_close_panels(app.main.win)
-	// No AppKit panel or direct post producer can deliver to the closed owner after the drain.
+	home_requests_close(app.home_requests)
 	Shutdown :: struct {
 		app:       ^App,
 		requests:  ^Home_Requests,
 		storage:   ui.Storage_Close,
 		allocator: Allocator,
+		saved:     bool,
 	}
 	shutdown         := Shutdown {.app, requests = app.home_requests, allocator = context.allocator}
 	app.home_requests = nil
-	ui.file_pickers_destroy_begin(state, &shutdown.storage)
+	// Preserve open views and keep their storage drain off the interface thread.
 	ui.views_destroy_begin(ui.state_views(state), &shutdown.storage)
+	if app.main.win != nil { host.host_close_begin(&app.main) }
 	if !run_shutdown(proc(data: rawptr) {
 			shutdown := (^Shutdown)(data)
 			app      := shutdown.app
 			worker_context := context
 			worker_context.allocator = shutdown.allocator
-			context = worker_context
+			context        = worker_context
+			shutdown.saved = shutdown_save_pending(app)
+			app_updates_stop(&app.app_updates)
 			devtools.stop_finish(app.devtools)
 			app.devtools = nil
-			app_updates_stop(app)
 			home_nix_join(shutdown.requests)
 			home_requests_release(shutdown.requests)
-			// The platform watchdog owns the deadline. Do not return while a chore can still use app data.
-			stopped := ui.chores_stop(bound = 0)
+			// Preference jobs still borrow app data. The platform watchdog bounds the drain.
+			stopped := ui.chores_stop(bound = SHUTDOWN_CHORES_BOUND)
 			assert(stopped, "The shutdown worker did not join the chores.")
-			discarded := ui.post_discard_closed(&app.main.state)
-			assert(discarded, "The shutdown worker requires a closed post queue.")
-		}, &shutdown, HOME_SHUTDOWN_BOUND) do return false
+			host.host_close_wait(&app.main)
+		}, &shutdown, SHUTDOWN_INHERIT_DEADLINE) do return .Worker_Refused
 
 	release_window_assets(app)
-	host.host_close(&app.main)
-	return run_shutdown(proc(data: rawptr) {
+	host.host_close_finish(&app.main)
+	if !run_shutdown(proc(data: rawptr) {
 			shutdown := (^Shutdown)(data)
-			save_finish_pending(shutdown.app)
 			ui.storage_close_finish(&shutdown.storage)
-		}, &shutdown, HOME_SHUTDOWN_BOUND)
+			app_updates_finish(&shutdown.app.app_updates)
+		}, &shutdown, SHUTDOWN_INHERIT_DEADLINE) do return .Worker_Refused
+	return shutdown.saved ? .Closed: .Save_Failed
 }
 
 home_select :: proc(app: ^App, folder: string) {
-	if home_busy(app) do return
+	if home_busy(app) || !draft_ready_to_load(app) do return
 	// Other workers own their path arguments. Discard the previous home's result and trust.
 	path := clone_str(folder)
 	free_str(app.folder)

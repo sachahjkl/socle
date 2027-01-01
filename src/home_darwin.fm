@@ -2,7 +2,6 @@
 
 #import "std:collections"
 fmt :: #import "std:format"
-#import "std:memory"
 #import "std:os"
 filepath :: #import "std:path"
 #import "std:strings"
@@ -219,7 +218,7 @@ managed_flake :: proc(folder: string) -> string {
 	return ""
 }
 
-load_folder :: proc(load: ^Loaded) -> bool {
+load_folder :: proc(load: ^Loaded, discard: ^Discard_Git = nil) -> bool {
 	load.target = .Home
 	free_str(load.host)
 	load.host = ""
@@ -299,7 +298,7 @@ load_folder :: proc(load: ^Loaded) -> bool {
 	}
 	if load.requests != nil && !home_requests_load_current(load.requests, load.revision) do return false
 	tracked := home_draft_git(folder, {"ls-files", "--error-unmatch", "--", "flake.nix", "flake.lock",
-			"socle/" + INPUTS_FILE, "socle/system.json", fmt.temp("socle/homes/{}.json", name)})
+			"socle/" + INPUTS_FILE, "socle/system.json", fmt.temp("socle/homes/{}.json", name)}, discard)
 	if !tracked.ok {
 		load.why = clone_str("Git could not read the managed files. Check that Git is installed and the generated files are tracked.")
 		return false
@@ -347,49 +346,19 @@ home_write_new :: proc(folder, template, user, home, hostname: string, inputs: [
 	return ""
 }
 
-// Wait for saves and evaluation before restoring the recorded draft.
-discard_start :: proc(app: ^App) {
-	if home_busy(app) do return
-	Discard :: struct { app: ^App, folder, error: string, eval_due_ms: f64 }
-	lost :: proc(data: rawptr) {
-		job := (^Discard)(data)
-		free_str(job.folder); free_str(job.error); memory.free(job)
+discard_restore :: proc(folder: string, git: ^Discard_Git) -> string {
+	load := Loaded {folder = clone_str(folder), trusted = true}
+	defer { free_str(load.folder); free_str(load.host); free_str(load.why) }
+	// Copy the reason before releasing the load's owned strings.
+	if !load_folder(&load, git) {
+		return load.why != "" ?clone_str(load.why, context.temp_allocator): "The managed home is missing."
 	}
-	eval_due_ms := app.eval_due_ms
-	job         := alloc_clone(Discard {.app, folder = clone_str(app.folder), .eval_due_ms})
-	app.loading  = true
-	app.eval_due_ms = 0
-	if !ui.task(&app.main.state, proc(data: rawptr) {
-			job  := (^Discard)(data)
-			load := Loaded {folder = clone_str(job.folder), trusted = true}
-			defer { free_str(load.folder); free_str(load.host); free_str(load.why) }
-			if !load_folder(&load) {
-				job.error = clone_str(load.why != "" ?load.why: "The managed home is missing.")
-				return
-			}
-			head := home_draft_git(load.folder, {"rev-parse", "--verify", "HEAD^{commit}"})
-			if !head.ok {
-				job.error = clone_str("Git does not record a baseline for this home.")
-				return
-			}
-			revision := strings.trim_space(head.stdout)
-			account  := home_draft_git(load.folder, {"show", fmt.temp("{}:socle/homes/{}.json", revision, load.host)})
-			if !account.ok || !home_layer_matches(account.stdout, home_user(), os.get_env("HOME", context.temp_allocator)) {
-				job.error = clone_str("Git does not record a managed home for this account and home directory.")
-				return
-			}
-			job.error = clone_str(home_restore_recorded_draft(load.folder, revision))
-		}, proc(data: rawptr, _: u64) {
-			job := (^Discard)(data)
-			if job.error != "" {
-				job.app.loading     = false
-				job.app.eval_due_ms = job.eval_due_ms
-				ui.announce(&job.app.announcer, .Bad, "Draft not discarded", job.error, stays = true)
-			} else { load_start(job.app) }
-			lost(job)
-		}, job, lost) {
-		app.loading     = false
-		app.eval_due_ms = eval_due_ms
-		ui.announce(&app.announcer, .Bad, "Draft not discarded", "The discard task could not be started. Try again.")
+	head := home_draft_git(load.folder, {"rev-parse", "--verify", "HEAD^{commit}"}, git)
+	if !head.ok do return "Git does not record a baseline for this home."
+	revision := strings.trim_space(head.stdout)
+	account  := home_draft_git(load.folder, {"show", fmt.temp("{}:socle/homes/{}.json", revision, load.host)}, git)
+	if !account.ok || !home_layer_matches(account.stdout, home_user(), os.get_env("HOME", context.temp_allocator)) {
+		return "Git does not record a managed home for this account and home directory."
 	}
+	return home_restore_recorded_draft(load.folder, revision, git)
 }

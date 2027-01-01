@@ -41,7 +41,7 @@ review_compares_without_applying :: proc(t: ^testing.T) {
 review_comparison_fixture :: proc(t: ^testing.T) {
 	app := open({args = {"--demo"}, headless = true})
 	if app == nil { testing.expect(t, false, "headless demo"); return }
-	defer testing.expect(t, close(app))
+	defer testing.expect_value(t, close(app), App_Exit.Closed)
 	// The session clears the clock it installed on the app's live state.
 	defer testing.run_cleanups(t)
 	s := session.attach(t, {win = app.main.win, state = &app.main.state, user = app,

@@ -1,8 +1,10 @@
 #module socle
 
+#import "std:os"
 time :: #import "std:temporal"
 #import "std:testing"
 #import "trame:base"
+#import "trame:config"
 #import "trame:devtools"
 #import "trame:platform"
 #import "trame:tasks"
@@ -20,7 +22,7 @@ check_devtools_headless_shutdown :: proc(test: ^testing.T) {
 	defer {
 		base.interface_thread_mark()
 		before := base.blocking_count_here()
-		if testing.expect(test, close(app)) {
+		if testing.expect_value(test, close(app), App_Exit.Closed) {
 			testing.expect(test, !ui.chore_submit(proc(_: rawptr) {}, nil))
 			testing.expect_value(test, base.blocking_count_here(), before)
 		}
@@ -59,10 +61,30 @@ check_prepared_devtools_shutdown :: proc(test: ^testing.T) {
 	} else {
 		if !testing.expect(test, startup.server == nil) do return
 	}
+	folder := update_preference_fixture(test)
+	if folder == "" do return
+	defer _ = os.remove_all(folder)
+	// A regular file in place of the layer directory makes the final draft save fail.
+	if !testing.expect_value(test, os.write_entire_file(join(folder, "socle"), {}), os.Error.None) do return
+	app := App {source = .Folder, .folder, draft = layer_parse(FIXTURE_PENDING_LAYER), save_pending = true}
+	defer layer_destroy(&app.draft)
+	prefs := join(folder, "app-updates.txt")
+	app_updates_load_preferences(&app.app_updates, prefs)
+	_ = config.set_bool(&app.app_updates.prefs, APP_UPDATE_AUTO, true)
 	base.interface_thread_mark()
 	before := base.blocking_count_here()
-	if !testing.expect(test, window_discard_prepared(&startup.server)) do return
+	{
+		server   := startup.server
+		deadline := time.monotonic_advance(time.monotonic_now(), SHUTDOWN_BOUND)
+		if !testing.expect(test, platform.shutdown_begin(deadline)) do return
+		defer platform.shutdown_end()
+		testing.expect_value(test, window_discard_prepared(&startup.server, &app), App_Exit.Worker_Refused)
+		testing.expect(test, startup.server == server && !app.draft_write_closed.load(.Acquire),
+			"Refused admission did not consume the prepared state.")
+	}
+	if !testing.expect_value(test, window_discard_prepared(&startup.server, &app), App_Exit.Save_Failed) do return
 	testing.expect(test, startup.server == nil)
 	testing.expect(test, !ui.chore_submit(proc(_: rawptr) {}, nil))
 	testing.expect_value(test, base.blocking_count_here(), before)
+	update_preference_expect(test, prefs, .Enabled)
 }

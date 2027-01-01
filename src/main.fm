@@ -12,9 +12,11 @@
 #import "base:target"
 #import "std:collections"
 fmt :: #import "std:format"
+#import "std:sync"
 #import "std:memory"
 #import "std:os"
 #import "std:strings"
+time :: #import "std:temporal"
 #import "std:text/strconv"
 cli :: #import "trame:cli"
 #import "trame:devtools"
@@ -74,7 +76,14 @@ App :: struct {
 	updating:     bool,
 	saving:       bool,
 	save_pending: bool,
-	store_installed: bool,
+	save_error:   string,
+	draft_write_closed: Atomic(bool),
+	draft_replace_lock: sync.Mutex,
+	discarding, discard_restored, discard_uncertain: bool,
+	discard_worker:       tasks.Pool,
+	discard_revision:     u64,
+	reload_after_discard: bool,
+	store_installed:      bool,
 
 	// the pages' own state
 	page: Page,
@@ -219,7 +228,7 @@ open :: proc(o: Open_Options) -> ^App {
 	}
 	// (socle draws its own title bar: GNOME draws none, and the bar holds the search and the window buttons)
 	if !host.host_open(&app.main, &app.shared, { title = APP_TITLE, .size, integrated_title = !headless, .headless, headless_gpu = o.gpu }, build, app) {
-		if !window_discard_prepared(&startup.server, app) { os.exit(1) }
+		if window_discard_prepared(&startup.server, app) == .Worker_Refused { os.exit(1) }
 		free_str(app.folder)
 		memory.free(app)
 		return nil
@@ -268,7 +277,7 @@ open :: proc(o: Open_Options) -> ^App {
 		}
 		app.home_requests = home_requests_open(&h.state)
 		ui.set_file_dialogs(&h.state, .System)
-		app_updates_start(app)
+		app_updates_attach_window(app)
 	}
 	load_start(app)
 	page_open(app, page)
@@ -294,7 +303,8 @@ window_prepare :: proc(data: rawptr) {
 			return
 		}
 	}
-	if ui.chores() == nil do return
+	chores := ui.chores()
+	if chores == nil do return
 	server, status := devtools.start_prepare(APP_NAME)
 	if status == .Refused {
 		stopped := ui.chores_stop(bound = 0)
@@ -302,8 +312,12 @@ window_prepare :: proc(data: rawptr) {
 		return
 	}
 	startup.server, startup.ready = server, true
+	if startup.app != nil {
+		// A discard decides what close can write even when all ordinary chores are occupied.
+		tasks.start(&startup.app.discard_worker, {threads = 1, submission_capacity = 1})
+	}
 	#if target.OS == .Darwin {
-		if startup.app != nil && !startup.headless { app_updates_prepare(startup.app) }
+		if startup.app != nil && !startup.headless { app_updates_prepare(startup.app, chores) }
 	}
 }
 
@@ -324,18 +338,74 @@ page_open :: proc(app: ^App, name: string) {
 	}
 }
 
-close :: proc(app: ^App) -> bool {
-	comparison_cancel(&app.comparison)
-	#if target.OS == .Darwin {
-		stopped := home_close(app)
-		the_app  = nil
-		if !stopped do return false
-	} else {
-		if !desktop_stop_workers(app) do return false
-		release_window_assets(app)
-		host.host_close(&app.main)
-		the_app = nil
+// One deadline covers worker preparation, the drains, and native teardown.
+SHUTDOWN_BOUND :: 10 * time.Second
+// The outer watchdog bounds the chore drain, which must join every borrower.
+SHUTDOWN_CHORES_BOUND :: time.Duration(0)
+// Zero tells the platform to inherit the active absolute deadline.
+SHUTDOWN_INHERIT_DEADLINE :: time.Duration(0)
+Shutdown_Run :: #type proc(work: proc(data: rawptr), data: rawptr, bound: time.Duration) -> bool
+
+shutdown_close_writes :: proc(app: ^App) {
+	app.draft_write_closed.store(true, .Release)
+	app_updates_close_admission(&app.app_updates)
+}
+
+shutdown_save_pending :: proc(app: ^App) -> bool {
+	preference_saved := true
+	if app.discarding {
+		preference_saved = app_updates_save_on_close(&app.app_updates)
 	}
+	stopped := tasks.stop(&app.discard_worker)
+	assert(stopped, "The shutdown worker did not join the discard worker.")
+	if app.discarding {
+		app.save_pending = draft_discard_needs_save(app)
+	}
+	draft_saved := save_finish_pending(app)
+	if !app.discarding { preference_saved = app_updates_save_on_close(&app.app_updates) }
+	return draft_saved && preference_saved
+}
+
+window_discard_prepared :: proc(server: ^^devtools.Server, app: ^App = nil) -> App_Exit {
+	if !platform.shutdown_begin(time.monotonic_advance(time.monotonic_now(), SHUTDOWN_BOUND)) do return .Worker_Refused
+	defer platform.shutdown_end()
+	if app != nil { shutdown_close_writes(app) }
+	devtools.stop_begin(server^)
+	Discard :: struct { server: ^devtools.Server, app: ^App, saved: bool }
+	discard := Discard {server^, .app, saved = true}
+	if !platform.run_shutdown(proc(data: rawptr) {
+			discard := (^Discard)(data)
+			if app := discard.app; app != nil {
+				discard.saved = shutdown_save_pending(app)
+				#if target.OS == .Darwin { app_updates_stop(&app.app_updates) }
+			}
+			devtools.stop_finish(discard.server)
+			stopped := ui.chores_stop(bound = SHUTDOWN_CHORES_BOUND)
+			assert(stopped, "The shutdown worker did not join the chores.")
+			if discard.app != nil { app_updates_finish(&discard.app.app_updates) }
+		}, &discard, SHUTDOWN_INHERIT_DEADLINE) do return .Worker_Refused
+	server^ = nil
+	return discard.saved ? .Closed: .Save_Failed
+}
+
+App_Exit :: enum { Closed, Save_Failed, Worker_Refused, Relaunch_Failed }
+
+window_close :: proc(app: ^App, run_shutdown: Shutdown_Run = platform.run_shutdown) -> App_Exit {
+	if !platform.shutdown_begin(time.monotonic_advance(time.monotonic_now(), SHUTDOWN_BOUND)) do return .Worker_Refused
+	defer platform.shutdown_end()
+	shutdown_close_writes(app)
+	host.hosts_withdraw(&app.shared)
+	#if target.OS == .Darwin {
+		return home_close(app, run_shutdown)
+	} else {
+		return desktop_stop_workers(app, run_shutdown)
+	}
+}
+
+close :: proc(app: ^App, relaunch: proc(rawptr) -> bool = nil, data: rawptr = nil) -> App_Exit {
+	result := window_close(app)
+	if result == .Worker_Refused do return result
+	the_app = nil
 	installer_close(app)
 
 	for c in collections.to_slice(&app.changes) { free_str(c.text); free_str(c.page) }
@@ -376,6 +446,7 @@ close :: proc(app: ^App) -> bool {
 	free_str(app.host)
 	free_str(app.load_error)
 	free_str(app.eval_error)
+	free_str(app.save_error)
 	free_str(app.feature)
 	free_str(app.option)
 	free_str(app.apply.failure)
@@ -385,7 +456,9 @@ close :: proc(app: ^App) -> bool {
 	collections.destroy(&app.themes)
 	ui.themes_destroy(&app.users)
 	memory.free(app)
-	return true
+	if result == .Save_Failed do return result
+	if relaunch != nil && !relaunch(data) do return .Relaunch_Failed
+	return .Closed
 }
 
 release_window_assets :: proc(app: ^App) {
@@ -442,21 +515,20 @@ main :: proc() {
 		frame(app)
 	}
 
+	result: App_Exit
+	restarting := false
 	#if target.OS == .Darwin {
-		relaunch := app_updates_relaunch(app)
-		close_or_exit(app)
-		if !app_updates_launch(&relaunch) {
-			_ = os.write_standard_error("socle: Could not restart Socle. Open the installed app in Finder.\n")
-			os.exit(1)
-		}
-	} else {
-		close_or_exit(app)
+		restarting = app.app_updates.restart
+		result     = app_updates_close(app)
+	} else { result = close(app) }
+	switch result {
+	case .Closed: return
+	case .Save_Failed:
+		if restarting { _ = os.write_standard_error("socle: Socle did not restart because it could not save your changes.\n") }
+	case .Worker_Refused:
+		_ = os.write_standard_error("socle: The shutdown watchdog or worker could not be started.\n")
+	case .Relaunch_Failed:
+		_ = os.write_standard_error("socle: Could not restart Socle. Open the installed app in Finder.\n")
 	}
-}
-
-@(private = "file")
-close_or_exit :: proc(app: ^App) {
-	if close(app) do return
-	_ = os.write_standard_error("socle: The shutdown worker could not be started.\n")
 	os.exit(1)
 }

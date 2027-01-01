@@ -60,7 +60,12 @@ home_overview_readiness_rejects_empty_or_unavailable_content :: proc(test: ^test
 	app.source = .Demo
 	testing.expect(test, !home_overview_ready(&app))
 	app.source = .Folder
-	app.target = .System
+	app.host   = HOME_FIXTURE_NAME
+	testing.expect(test, home_overview_ready(&app))
+	app.save_pending = true
+	testing.expect(test, !home_overview_ready(&app))
+	app.save_pending = false
+	app.target       = .System
 	testing.expect(test, !home_overview_ready(&app))
 }
 

@@ -1,0 +1,31 @@
+#module socle
+
+#import "base:target"
+fmt :: #import "std:format"
+#import "std:os"
+#import "std:strings"
+
+#if target.OS != .Darwin {
+	discard_restore :: proc(folder: string, git: ^Discard_Git) -> string {
+		inputs :: "socle/" + INPUTS_FILE
+		// An absent recorded input file is different from Git refusing to read the revision.
+		baseline := discard_git(git, {"git", "ls-tree", "HEAD", "--", inputs}, {dir = folder})
+		if !baseline.ok do return discard_git_error(baseline)
+		command := []string {"git", "checkout", "HEAD", "--", "flake.nix", "flake.lock", "socle/system.json", inputs}
+		restore := discard_git(git, baseline.stdout == "" ?command[:len(command) - 1]: command, {dir = folder}, restore = true)
+		if !restore.ok do return discard_git_error(restore)
+		if baseline.stdout == "" {
+			path := join(folder, inputs)
+			if error := os.remove(path); error != .None && error != .Not_Found {
+				return fmt.temp("Could not remove {}: {}", path, os.error_string(error))
+			}
+		}
+		return ""
+	}
+
+	@(private = "file")
+	discard_git_error :: proc(result: Ran) -> string {
+		if detail := strings.trim_space(result.stderr); detail != "" { return fmt.temp("Git could not restore the draft: {}", detail) }
+		return "Git could not restore the draft. Check that the repository is available, then try again."
+	}
+}

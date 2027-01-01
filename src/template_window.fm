@@ -68,6 +68,7 @@ Link_Job :: struct { app: ^App, folder, link, ref, why: string }
 
 @(private = "file")
 template_link_start :: proc(app: ^App) {
+	if app.discarding do return
 	s := &app.templates
 	if app.source == .Demo { ui.announce(&app.announcer, .Info, "The demo starts from no link", "On a real system, the link's template becomes the one you start from."); return }
 	s.linking = true

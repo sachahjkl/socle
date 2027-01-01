@@ -69,7 +69,7 @@ darwin_home_requests_outlive_the_closed_window :: proc(test: ^testing.T) {
 	owner := home_requests_open(&state)
 	defer home_requests_release(owner)
 	job := memory.new(Home_Request_Test) or_else nil
-	if !testing.expect(test, job != nil) { home_requests_close(owner, &state); ui.destroy(&state); return }
+	if !testing.expect(test, job != nil) { home_requests_close(owner); ui.destroy(&state); return }
 	submitted := home_request_submit(owner, proc(data: rawptr) {
 			running := (^Home_Request_Test)(data)
 			home_request_test_signal(running, &running.started)
@@ -82,7 +82,7 @@ darwin_home_requests_outlive_the_closed_window :: proc(test: ^testing.T) {
 			home_request_test_signal(running, &running.lost)
 		})
 	testing.expect(test, submitted && home_request_test_wait(job, &job.started))
-	home_requests_close(owner, &state)
+	home_requests_close(owner)
 	ui.destroy(&state)
 	testing.expect(test, ui.chores_stop(), "closing Socle's ordinary chores does not wait for a home request")
 	sync.mutex_lock(&job.lock)
@@ -116,7 +116,7 @@ home_request_reply_survives_a_full_post_queue :: proc(test: ^testing.T) {
 	owner := home_requests_open(&state)
 	if !testing.expect(test, owner != nil) do return
 	defer home_requests_release(owner)
-	defer home_requests_close(owner, &state)
+	defer home_requests_close(owner)
 	Reply :: struct { worked, delivered, lost: bool }
 	Work :: struct { pool: tasks.Pool, accepted: Reply }
 	request := memory.new(Work) or_else nil

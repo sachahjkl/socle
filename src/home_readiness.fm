@@ -13,7 +13,7 @@ home_overview_ready :: proc(app: ^App) -> bool {
 	if !(app.home_overview_built && app.source == .Folder && app.target == .Home &&
 		app.page == .Overview && app.load == .Ready && app.load_error == "" && !app.loading && app.home_trusted &&
 		!app.updating && !app.templates.linking && !apply_busy(app) && !app.about_open && !app.home_picking &&
-		!app.saving && !app.evaluating && app.eval_due_ms == 0 && app.eval_error == "" &&
+		!app.saving && !app.save_pending && !app.evaluating && app.eval_due_ms == 0 && app.eval_error == "" &&
 		home_info_matches(app.info, app.host)) do return false
 	if revision, required := app.home_test_revision.?; required {
 		base_enabled, is_boolean := at(app.info.effective, {"base", "enable"}).(json.Boolean)

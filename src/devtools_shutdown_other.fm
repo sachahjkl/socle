@@ -1,69 +1,30 @@
 #module socle
 
 #import "base:target"
-#import "std:os"
-time :: #import "std:temporal"
-#import "std:threads"
 #import "trame:devtools"
-#import "trame:platform"
+host :: #import "trame:host"
 #import "trame:ui"
 
 #if target.OS != .Darwin {
-	App_Updates :: struct {}
-
-	Desktop_Shutdown :: struct {
-		server: ^devtools.Server,
-		wake:   platform.Wake_Target,
-		done:   Atomic(bool),
-		all:    bool,
-	}
-
-	desktop_stop_workers :: proc(app: ^App) -> bool {
-		// Close the post queue before detaching the interface. Producers can leave a full queue.
-		ui.post_close(&app.main.state)
+	desktop_stop_workers :: proc(app: ^App, run_shutdown: Shutdown_Run) -> App_Exit {
+		comparison_cancel(&app.comparison)
 		devtools.stop_begin(app.devtools, &app.main.state)
-		return desktop_finish_shutdown(app.main.win, &app.devtools)
-	}
-
-	window_discard_prepared :: proc(server: ^^devtools.Server, _: ^App = nil) -> bool {
-		devtools.stop_begin(server^)
-		// A failed host has no event source. Use an offscreen event source without a native window.
-		wait_source := platform.open_window_offscreen(APP_TITLE, {1, 1})
-		if wait_source == nil do return false
-		defer platform.destroy_window(wait_source)
-		return desktop_finish_shutdown(wait_source, server)
-	}
-
-	@(private = "file")
-	desktop_finish_shutdown :: proc(win: ^platform.Window, server: ^^devtools.Server) -> bool {
-		shutdown := Desktop_Shutdown {server = server^, wake = platform.wake_target_acquire(win)}
-		if threads.create_and_start_with_data(&shutdown, desktop_finish_workers, self_cleanup = true) == nil {
-			platform.wake_target_release(shutdown.wake)
-			return false
-		}
-		server^ = nil
-		// Keep pumping native events without building more frames. Allow time for the chore queue's drain bound.
-		DEADLINE :: 10 * time.Second
-		start := time.monotonic_now()
-
-		for !shutdown.done.load(.Acquire) {
-			remaining := DEADLINE - time.monotonic_since(start)
-			// The worker still borrows shutdown data. Do not return or free the window on expiry.
-			if remaining <= 0 { os.exit(124) }
-			_ = platform.poll_events(win, true, max(1, int(time.duration_milliseconds(remaining))))
-		}
-
-		return shutdown.all
-	}
-
-	@(private = "file")
-	desktop_finish_workers :: proc(data: rawptr) {
-		shutdown := (^Desktop_Shutdown)(data)
-		devtools.stop_finish(shutdown.server)
-		shutdown.all = ui.chores_stop()
-		wake        := shutdown.wake
-		shutdown.done.store(true, .Release)
-		platform.wake_target_signal(wake)
-		platform.wake_target_release(wake)
+		host.host_close_begin(&app.main)
+		Shutdown :: struct { app: ^App, saved: bool }
+		shutdown := Shutdown {.app}
+		if !run_shutdown(proc(data: rawptr) {
+				shutdown := (^Shutdown)(data)
+				app      := shutdown.app
+				shutdown.saved = shutdown_save_pending(app)
+				devtools.stop_finish(app.devtools)
+				app.devtools = nil
+				stopped     := ui.chores_stop(bound = SHUTDOWN_CHORES_BOUND)
+				assert(stopped, "The shutdown worker did not join the chores.")
+				host.host_close_wait(&app.main)
+				app_updates_finish(&app.app_updates)
+			}, &shutdown, SHUTDOWN_INHERIT_DEADLINE) do return .Worker_Refused
+		release_window_assets(app)
+		host.host_close_finish(&app.main)
+		return shutdown.saved ? .Closed: .Save_Failed
 	}
 }

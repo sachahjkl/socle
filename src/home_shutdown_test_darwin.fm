@@ -13,6 +13,7 @@ time :: #import "std:temporal"
 #import "std:text/strconv"
 #import "std:threads"
 #import "trame:base"
+#import "trame:config"
 #import "trame:devtools"
 #import "trame:host"
 #import "trame:platform"
@@ -95,7 +96,7 @@ home_search_close_fixture :: proc(test: ^testing.T, folder: string) {
 	blank :: proc(_: ^host.Host, _: host.Vec2) {}
 	if !testing.expect(test, host.host_open(&app.main, &app.shared,
 			{title = "Home search shutdown test", size = extent, headless = true}, blank)) do return
-	defer if app.main.win != nil { testing.expect(test, home_close(&app)) }
+	defer if app.main.win != nil { testing.expect_value(test, window_close(&app), App_Exit.Closed) }
 	app.home_requests = home_requests_open(&app.main.state)
 	if !testing.expect(test, app.home_requests != nil) do return
 	index_need(&app, &app.catalogue, .Packages, fixture_command)
@@ -124,7 +125,7 @@ home_search_close_fixture :: proc(test: ^testing.T, folder: string) {
 
 	base.interface_thread_mark()
 	before := base.blocking_count_here()
-	if !testing.expect(test, home_close(&app)) { os.exit(1) }
+	if !testing.expect_value(test, window_close(&app), App_Exit.Closed) { os.exit(1) }
 	testing.expect_value(test, base.blocking_count_here(), before)
 
 	Exited :: struct { test: ^testing.T, folder: string, parent, descendant: int }
@@ -168,15 +169,83 @@ darwin_home_close_joins_evaluation_and_saves_latest_draft :: proc(test: ^testing
 	run_headless_fixture(test, "darwin_home_close_joins_evaluation_and_saves_latest_draft", home_evaluation_close_fixture)
 }
 
+@(test)
+darwin_home_close_does_not_save_a_discarded_draft :: proc(test: ^testing.T) {
+	run_headless_fixture(test, "darwin_home_close_does_not_save_a_discarded_draft", proc(test: ^testing.T) {
+			check_discard_on_close(test, git_refused = false)
+		})
+}
+
+@(test)
+darwin_home_close_saves_a_draft_when_git_refuses_discard :: proc(test: ^testing.T) {
+	run_headless_fixture(test, "darwin_home_close_saves_a_draft_when_git_refuses_discard", proc(test: ^testing.T) {
+			check_discard_on_close(test, git_refused = true)
+		})
+}
+
+@(private = "file")
+check_discard_on_close :: proc(test: ^testing.T, git_refused: bool) {
+	home   := os.get_env("HOME", context.temp_allocator)
+	folder := join(home, "managed")
+	template :: "socle#home-minimal"
+	bin := join(home, ".nix-profile", "bin")
+	nix := join(bin, "nix")
+	// Preflight only locates Nix. The discard calls real Git and never invokes Nix.
+	if !testing.expect(test, os.make_directory_all(bin) == .None &&
+		os.write_entire_file(nix, {}) == .None && os.chmod(nix, {.Read_User, .Execute_User}) == .None) do return
+	if !testing.expect_value(test, home_write_files(folder, template, home_user(), home, machine_hostname(), HOME_PLATFORM), "") do return
+	if !testing.expect_value(test, os.write_entire_file(join(folder, FIXTURE_LOCK), transmute([]u8) FIXTURE_INITIAL_LOCK), os.Error.None) do return
+	if !testing.expect_value(test, home_record(folder, template), "") do return
+	path     := join(folder, FIXTURE_LAYER)
+	recorded := read_text(path, context.temp_allocator)
+	older_layer :: "{\"draft\":false}"
+	if !testing.expect_value(test, os.write_entire_file(path, transmute([]u8) older_layer), os.Error.None) do return
+	if git_refused {
+		// Stop Git at restore, after it has verified the folder and the recorded draft.
+		index_lock :: ".git/index.lock"
+		if !testing.expect_value(test, os.write_entire_file(join(folder, index_lock), {}), os.Error.None) do return
+	}
+
+	app := open({args = {"--demo"}, headless = true})
+	if !testing.expect(test, app != nil) do return
+	defer if app != nil { testing.expect_value(test, close(app), App_Exit.Closed) }
+	app.source, app.target = .Folder, .Home
+	free_str(app.folder)
+	app.folder = clone_str(folder)
+	layer_destroy(&app.draft)
+	app.draft        = layer_parse(FIXTURE_PENDING_LAYER)
+	app.save_pending = true
+	latest := layer_text(app.draft, context.temp_allocator)
+	watch := Draft_Close_Watch {pool = ui.chores(), .path, expected = latest,
+		queue = UNOPENED_CLOSE_WATCH, descriptor = UNOPENED_CLOSE_WATCH}
+	defer if watch.queue >= 0 { _ = posix.close(posix.FD(watch.queue)) }
+	defer if watch.descriptor >= 0 { _ = posix.close(watch.descriptor) }
+	if git_refused {
+		if !testing.expect(test, platform.run_shutdown(draft_close_watch_open, &watch, UPDATE_TEST_BOUND) && watch.ready) do return
+	}
+	draft_discard(app)
+	if !testing.expect(test, app.loading) do return
+	if git_refused {
+		// This unrelated chore returns when it observes the saved draft. Its own bound lets a regression fail normally.
+		if !testing.expect(test, ui.chore_submit(draft_close_watch_wait, &watch)) do return
+	}
+	relaunched := false
+	if !testing.expect_value(test, close(app, record_test_relaunch, &relaunched), App_Exit.Closed) { os.exit(1) }
+	app = nil
+	testing.expect(test, relaunched)
+	testing.expect_value(test, read_text(path, context.temp_allocator), git_refused ?latest: recorded)
+	if git_refused { testing.expect(test, watch.saved, "Close saved the refused discard before draining other chores.") }
+}
+
 @(private = "file")
 home_evaluation_close_fixture :: proc(test: ^testing.T) {
 	// A refused launch must stop close before it tries to destroy the host or save.
 	refused: App
 	refuse :: proc(_: proc(rawptr), _: rawptr, bound: time.Duration) -> bool {
-		assert(bound > 0)
+		assert(bound == SHUTDOWN_INHERIT_DEADLINE)
 		return false
 	}
-	if !testing.expect(test, !home_close(&refused, refuse)) do return
+	if !testing.expect_value(test, window_close(&refused, refuse), App_Exit.Worker_Refused) do return
 
 	folder, error := os.make_directory_temp("", "socle-shutdown-", context.temp_allocator)
 	if !testing.expect(test, error == .None) do return
@@ -212,10 +281,10 @@ home_evaluation_close_fixture :: proc(test: ^testing.T) {
 	blank :: proc(_: ^host.Host, _: host.Vec2) {}
 	if !testing.expect(test, host.host_open(&app.main, &app.shared,
 			{title = "Home shutdown test", size = extent, headless = true}, blank)) {
-		testing.expect(test, window_discard_prepared(&app.devtools))
+		testing.expect_value(test, window_discard_prepared(&app.devtools), App_Exit.Closed)
 		return
 	}
-	defer if app.main.win != nil { testing.expect(test, home_close(&app)) }
+	defer if app.main.win != nil { testing.expect_value(test, window_close(&app), App_Exit.Closed) }
 	views_path := join(folder, "views.dat")
 	view_id :: "shutdown_test"
 	views := ui.state_views(&app.main.state)
@@ -266,7 +335,8 @@ home_evaluation_close_fixture :: proc(test: ^testing.T) {
 	if !testing.expect(test, platform.run_shutdown(wait_ready, &signal, readiness_bound) && signal.started,
 		"The stand-in Nix process reported readiness.") do return
 
-	app.draft = layer_parse("{\"draft\":false}")
+	previous_layer :: "{\"draft\":false}"
+	app.draft = layer_parse(previous_layer)
 	// A prepared server that never reaches submission still belongs to the shutdown worker.
 	#if devtools.TRAME_DEVTOOLS {
 		if !testing.expect_value(test, devtools.start_status(app.devtools), devtools.Start_Status.Pending) do return
@@ -279,10 +349,34 @@ home_evaluation_close_fixture :: proc(test: ^testing.T) {
 	app.draft = layer_parse(FIXTURE_PENDING_LAYER)
 	draft_changed(&app)
 	if !testing.expect(test, app.save_pending) do return
+	watch := Draft_Close_Watch {pool = ui.chores(), path = join(folder, FIXTURE_LAYER),
+		expected = layer_text(app.draft, context.temp_allocator), queue = UNOPENED_CLOSE_WATCH, descriptor = UNOPENED_CLOSE_WATCH}
+	preference := Draft_Close_Watch {pool = watch.pool, path = join(folder, "app-updates.txt"),
+		expected = config.USER_MAGIC + "\n" + APP_UPDATE_AUTO + "\tfalse\n", queue = UNOPENED_CLOSE_WATCH, descriptor = UNOPENED_CLOSE_WATCH}
+	stored_preference :: config.USER_MAGIC + "\n" + APP_UPDATE_AUTO + "\ttrue\n"
+	if !testing.expect_value(test, os.write_entire_file(preference.path, transmute([]u8) stored_preference), os.Error.None) do return
+	app_updates_load_preferences(&app.app_updates, preference.path)
+	_ = config.set_bool(&app.app_updates.prefs, APP_UPDATE_AUTO, false)
+	defer if watch.queue >= 0 { _ = posix.close(posix.FD(watch.queue)) }
+	defer if watch.descriptor >= 0 { _ = posix.close(watch.descriptor) }
+	defer if preference.queue >= 0 { _ = posix.close(posix.FD(preference.queue)) }
+	defer if preference.descriptor >= 0 { _ = posix.close(preference.descriptor) }
+	// The first save gives the watch an old inode. A held chore waits for the close save to replace it.
+	if !testing.expect(test, platform.run_shutdown(draft_close_watch_open, &watch, readiness_bound) && watch.ready) do return
+	if !testing.expect(test, platform.run_shutdown(draft_close_watch_open, &preference, readiness_bound) && preference.ready) do return
+	Close_Watches :: struct { draft, preference: ^Draft_Close_Watch }
+	watches := Close_Watches {&watch, &preference}
+	if !testing.expect(test, ui.chore_submit(proc(data: rawptr) {
+				watches := (^Close_Watches)(data)
+				draft_close_watch_wait(watches.draft)
+				if watches.draft.saved { draft_close_watch_wait(watches.preference) }
+			}, &watches)) do return
 	base.interface_thread_mark()
 	before := base.blocking_count_here()
-	if !testing.expect(test, home_close(&app)) { os.exit(1) }
+	if !testing.expect_value(test, window_close(&app), App_Exit.Closed) { os.exit(1) }
 	testing.expect_value(test, base.blocking_count_here(), before)
+	testing.expect(test, watch.saved, "The latest draft reached disk before the held chore finished.")
+	testing.expect(test, preference.saved, "The latest preference reached disk before the held chore finished.")
 	testing.expect(test, app.main.win == nil && !app.save_pending && app.devtools == nil)
 	Saved :: struct { test: ^testing.T, app: ^App, views_path: string }
 	saved := Saved {.test, app = &app, .views_path}
@@ -295,4 +389,42 @@ home_evaluation_close_fixture :: proc(test: ^testing.T) {
 				testing.expect(saved.test, ui.view_was_open(&reopened, view_id))
 				ui.views_destroy(&reopened)
 			}, &saved, readiness_bound))
+}
+
+@(private = "file")
+Draft_Close_Watch :: struct {
+	pool: ^tasks.Pool,
+	path, expected: string,
+	queue:        i32,
+	descriptor:   posix.FD,
+	ready, saved: bool,
+}
+
+// Leave time after both event waits for the shutdown worker to report an ordering regression.
+@(private = "file") DRAFT_CLOSE_EVENT_SECONDS :: 3
+@(private = "file") UNOPENED_CLOSE_WATCH :: -1
+
+@(private = "file")
+draft_close_watch_open :: proc(data: rawptr) {
+	watch := (^Draft_Close_Watch)(data)
+	if !tasks.wait_rest(watch.pool, DRAFT_CLOSE_EVENT_SECONDS * time.Second) do return
+	path := strings.clone_to_cstring(watch.path, context.temp_allocator) or { return }
+	watch.descriptor = posix.open(path, {.CLOEXEC})
+	if watch.descriptor < 0 do return
+	watch.queue = darwin.kqueue()
+	if watch.queue < 0 do return
+	// XNU sys/event.h: watch the old inode for removal when rename replaces its directory entry.
+	vnode_filter :: i16(-4)
+	note_delete :: u32(0x0001)
+	registration := darwin.Kevent64 {ident = u64(watch.descriptor), filter = vnode_filter, flags = darwin.EV_ADD, fflags = note_delete}
+	watch.ready   = darwin.kevent64(watch.queue, &registration, 1, nil, 0, 0, nil) == 0
+}
+
+@(private = "file")
+draft_close_watch_wait :: proc(data: rawptr) {
+	watch   := (^Draft_Close_Watch)(data)
+	timeout := darwin.Timespec {tv_sec = DRAFT_CLOSE_EVENT_SECONDS}
+	event: darwin.Kevent64
+	if darwin.kevent64(watch.queue, nil, 0, &event, 1, 0, &timeout) != 1 || event.flags & darwin.EV_ERROR != 0 do return
+	watch.saved = read_text(watch.path, context.temp_allocator) == watch.expected
 }

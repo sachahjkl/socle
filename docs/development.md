@@ -140,6 +140,11 @@ Repeat with `--test` for the test objects. Add `-D TRAME_DARWIN_DESKTOP_TEST=tru
 for the app tests. Inspect the objects with `llvm-nm` to check the workflow's positive filter counts.
 Link and run those objects on an Apple Silicon Mac.
 
+On Linux, run the `desktop_discard_` test filter with no display. It checks close while the ordinary chore queue is
+full and a Git filter is blocked. It also checks that a successful retry of a draft save lets evaluation run again.
+On macOS, the `socle_app_update_policy_` filter clicks the update page controls off screen.
+It checks manual request admission and refusals, both automatic update choices, and an error beside an installable offer.
+
 ### Home Manager build check
 
 The standard Apple Silicon workflow needs no Nix on the Mac. It checks Home behavior in the tests and verifies

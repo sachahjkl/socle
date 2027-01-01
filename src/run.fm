@@ -5,6 +5,7 @@
 
 #import "base:target"
 #import "std:collections"
+fmt :: #import "std:format"
 #import "std:memory"
 #import "std:os"
 #import "std:strings"
@@ -84,6 +85,47 @@ run :: proc(args: []string, dir: string = "", allocator: Allocator = context.all
 // read), and waits; its output in the temporary memory.
 run_input :: proc(command: []string, input: string) -> Ran {
 	return process.run(command, {.input}, context.temp_allocator)
+}
+
+// Use private capture files so a descendant holding stdout open cannot delay the process decision.
+run_captured_tree :: proc(command: []string, options: process.Run_Options,
+	can_start: proc(rawptr) -> bool,
+	wait: proc(^process.Tree, rawptr) -> (process.Tree_End, bool), user: rawptr, stopped: string,
+	accept_exit_during_close: bool = false, capture_output: bool = true,
+	allocator: Allocator = context.allocator) -> (Ran, bool) {
+	directory := os.make_directory_temp("", "socle-command-", context.temp_allocator) or {
+		return {code = -1, stderr = fmt.to_string("Could not create an output directory for {}.", command[0], allocator = allocator)}, true
+	}
+	defer _ = os.remove_all(directory)
+	output_path, error_path := join(directory, "output"), join(directory, "error")
+	output := os.open(output_path, { .Write, .Create }) or {
+		return {code = -1, stderr = fmt.to_string("Could not open the output file for {}.", command[0], allocator = allocator)}, true
+	}
+	defer _ = os.close(output)
+	errors := os.open(error_path, { .Write, .Create }) or {
+		return {code = -1, stderr = fmt.to_string("Could not open the error file for {}.", command[0], allocator = allocator)}, true
+	}
+	defer _ = os.close(errors)
+
+	if !can_start(user) { return { code = -1, stderr = clone_str(stopped, allocator) }, true }
+	tree, error := process.tree_start({.command, working_dir = options.dir, env = options.env, stdin = os.null_file, stdout = output, stderr = errors})
+	if error != .None {
+		return {code = -1, stderr = fmt.to_string("{} could not start: {}", command[0], error, allocator = allocator)}, true
+	}
+	end, exited := wait(&tree, user)
+	process.tree_close(&tree)
+	if !exited && accept_exit_during_close && tree.ended { end, exited = tree.end, true }
+	if !exited { return { started = true, code = -1, stderr = clone_str(stopped, allocator) }, false }
+	if !capture_output && !end.signaled && end.code == 0 { return { started = true, ok = true }, true }
+	stderr := read_text(error_path, allocator)
+	if end.signaled { return { started = true, code = -1, .stderr }, true }
+	if end.code != 0 { return { started = true, code = end.code, .stderr }, true }
+	stdout, read := read_bytes(output_path, allocator)
+	if !read {
+		free_str(stderr, allocator)
+		return {started = true, code = -1, stderr = fmt.to_string("Could not read the output from {}.", command[0], allocator = allocator)}, true
+	}
+	return {started = true, ok = true, stdout = string(stdout), .stderr}, true
 }
 
 @(private = "file")

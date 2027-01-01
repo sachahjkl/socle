@@ -1,0 +1,338 @@
+#module socle
+
+#import "std:memory"
+#import "std:os"
+#import "std:strings"
+#import "std:sync"
+time :: #import "std:temporal"
+#import "std:testing"
+#import "trame:config"
+#import "trame:tasks"
+
+// One worker and one submission slot let the tests hold the worker and fill its queue.
+UPDATE_TEST_WORKERS :: 1
+UPDATE_TEST_QUEUE_CAPACITY :: 1
+// Each test waits for a condition. The longer gate bound also releases a worker if the test fails.
+UPDATE_TEST_BOUND :: 5 * time.Second
+@(private = "file") UPDATE_TEST_GATE_BOUND :: 20 * time.Second
+
+update_preference_fixture :: proc(test: ^testing.T) -> string {
+	root, error := os.make_directory_temp("", "socle-app-preference-", context.temp_allocator)
+	if !testing.expect_value(test, error, os.Error.None) do return ""
+	return root
+}
+
+@(private = "file")
+update_preference_close :: proc(settings: ^App_Updates) {
+	app_updates_close_admission(settings)
+	app_updates_save_on_close(settings)
+	app_updates_finish(settings)
+}
+
+update_preference_expect :: proc(test: ^testing.T, path: string, expected: App_Update_Choice) {
+	if !testing.expect(test, os.is_file(path)) do return
+	readback: App_Updates
+	app_updates_load_preferences(&readback, path)
+	defer update_preference_close(&readback)
+	testing.expect_value(test, app_updates_preference(&readback.prefs), expected)
+}
+
+Update_Preference_Gate :: struct { entered, release: sync.Sema }
+
+update_preference_hold_worker :: proc(pool: ^tasks.Pool, gate: ^Update_Preference_Gate) -> bool {
+	return tasks.submit(pool, proc(data: rawptr) {
+			gate := (^Update_Preference_Gate)(data)
+			sync.sema_post(&gate.entered)
+			_ = sync.sema_wait_with_timeout(&gate.release, UPDATE_TEST_GATE_BOUND)
+		}, gate) && sync.sema_wait_with_timeout(&gate.entered, UPDATE_TEST_BOUND)
+}
+
+@(test)
+socle_app_update_preferences_round_trip_false_true_and_reset :: proc(test: ^testing.T) {
+	root := update_preference_fixture(test)
+	if root == "" do return
+	defer _ = os.remove_all(root)
+	path := join(root, "prefs.txt")
+	other_line :: "future-setting\tkeep"
+	initial :: config.USER_MAGIC + "\n" + other_line + "\n"
+	if !testing.expect_value(test, os.write_entire_file(path, transmute([]u8) initial), os.Error.None) do return
+	pool: tasks.Pool
+	settings := App_Updates {chores = &pool}
+	app_updates_load_preferences(&settings, path)
+	defer update_preference_close(&settings)
+	tasks.start(&pool, {threads = UPDATE_TEST_WORKERS, submission_capacity = UPDATE_TEST_QUEUE_CAPACITY})
+	defer _ = tasks.stop(&pool)
+	testing.expect_value(test, app_updates_preference(&settings.prefs), App_Update_Choice.Absent)
+
+	for value in [false, true] {
+		_ = config.set_bool(&settings.prefs, APP_UPDATE_AUTO, value)
+		if !testing.expect(test, app_updates_submit_preference(&settings) && tasks.wait_rest(&pool, UPDATE_TEST_BOUND)) do return
+		expected := value ?App_Update_Choice.Enabled: .Disabled
+		testing.expect_value(test, settings.confirmed, expected)
+		update_preference_expect(test, path, expected)
+	}
+
+	_ = config.reset(&settings.prefs, APP_UPDATE_AUTO)
+	if !testing.expect(test, app_updates_submit_preference(&settings) && tasks.wait_rest(&pool, UPDATE_TEST_BOUND)) do return
+	update_preference_expect(test, path, .Absent)
+	text := os.read_entire_file(path, context.temp_allocator) or_else nil
+	testing.expect(test, strings.contains(string(text), other_line))
+}
+
+@(test)
+socle_app_update_preferences_coalesces_until_the_worker_takes_the_choice :: proc(test: ^testing.T) {
+	root := update_preference_fixture(test)
+	if root == "" do return
+	defer _ = os.remove_all(root)
+	path := join(root, "prefs.txt")
+	pool: tasks.Pool
+	settings := App_Updates {chores = &pool}
+	gate: Update_Preference_Gate
+	app_updates_load_preferences(&settings, path)
+	defer update_preference_close(&settings)
+	tasks.start(&pool, {threads = UPDATE_TEST_WORKERS, submission_capacity = UPDATE_TEST_QUEUE_CAPACITY})
+	defer _ = tasks.stop(&pool)
+	defer sync.sema_post(&gate.release)
+	if !testing.expect(test, update_preference_hold_worker(&pool, &gate)) do return
+
+	for value in [true, false, true, false] {
+		_ = config.set_bool(&settings.prefs, APP_UPDATE_AUTO, value)
+		if !testing.expect(test, app_updates_submit_preference(&settings)) do return
+	}
+
+	sync.sema_post(&gate.release)
+	if !testing.expect(test, tasks.wait_rest(&pool, UPDATE_TEST_BOUND)) do return
+	testing.expect_value(test, settings.confirmed, App_Update_Choice.Disabled)
+	update_preference_expect(test, path, .Disabled)
+}
+
+@(test)
+socle_app_update_preferences_reads_foreign_changes_before_replacing :: proc(test: ^testing.T) {
+	root := update_preference_fixture(test)
+	if root == "" do return
+	defer _ = os.remove_all(root)
+	path := join(root, "prefs.txt")
+	old_text :: config.USER_MAGIC + "\nold-key\tremove\n"
+	new_text :: config.USER_MAGIC + "\nnew-key\tkeep\n"
+	if !testing.expect_value(test, os.write_entire_file(path, transmute([]u8) old_text), os.Error.None) do return
+	settings: App_Updates
+	app_updates_load_preferences(&settings, path)
+	defer update_preference_close(&settings)
+	if !testing.expect_value(test, os.write_entire_file(path, transmute([]u8) new_text), os.Error.None) do return
+	_ = config.set_bool(&settings.prefs, APP_UPDATE_AUTO, true)
+	update_preference_close(&settings)
+	text := string(os.read_entire_file(path, context.temp_allocator) or_else nil)
+	testing.expect(test, strings.contains(text, "new-key\tkeep") && !strings.contains(text, "old-key"))
+	update_preference_expect(test, path, .Enabled)
+}
+
+@(test)
+socle_app_update_preferences_does_not_replace_an_unreadable_file :: proc(test: ^testing.T) {
+	root := update_preference_fixture(test)
+	if root == "" do return
+	defer _ = os.remove_all(root)
+	path := join(root, "prefs.txt")
+	settings: App_Updates
+	app_updates_load_preferences(&settings, path)
+	defer update_preference_close(&settings)
+	// The link exists, but trying to read its target gives Not_Found.
+	missing := join(root, "missing")
+	if !testing.expect_value(test, os.symlink(missing, path), os.Error.None) do return
+	unreadable: App_Updates
+	app_updates_load_preferences(&unreadable, path)
+	testing.expect_value(test, unreadable.confirmed, App_Update_Choice.Idle)
+	update_preference_close(&unreadable)
+	testing.expect(test, !app_updates_save_preference(&settings, .Enabled))
+	info, error := os.lstat(path, context.temp_allocator)
+	testing.expect(test, error == .None && info.type == .Symlink && !os.exists(missing))
+
+	if !testing.expect_value(test, os.remove(path), os.Error.None) do return
+	foreign :: "not a Socle settings file"
+	if !testing.expect_value(test, os.write_entire_file(path, transmute([]u8) foreign), os.Error.None) do return
+	testing.expect(test, !app_updates_save_preference(&settings, .Enabled))
+	data := os.read_entire_file(path, context.temp_allocator) or_else nil
+	testing.expect_value(test, string(data), foreign)
+}
+
+@(test)
+socle_app_update_preferences_restores_the_initial_choice_after_a_claim :: proc(test: ^testing.T) {
+	root := update_preference_fixture(test)
+	if root == "" do return
+	defer _ = os.remove_all(root)
+	refuse :: proc(_: ^config.Prefs, _: string, _: Source_Place) -> bool { return false }
+
+	fail_sync :: proc(prefs: ^config.Prefs, path: string, loc: Source_Place) -> bool {
+		_ = config.save_user(prefs, path, loc)
+		return false
+	}
+	Save_Preferences :: proc(prefs: ^config.Prefs, path: string, loc: Source_Place) -> bool
+	cases := []struct { name: string, save: Save_Preferences, saved: bool, visible: App_Update_Choice } {
+		{"saved", config.save_user, true, .Enabled},
+		{"refused", refuse, false, .Disabled},
+		{"sync-failed", fail_sync, false, .Enabled},
+	}
+
+	for example in cases {
+		path     := join(root, example.name)
+		starting := config.USER_MAGIC + "\n" + APP_UPDATE_AUTO + "\tfalse\n"
+		if !testing.expect_value(test, os.write_entire_file(path, transmute([]u8) starting), os.Error.None) do return
+		pool: tasks.Pool
+		settings := App_Updates {chores = &pool}
+		app_updates_load_preferences(&settings, path)
+		defer update_preference_close(&settings)
+		tasks.start(&pool, {threads = UPDATE_TEST_WORKERS, submission_capacity = UPDATE_TEST_QUEUE_CAPACITY})
+		defer _ = tasks.stop(&pool)
+
+		// Hold the write at its decision boundary while the interface offers the initial value again.
+		settings.save_active.store(true, .Release)
+		_ = config.set_bool(&settings.prefs, APP_UPDATE_AUTO, true)
+		testing.expect(test, app_updates_submit_preference(&settings))
+		choice := app_updates_take_preference(&settings)
+		testing.expect_value(test, choice, App_Update_Choice.Enabled)
+		_ = config.set_bool(&settings.prefs, APP_UPDATE_AUTO, false)
+		testing.expect(test, app_updates_submit_preference(&settings))
+		testing.expect_value(test, app_updates_save_preference(&settings, choice, save = example.save), example.saved)
+		update_preference_expect(test, path, example.visible)
+		testing.expect_value(test, settings.write_uncertain, !example.saved)
+		settings.save_active.store(false, .Release)
+
+		if !testing.expect(test, app_updates_submit_preference(&settings) && tasks.wait_rest(&pool, UPDATE_TEST_BOUND)) do return
+		testing.expect_value(test, settings.confirmed, App_Update_Choice.Disabled)
+		testing.expect(test, !settings.write_uncertain)
+		update_preference_expect(test, path, .Disabled)
+	}
+}
+
+@(test)
+socle_app_update_preferences_keep_the_file_if_serialization_fails :: proc(test: ^testing.T) {
+	root := update_preference_fixture(test)
+	if root == "" do return
+	defer _ = os.remove_all(root)
+	path := join(root, "prefs.txt")
+	original :: config.USER_MAGIC + "\n" + APP_UPDATE_AUTO + "\tfalse\nforeign-key\tkeep\n"
+	if !testing.expect_value(test, os.write_entire_file(path, transmute([]u8) original), os.Error.None) do return
+	settings: App_Updates
+	app_updates_load_preferences(&settings, path)
+	defer app_updates_finish(&settings)
+	fail_serialization :: proc(prefs: ^config.Prefs, path: string, loc: Source_Place) -> bool {
+		// An empty fixed arena fails the export without affecting the earlier read and edit.
+		arena: memory.Arena
+		save_context := context
+		save_context.temp_allocator = memory.fixed_arena_allocator(&arena)
+		context = save_context
+		return config.save_user(prefs, path, loc)
+	}
+	testing.expect(test, !app_updates_save_preference(&settings, .Enabled, save = fail_serialization))
+	testing.expect_value(test, settings.confirmed, App_Update_Choice.Disabled)
+	testing.expect_value(test, string(os.read_entire_file(path, context.temp_allocator) or_else nil), original)
+}
+
+@(test)
+socle_app_update_preferences_reset_before_the_first_write_leaves_no_file :: proc(test: ^testing.T) {
+	root := update_preference_fixture(test)
+	if root == "" do return
+	defer _ = os.remove_all(root)
+	path := join(root, "prefs.txt")
+	pool: tasks.Pool
+	settings := App_Updates {chores = &pool}
+	gate: Update_Preference_Gate
+	app_updates_load_preferences(&settings, path)
+	defer update_preference_close(&settings)
+	tasks.start(&pool, {threads = UPDATE_TEST_WORKERS, submission_capacity = UPDATE_TEST_QUEUE_CAPACITY})
+	defer _ = tasks.stop(&pool)
+	defer sync.sema_post(&gate.release)
+	if !testing.expect(test, update_preference_hold_worker(&pool, &gate)) do return
+
+	_ = config.set_bool(&settings.prefs, APP_UPDATE_AUTO, true)
+	if !testing.expect(test, app_updates_submit_preference(&settings)) do return
+	_ = config.reset(&settings.prefs, APP_UPDATE_AUTO)
+	if !testing.expect(test, app_updates_submit_preference(&settings)) do return
+	sync.sema_post(&gate.release)
+	if !testing.expect(test, tasks.wait_rest(&pool, UPDATE_TEST_BOUND)) do return
+	testing.expect(test, !os.exists(path))
+	update_preference_close(&settings)
+	testing.expect(test, !os.exists(path))
+}
+
+@(test)
+socle_app_update_preferences_close_skips_a_queued_write :: proc(test: ^testing.T) {
+	root := update_preference_fixture(test)
+	if root == "" do return
+	defer _ = os.remove_all(root)
+	path := join(root, "prefs.txt")
+	pool: tasks.Pool
+	settings := App_Updates {chores = &pool}
+	gate: Update_Preference_Gate
+	app_updates_load_preferences(&settings, path)
+	defer update_preference_close(&settings)
+	tasks.start(&pool, {threads = UPDATE_TEST_WORKERS, submission_capacity = UPDATE_TEST_QUEUE_CAPACITY})
+	defer _ = tasks.stop(&pool)
+	defer sync.sema_post(&gate.release)
+	if !testing.expect(test, update_preference_hold_worker(&pool, &gate)) do return
+
+	_ = config.set_bool(&settings.prefs, APP_UPDATE_AUTO, true)
+	if !testing.expect(test, app_updates_submit_preference(&settings)) do return
+	app_updates_close_admission(&settings)
+	_ = config.set_bool(&settings.prefs, APP_UPDATE_AUTO, false)
+	testing.expect(test, app_updates_submit_preference(&settings))
+	testing.expect(test, app_updates_closed(&settings))
+	app_updates_save_on_close(&settings)
+	update_preference_expect(test, path, .Disabled)
+	sync.sema_post(&gate.release)
+	if !testing.expect(test, tasks.wait_rest(&pool, UPDATE_TEST_BOUND)) do return
+	app_updates_finish(&settings)
+	update_preference_expect(test, path, .Disabled)
+}
+
+@(test)
+socle_app_update_preferences_close_retries_after_the_error_is_read :: proc(test: ^testing.T) {
+	root := update_preference_fixture(test)
+	if root == "" do return
+	defer _ = os.remove_all(root)
+	parent := join(root, "blocked")
+	if !testing.expect_value(test, os.write_entire_file(parent, {}), os.Error.None) do return
+	path := join(parent, "prefs.txt")
+	pool: tasks.Pool
+	settings := App_Updates {chores = &pool}
+	app_updates_load_preferences(&settings, path)
+	defer update_preference_close(&settings)
+	tasks.start(&pool, {threads = UPDATE_TEST_WORKERS, submission_capacity = UPDATE_TEST_QUEUE_CAPACITY})
+	defer _ = tasks.stop(&pool)
+	_ = config.set_bool(&settings.prefs, APP_UPDATE_AUTO, true)
+	if !testing.expect(test, app_updates_submit_preference(&settings) && tasks.wait_rest(&pool, UPDATE_TEST_BOUND)) do return
+	testing.expect_value(test, settings.confirmed, App_Update_Choice.Idle)
+	testing.expect(test, settings.save_failed.exchange(false, .Acq_Rel))
+	testing.expect(test, !settings.save_failed.exchange(false, .Acq_Rel))
+	if !testing.expect_value(test, os.remove(parent), os.Error.None) do return
+	update_preference_close(&settings)
+	update_preference_expect(test, path, .Enabled)
+}
+
+@(test)
+socle_app_update_preferences_full_queue_reports_once_and_saves_on_close :: proc(test: ^testing.T) {
+	root := update_preference_fixture(test)
+	if root == "" do return
+	defer _ = os.remove_all(root)
+	path := join(root, "prefs.txt")
+	pool: tasks.Pool
+	settings := App_Updates {chores = &pool}
+	gate: Update_Preference_Gate
+	app_updates_load_preferences(&settings, path)
+	defer update_preference_close(&settings)
+	tasks.start(&pool, {threads = UPDATE_TEST_WORKERS, submission_capacity = UPDATE_TEST_QUEUE_CAPACITY})
+	defer _ = tasks.stop(&pool)
+	defer sync.sema_post(&gate.release)
+	if !testing.expect(test, update_preference_hold_worker(&pool, &gate) && tasks.submit(&pool, proc(_: rawptr) {}, nil)) do return
+
+	_ = config.set_bool(&settings.prefs, APP_UPDATE_AUTO, false)
+	testing.expect(test, !app_updates_submit_preference(&settings), "Report the refused edit.")
+	testing.expect(test, app_updates_submit_preference(&settings), "Do not repeat the refusal on the next frame.")
+	testing.expect(test, !settings.save_active.load(.Acquire))
+	app_updates_close_admission(&settings)
+	sync.sema_post(&gate.release)
+	if !testing.expect(test, tasks.wait_rest(&pool, UPDATE_TEST_BOUND)) do return
+	testing.expect(test, !os.exists(path))
+	app_updates_save_on_close(&settings)
+	app_updates_finish(&settings)
+	update_preference_expect(test, path, .Disabled)
+}

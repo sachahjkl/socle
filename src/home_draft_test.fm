@@ -1,8 +1,16 @@
 #module socle
 
+#import "base:target"
+#import "std:memory"
 #import "std:os"
+#import "std:sync"
+time :: #import "std:temporal"
 #import "std:testing"
+#import "trame:config"
+#import "trame:platform"
+#import "trame:tasks"
 #import "trame:testkit"
+#import "trame:ui"
 
 // Use a private repository with a small stand-in for the lock Nix supplies during setup.
 FIXTURE_INITIAL_LOCK :: "{\"nodes\":{},\"root\":\"initial\"}\n"
@@ -24,7 +32,7 @@ check_pending_draft_save :: proc(test: ^testing.T) {
 	if !testing.expect(test, error == .None) do return
 	defer _ = os.remove_all(folder)
 	if !testing.expect(test, os.make_directory_all(join(folder, "socle")) == .None) do return
-	app := App {.folder, draft = layer_parse(FIXTURE_PENDING_LAYER), save_pending = true}
+	app := App {source = .Folder, .folder, draft = layer_parse(FIXTURE_PENDING_LAYER), save_pending = true}
 	defer layer_destroy(&app.draft)
 	path := join(folder, FIXTURE_LAYER)
 	previous :: "{\"draft\":false}\n"
@@ -35,6 +43,189 @@ check_pending_draft_save :: proc(test: ^testing.T) {
 	contents := read_text(path, context.temp_allocator)
 	testing.expect(test, contents == layer_text(app.draft, context.temp_allocator))
 	testing.expect(test, contents != previous)
+}
+
+@(test)
+home_draft_close_keeps_the_file_if_serialization_fails :: proc(test: ^testing.T) {
+	_ = testkit.run_worker(test, proc(data: rawptr) {
+			test := (^testing.T)(data)
+			folder, error := os.make_directory_temp("", "socle-close-serialization-", context.temp_allocator)
+			if !testing.expect_value(test, error, os.Error.None) do return
+			defer _ = os.remove_all(folder)
+			if !testing.expect_value(test, os.make_directory_all(join(folder, "socle")), os.Error.None) do return
+			path := join(folder, FIXTURE_LAYER)
+			previous :: "{\"draft\":false}\n"
+			if !testing.expect_value(test, os.write_entire_file(path, transmute([]u8) previous), os.Error.None) do return
+			app := App {source = .Folder, .folder, draft = layer_parse(FIXTURE_PENDING_LAYER), save_pending = true}
+			defer layer_destroy(&app.draft)
+			// Fail the allocation of the serialized text. Filesystem operations still have their normal allocator.
+			arena: memory.Arena
+			testing.expect(test, !save_finish_pending(&app, memory.fixed_arena_allocator(&arena)))
+			testing.expect(test, app.save_pending)
+			testing.expect_value(test, read_text(path, context.temp_allocator), previous)
+		}, test)
+}
+
+@(test)
+home_draft_refused_save_stays_pending :: proc(test: ^testing.T) {
+	_ = testkit.run_worker(test, proc(data: rawptr) {
+			test := (^testing.T)(data)
+			folder, error := os.make_directory_temp("", "socle-draft-refused-", context.temp_allocator)
+			if !testing.expect_value(test, error, os.Error.None) do return
+			defer _ = os.remove_all(folder)
+			if !testing.expect_value(test, os.make_directory_all(join(folder, "socle")), os.Error.None) do return
+			app := App {source = .Folder, .folder, draft = layer_parse(FIXTURE_PENDING_LAYER)}
+			defer layer_destroy(&app.draft)
+			defer free_str(app.save_error)
+			defer ui.destroy(&app.main.state)
+			pool := ui.chores()
+			if !testing.expect(test, pool != nil) do return
+			defer _ = ui.chores_stop()
+			{
+				// Stop the consumers while filling the real lock-free submission ring.
+				sync.mutex_lock(&pool.lock)
+				defer sync.mutex_unlock(&pool.lock)
+
+				for _ in 0..<ui.POST_CAPACITY_DEFAULT {
+					if !testing.expect(test, tasks.submit(pool, proc(_: rawptr) {}, nil)) do return
+				}
+
+				save_start(&app)
+				testing.expect(test, !app.saving && app.save_pending)
+			}
+			save_finish_pending(&app)
+			testing.expect(test, read_text(join(folder, FIXTURE_LAYER), context.temp_allocator) == layer_text(app.draft, context.temp_allocator))
+		}, test)
+}
+
+@(test)
+home_draft_close_rejects_an_older_prepared_replacement :: proc(test: ^testing.T) {
+	_ = testkit.run_worker(test, proc(data: rawptr) {
+			test := (^testing.T)(data)
+			folder, error := os.make_directory_temp("", "socle-draft-replace-", context.temp_allocator)
+			if !testing.expect_value(test, error, os.Error.None) do return
+			defer _ = os.remove_all(folder)
+			if !testing.expect_value(test, os.make_directory_all(join(folder, "socle")), os.Error.None) do return
+			path   := join(folder, FIXTURE_LAYER)
+			staged := join(folder, "older.json")
+			if !testing.expect_value(test, os.write_entire_file(staged, transmute([]u8) "{\"draft\":false}"), os.Error.None) do return
+			app := App {source = .Folder, .folder, draft = layer_parse(FIXTURE_PENDING_LAYER), saving = true}
+			defer layer_destroy(&app.draft)
+			older := Save {app = &app, .path}
+			save_finish_pending(&app)
+			testing.expect_value(test, save_replace(&older, staged), os.Error.None)
+			testing.expect(test, read_text(path, context.temp_allocator) == layer_text(app.draft, context.temp_allocator))
+			testing.expect(test, os.exists(staged), "The old job never renamed its staged file.")
+		}, test)
+}
+
+@(test)
+home_draft_reload_keeps_a_refused_save_in_its_original_folder :: proc(test: ^testing.T) {
+	_ = testkit.run_worker(test, proc(data: rawptr) {
+			test := (^testing.T)(data)
+			folder, error := os.make_directory_temp("", "socle-draft-reload-", context.temp_allocator)
+			if !testing.expect_value(test, error, os.Error.None) do return
+			defer _ = os.remove_all(folder)
+			if !testing.expect_value(test, os.make_directory_all(join(folder, "socle")), os.Error.None) do return
+			app      := App {source = .Folder, target = .Home, folder = clone_str(folder), draft = layer_parse(FIXTURE_PENDING_LAYER)}
+			expected := layer_text(app.draft, context.temp_allocator)
+			defer { free_str(app.folder); free_str(app.save_error); layer_destroy(&app.draft); ui.destroy(&app.main.state) }
+			ui.post_close(&app.main.state)
+			save_start(&app)
+			if !testing.expect(test, app.save_pending && !app.saving) do return
+			load_start(&app)
+			testing.expect(test, !app.loading && app.save_pending)
+			#if target.OS == .Darwin {
+				home_select(&app, join(folder, "selected-home"))
+				testing.expect(test, app.save_pending && app.folder == folder)
+			}
+
+			for returned in [folder, join(folder, "other-home")] {
+				load_done(alloc_clone(Loaded {app = &app, folder = clone_str(returned), target = .Home,
+							state = .Ready, draft_layer = layer_parse("{}")}), 0)
+				testing.expect(test, app.save_pending && app.folder == folder)
+			}
+
+			save_finish_pending(&app)
+			testing.expect_value(test, read_text(join(folder, FIXTURE_LAYER), context.temp_allocator), expected)
+		}, test)
+}
+
+@(test)
+home_draft_reload_cannot_replace_an_edit_saved_after_it_started :: proc(test: ^testing.T) {
+	stale_layer :: "{}"
+	app := App {source = .Folder, target = .Home, folder = clone_str(HOME_FIXTURE_FOLDER), load = .Ready,
+		draft = layer_parse(FIXTURE_PENDING_LAYER)}
+	expected := layer_text(app.draft, context.temp_allocator)
+	defer { free_str(app.folder); layer_destroy(&app.draft); ui.destroy(&app.main.state) }
+	reply := alloc_clone(Loaded {app = &app, folder = clone_str(app.folder), target = .Home,
+			state = .Ready, draft_layer = layer_parse(stale_layer), revision = app.load_revision})
+	app.draft_revision += 1
+	// The edit and its save reply have both run, but this load still contains the original layer.
+	load_done(reply, 0)
+	testing.expect_value(test, layer_text(app.draft, context.temp_allocator), expected)
+}
+
+@(test)
+home_draft_headless_close_saves_pending_writes :: proc(test: ^testing.T) {
+	run_headless_fixture(test, "home_draft_headless_close_saves_pending_writes", proc(test: ^testing.T) {
+			folder, error := os.make_directory_temp("", "socle-draft-headless-", context.temp_allocator)
+			if !testing.expect_value(test, error, os.Error.None) do return
+			defer _ = os.remove_all(folder)
+			if !testing.expect_value(test, os.make_directory_all(join(folder, "socle")), os.Error.None) do return
+			app := open({args = {"--demo"}, headless = true})
+			if !testing.expect(test, app != nil) do return
+			app.source, app.target = .Folder, .Home
+			free_str(app.folder)
+			app.folder = clone_str(folder)
+			layer_destroy(&app.draft)
+			app.draft        = layer_parse(FIXTURE_PENDING_LAYER)
+			app.save_pending = true
+			preferences     := join(folder, "app-updates.txt")
+			app_updates_load_preferences(&app.app_updates, preferences)
+			_         = config.set_bool(&app.app_updates.prefs, APP_UPDATE_AUTO, false)
+			expected := layer_text(app.draft, context.temp_allocator)
+			if !testing.expect_value(test, close(app), App_Exit.Closed) do return
+			testing.expect_value(test, read_text(join(folder, FIXTURE_LAYER), context.temp_allocator), expected)
+			update_preference_expect(test, preferences, .Disabled)
+		})
+}
+
+@(test)
+shutdown_budget_covers_window_destruction :: proc(test: ^testing.T) {
+	run_headless_fixture(test, "shutdown_budget_covers_window_destruction", proc(test: ^testing.T) {
+			app := open({args = {"--demo"}, headless = true})
+			if !testing.expect(test, app != nil) do return
+			window := app.main.win
+			{
+				deadline := time.monotonic_advance(time.monotonic_now(), SHUTDOWN_BOUND)
+				if !testing.expect(test, platform.shutdown_begin(deadline)) do return
+				defer platform.shutdown_end()
+				if !testing.expect_value(test, window_close(app), App_Exit.Worker_Refused) do return
+				testing.expect(test, app.main.win == window && !app.draft_write_closed.load(.Acquire),
+					"Refused admission did not begin teardown.")
+			}
+
+			Probe :: struct { destroyed, admitted_during_destroy, admitted_on_relaunch: bool }
+			probe: Probe
+			// No frame has installed a reply hook. The native destructor calls this probe outside the worker pump.
+			platform.window_on_destroy(window, proc(_: ^platform.Window, data: rawptr) {
+					probe := (^Probe)(data)
+					probe.destroyed = true
+					if !platform.shutdown_begin(time.monotonic_advance(time.monotonic_now(), SHUTDOWN_BOUND)) do return
+					defer platform.shutdown_end()
+					probe.admitted_during_destroy = true
+				}, &probe)
+			result := close(app, proc(data: rawptr) -> bool {
+					if !platform.shutdown_begin(time.monotonic_advance(time.monotonic_now(), SHUTDOWN_BOUND)) do return false
+					defer platform.shutdown_end()
+					(^Probe)(data).admitted_on_relaunch = true
+					return true
+				}, &probe)
+			testing.expect_value(test, result, App_Exit.Closed)
+			testing.expect(test, probe.destroyed && !probe.admitted_during_destroy, "The watchdog covered native destruction.")
+			testing.expect(test, probe.admitted_on_relaunch, "Relaunch began after the close scope ended.")
+		})
 }
 
 write_home_fixture :: proc(test: ^testing.T, folder: string, locked: bool) -> bool {

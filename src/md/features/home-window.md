@@ -25,19 +25,46 @@ server until shutdown, including when submission is refused.
 If the host fails to open, the interface thread detaches the prepared server without a UI state. A shutdown worker
 finishes the server before draining chores. The interface uses an event wait for shutdown even without a live host.
 
-On Linux and Windows, close the post queue before detaching DevTools so a full queue cannot hold a producer.
+Close the post queue before draining workers so a full queue cannot hold a producer.
+The shared shutdown adapter runs on the initial thread, including for an offscreen host. Use a fresh process for
+headless tests that close the application. Run session cleanup before closing the application on that thread.
 
-Full headless tests use a fresh interface thread for startup, frames and shutdown. An earlier test can leave the
-runner thread marked and the chore queue running. Drain that queue before testing startup. On macOS, use a fresh
-test process because AppKit shutdown must run on its main thread. Run the session cleanup before closing its
-application on that same thread.
+Keep a refused save attached to its folder. Before reloading Home or selecting another folder, let that save
+finish. A load reply cannot replace a newer draft, even if its save has already finished. It cannot change folders
+while the newer draft belongs to the current folder.
+On every desktop, start a discard after the current draft save finishes. Keep the latest draft in memory while
+Git runs. If an edit arrives after admission, record its revision and defer its save until Git reports the result.
+Use a dedicated Trame worker and reserve its interface reply before admitting a discard. A full chore queue
+must not delay the decision. Set one deadline on the discard worker for all Git commands, including Home identity checks.
+Run Git in a Trame process tree. If Git exceeds the deadline, stop its tree and account for an exit that already
+succeeded. If the restore command's end cannot be confirmed, report the failure and leave the draft file untouched.
+The discard worker publishes the decision independently of the interface reply. During close, wait for that
+decision before saving the draft. A successful discard cancels the save of the revision it accepted. If Git
+refuses the discard or a newer edit exists, save the latest draft before waiting for unrelated work.
+Keep the managed Home identity check on macOS and the generated flake and input restoration on other desktops.
+Report a failed discard in the window. After a successful retry of a draft write, clear its save error and
+rearm evaluation if the failure stopped it. Keep any evaluation error until evaluation replaces it.
 
-On macOS, detach DevTools from the live interface state after the last build. Stop delivering replies and detach
-picker and view persistence on the interface thread. The first shutdown worker finishes the server, joins active
-Nix evaluations, package searches and ordinary chores, then discards closed replies.
-The interface thread then destroys the native host. A second worker saves the latest pending draft and finishes
-detached persistence. AppKit can run native completions during both joins. Each admitted worker has a deadline.
-On expiry the process exits without freeing data that the worker can still use.
+Close admission for ordinary draft replacements before starting the first shutdown worker. It saves the draft
+and app preference before draining the ordinary workers. When a discard is pending, save the preference before
+waiting for Git. Serialize only draft replacement on the workers. An
+earlier save already replacing its file can finish, but cannot overwrite the close save.
+Serialize the complete draft before replacing its file. If serialization fails, keep the previous file and
+report a failed save. The shutdown worker reports whether every necessary final save succeeded. A failed save
+does not skip worker cleanup, native teardown or another necessary save. A refused worker leaves the close incomplete.
+Withdraw every host after shutdown admission. Trame closes the post queues and detaches the frame callbacks
+before it dismisses native panels. On macOS, detach view persistence before retiring the host to preserve
+the open views without waiting for disk on the interface thread. The interface thread destroys the host before
+the second worker finishes view persistence.
+
+On the main thread, admit a single watchdog before closing panels, detaching producers or retiring the host.
+Use one absolute ten-second deadline through native destruction and the last worker. Each worker inherits
+that deadline. A worker refusal does not restart the clock, even if the caller retries within the scope.
+If the watchdog refuses admission, leave all close state untouched. Apply the same rule to a failed open's
+prepared resources. End the admitted scope when it returns, including on worker refusal. A deliberate relaunch
+starts after the close scope ends and has its own budget.
+
+On expiry after admission, the process exits with code 124 without freeing data that a worker can still use.
 Home requests own their inputs and reply link. A close does not wait for a package build or for a load that has
 not reached Nix.
 

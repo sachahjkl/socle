@@ -348,7 +348,7 @@ json_text :: proc(v: json.Value, allocator: Allocator = context.allocator) -> st
 }
 
 layer_text :: proc(l: Layer, allocator: Allocator = context.allocator) -> string {
-	body   := (json.marshal_string(l.tree, {pretty = true, indent = 2, sort_keys = true}, context.temp_allocator) or_else "")
+	body   := json.marshal_string(l.tree, { pretty = true, indent = 2, sort_keys = true }, context.temp_allocator) or { return "" }
 	out, _ := strings.concatenate([]string {body, "\n"}, allocator)
 	return out
 }

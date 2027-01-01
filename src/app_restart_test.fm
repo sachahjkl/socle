@@ -1,0 +1,103 @@
+#module socle
+
+#import "std:os"
+#import "std:testing"
+#import "trame:base"
+#import "trame:config"
+#import "trame:platform"
+#import "trame:tasks"
+#import "trame:ui"
+
+@(test)
+socle_app_restart_stays_closed_after_a_failed_draft_save :: proc(test: ^testing.T) {
+	run_headless_fixture(test, "socle_app_restart_stays_closed_after_a_failed_draft_save", proc(test: ^testing.T) {
+			check_restart_after_saves(test, .Draft_Fails)
+		})
+}
+
+@(test)
+socle_app_restart_stays_closed_after_a_reported_preference_error :: proc(test: ^testing.T) {
+	run_headless_fixture(test, "socle_app_restart_stays_closed_after_a_reported_preference_error", proc(test: ^testing.T) {
+			check_restart_after_saves(test, .Preference_Fails)
+		})
+}
+
+@(test)
+socle_app_restart_relaunches_after_a_successful_final_retry :: proc(test: ^testing.T) {
+	run_headless_fixture(test, "socle_app_restart_relaunches_after_a_successful_final_retry", proc(test: ^testing.T) {
+			check_restart_after_saves(test, .Preference_Retries)
+		})
+}
+
+@(private = "file")
+Restart_Save_Case :: enum { Draft_Fails, Preference_Fails, Preference_Retries }
+
+@(private = "file")
+check_restart_after_saves :: proc(test: ^testing.T, scenario: Restart_Save_Case) {
+	folder := update_preference_fixture(test)
+	if folder == "" do return
+	defer _ = os.remove_all(folder)
+	draft_parent      := join(folder, "socle")
+	draft_path        := join(folder, FIXTURE_LAYER)
+	preference_parent := scenario == .Preference_Fails ?draft_path: join(folder, "preferences")
+	preference_path   := join(preference_parent, "app-updates.txt")
+	if scenario == .Draft_Fails {
+		if !testing.expect_value(test, os.write_entire_file(draft_parent, {}), os.Error.None) do return
+	} else if !testing.expect_value(test, os.make_directory_all(draft_parent), os.Error.None) do return
+	if scenario != .Draft_Fails {
+		// A regular file in place of the parent forces both real writes to fail until the file is removed.
+		if !testing.expect_value(test, os.write_entire_file(preference_parent, {}), os.Error.None) do return
+	}
+
+	app := open({args = {"--demo"}, headless = true})
+	if !testing.expect(test, app != nil) do return
+	defer if app != nil { _ = close(app) }
+	app.source, app.target = .Folder, .Home
+	free_str(app.folder)
+	app.folder = clone_str(folder)
+	layer_destroy(&app.draft)
+	app.draft        = layer_parse(FIXTURE_PENDING_LAYER)
+	app.save_pending = true
+	latest   := layer_text(app.draft, context.temp_allocator)
+	settings := &app.app_updates
+	app_updates_load_preferences(settings, preference_path)
+	settings.chores = ui.chores()
+	_ = config.set_bool(&settings.prefs, APP_UPDATE_AUTO, true)
+	if scenario != .Draft_Fails {
+		if !testing.expect(test, app_updates_submit_preference(settings)) do return
+		if !testing.expect(test, platform.run_shutdown(proc(data: rawptr) {
+					settings := (^App_Updates)(data)
+					_         = tasks.wait_rest(settings.chores, UPDATE_TEST_BOUND)
+				}, settings, SHUTDOWN_BOUND)) do return
+		if !testing.expect(test, settings.save_failed.exchange(false, .Acq_Rel), "Consume the error as the interface does.") do return
+		// In the failing case, saving the draft first recreates this file and prevents the preference write.
+		// Reversing the saves would create a directory where the draft must go.
+		if !testing.expect_value(test, os.remove(preference_parent), os.Error.None) do return
+	}
+
+	base.interface_thread_mark()
+	before     := base.blocking_count_here()
+	relaunched := false
+	result     := close(app, record_test_relaunch, &relaunched)
+	app         = nil
+	success    := scenario == .Preference_Retries
+	testing.expect_value(test, result, success ?App_Exit.Closed: .Save_Failed)
+	testing.expect_value(test, relaunched, success)
+	testing.expect(test, the_app == nil && !ui.chore_submit(proc(_: rawptr) {}, nil), "Shutdown completed before the relaunch decision.")
+	testing.expect_value(test, base.blocking_count_here(), before)
+	if scenario == .Draft_Fails {
+		testing.expect(test, !os.exists(draft_path))
+	} else {
+		testing.expect_value(test, read_text(draft_path, context.temp_allocator), latest)
+	}
+	if scenario == .Preference_Fails {
+		testing.expect(test, !os.exists(preference_path))
+	} else {
+		update_preference_expect(test, preference_path, .Enabled)
+	}
+}
+
+record_test_relaunch :: proc(data: rawptr) -> bool {
+	(^bool)(data)^ = true
+	return true
+}

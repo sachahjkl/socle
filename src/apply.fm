@@ -228,7 +228,7 @@ apply_fraction :: proc(app: ^App) -> f32 {
 
 // The review accepted: the stage that prepares the new system.
 apply_start :: proc(app: ^App) {
-	if apply_busy(app) do return
+	if app.discarding || app.save_error != "" || apply_busy(app) do return
 	#if target.OS == .Darwin {
 		if app.load != .Ready || app.target != .Home || home_busy(app) || app.eval_due_ms != 0 || app.eval_error != "" do return
 	}
@@ -752,9 +752,11 @@ review_view :: proc(v: ^ui.View, app: ^App) {
 			if i + 1 < len(changes) { ui.hline(ui.fill()) }
 		}
 
-		if app.eval_error != "" {
+		if app.save_error != "" || app.eval_error != "" {
 			ui.spacer(ui.px(em * 0.8))
-			note_well("eval", lucide.ALERT_TRIANGLE, .Red, "The settings do not evaluate", app.eval_error, em)
+			title, detail := app.save_error != "" ?"Draft not saved": "The settings do not evaluate",
+			app.save_error != "" ?app.save_error: app.eval_error
+			note_well("eval", lucide.ALERT_TRIANGLE, .Red, title, detail, em)
 		} else if !home_build_only(app) && changes_restart(app) {
 			ui.spacer(ui.px(em * 0.8))
 			note_well("restart", lucide.ALERT_TRIANGLE, .Yellow, "The session restarts", "A new desktop closes the open apps. Save your work first, or apply at the next start.", em)
@@ -774,7 +776,7 @@ review_view :: proc(v: ^ui.View, app: ^App) {
 	if ui.dialog_buttons("review_buttons") {
 		if ui.button("review_back", "Back").clicked { ui.view_end(v, ui.VIEW_CANCELLED) }
 		build_only := home_build_only(app)
-		disabled   := app.eval_error != "" || app.evaluating
+		disabled   := app.save_error != "" || app.eval_error != "" || app.evaluating
 		#if target.OS == .Darwin { disabled ||= app.load != .Ready || home_busy(app) || app.eval_due_ms != 0 }
 		if ui.button("review_go", build_only ?"Build package": "Prepare and apply", lucide.ARROW_RIGHT, { intent = .Primary, .disabled }).clicked {
 			ui.view_end(v, 0)

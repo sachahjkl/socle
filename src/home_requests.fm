@@ -70,9 +70,8 @@ home_requests_release :: proc(owner: ^Home_Requests) {
 	memory.free(owner, os.heap_allocator())
 }
 
-home_requests_close :: proc(owner: ^Home_Requests, state: ^ui.State) {
+home_requests_close :: proc(owner: ^Home_Requests) {
 	if owner != nil { intrinsics.atomic_store(&owner.closed, true) }
-	ui.post_close(state)
 }
 
 home_requests_set_load :: proc(owner: ^Home_Requests, revision: u64) {

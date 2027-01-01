@@ -23,6 +23,8 @@ jobs:
     name: Cross-compile Formula
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    outputs:
+      artifact-id: ${{ steps.formula.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -30,6 +32,7 @@ jobs:
           persist-credentials: false
       - uses: sachahjkl/deployment-actions/.github/actions/setup-nix@942e4fcca1f1b13e99c3338903e95fa75ddec9b1 # v6.2.0
       - uses: ./ext/trame/.github/actions/build-formula-darwin
+        id: formula
         with:
           trame: ext/trame
 
@@ -37,6 +40,9 @@ jobs:
     name: Build, test and install Socle
     needs: compiler
     runs-on: macos-26
+    permissions:
+      actions: read
+      contents: read
     timeout-minutes: 60
     env:
       MACOSX_DEPLOYMENT_TARGET: "13.0"
@@ -46,6 +52,8 @@ jobs:
           submodules: recursive
           persist-credentials: false
       - uses: ./ext/trame/.github/actions/setup-formula-darwin
+        with:
+          artifact-id: ${{ needs.compiler.outputs.artifact-id }}
       - uses: ./ext/trame/.github/actions/build-app-darwin
         id: app
         with:
@@ -77,7 +85,7 @@ jobs:
           # The tool forwards the filter and runs src before tools/socletool.
           FORMULA_TEST_FILTER=darwin_ ./build/socletool test | tee "$RUNNER_TEMP/socle-darwin-tests.log"
           # The package search shutdown test prints its child summary before the two package summaries.
-          diff -u <(printf '%s\n' 'PASS 1 FAIL 0 TOTAL 1' 'PASS 15 FAIL 0 TOTAL 15' 'PASS 1 FAIL 0 TOTAL 1') \
+          diff -u <(printf '%s\n' 'PASS 1 FAIL 0 TOTAL 1' 'PASS 17 FAIL 0 TOTAL 17' 'PASS 1 FAIL 0 TOTAL 1') \
             <(grep '^PASS ' "$RUNNER_TEMP/socle-darwin-tests.log")
 
           # Keep the two opt-in Nix fixtures out of these counts.
@@ -92,11 +100,14 @@ jobs:
           expect_tests ./build/test_src home_devtools_headless_start_and_shutdown 1
           expect_tests ./build/test_src home_local_template_ 3
           expect_tests ./build/test_src home_discard_ 5
-          expect_tests ./build/test_src home_draft_ 2
+          expect_tests ./build/test_src home_draft_ 8
+          expect_tests ./build/test_src shutdown_budget_ 1
           expect_tests ./build/test_src home_request_reply_survives_a_full_post_queue 1
           expect_tests ./build/test_src home_layer_records_platform_without_making_it_a_home_manager_option 1
           expect_tests ./build/test_src home_fixture_plans_activation_package 1
-          expect_tests ./build/test_src socle_app_restart_ 1
+          expect_tests ./build/test_src socle_app_restart_ 4
+          expect_tests ./build/test_src socle_app_update_policy_ 1
+          expect_tests ./build/test_src socle_app_update_preferences_ 10
           # Each filter selects one named test for the picture sources or their fallback UI.
           expect_tests ./build/test_src picture_inventory_matches_supported_workflows 1
           expect_tests ./build/test_src home_app_tile_has_a_letter_when_artwork_is_absent 1

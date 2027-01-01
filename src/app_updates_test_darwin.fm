@@ -1,6 +1,109 @@
 #module socle
 
+#import "std:os"
+#import "std:sync"
 #import "std:testing"
+#import "trame:config"
+#import "trame:tasks"
+#import "trame:testkit/session"
+#import "trame:testkit/update_fixture"
+#import "trame:update"
+
+@(test)
+socle_app_update_policy_turns_off_with_a_full_save_queue :: proc(test: ^testing.T) {
+	root := update_preference_fixture(test)
+	if root == "" do return
+	defer _ = os.remove_all(root)
+	path := join(root, "prefs.txt")
+	pool: tasks.Pool
+	app      := App {source = .Folder, target = .Home, load = .Nix_Missing, folder = HOME_FIXTURE_FOLDER}
+	settings := &app.app_updates
+	app_updates_load_preferences(settings, path)
+	defer app_updates_finish(settings)
+	settings.chores = &pool
+	settings.updates.options.prefs = &settings.prefs
+	tasks.start(&pool, {threads = UPDATE_TEST_WORKERS, submission_capacity = UPDATE_TEST_QUEUE_CAPACITY})
+	defer _ = tasks.stop(&pool)
+
+	// Stop the updater before admitting its startup job. The test never opens the executable or uses the network.
+	sync.mutex_lock(&pool.lock)
+	defer sync.mutex_unlock(&pool.lock)
+	updater := update.updater_start({}, &pool)
+	settings.updates.updater = updater
+	defer app_updates_stop(settings)
+	if !testing.expect_value(test, updater.phase, update.Phase.Idle) do return
+	if !testing.expect(test, updater.start_submission.work != nil && updater.next_check == 0) do return
+	if !testing.expect(test, tasks.submit(&pool, proc(_: rawptr) {}, nil)) do return
+	sync.mutex_lock(&settings.save_lock)
+	defer sync.mutex_unlock(&settings.save_lock)
+	window := session.start(test, {user = &app, no_renderer = true,
+			build = proc(window: ^session.Session) {
+				app := (^App)(window.user)
+				app.main.win, app.main.user = window.win, app
+				build(&app.main, {f32(window.win.size.x), f32(window.win.size.y)})
+			}})
+	// This is the application frame that draws the installation guide, not an isolated policy callback.
+	testing.expect(test, session.find(window, "empty_action0") != nil)
+	if !update_fixture.expect_start_queued(test, &pool, updater) do return
+	testing.expect(test, settings.updates.mode_set)
+	testing.expect_value(test, settings.updates.mode, update.Auto_Mode.Off)
+	app.page = .App_Updates
+	session.frame(window)
+	if !testing.expect(test, session.find(window, "update_check") != nil && session.find(window, "sw") != nil) do return
+	session.click(window, "sw")
+	testing.expect_value(test, settings.updates.mode, update.Auto_Mode.Install)
+	// There are no channels. The atomic policy word contains just the mode.
+	testing.expect_value(test, updater.policy.load(.Acquire), int(update.Auto_Mode.Install))
+	testing.expect(test, config.bool_of(&settings.prefs, APP_UPDATE_AUTO))
+	testing.expect(test, session.find_text(window, "Socle update setting was not saved") != nil)
+	session.click(window, "update_check")
+	testing.expect(test, updater.manual_check.pending.load(.Acquire) > 0, "The manual click passed the full ordinary queue.")
+	session.click(window, "sw")
+	testing.expect_value(test, settings.updates.mode, update.Auto_Mode.Off)
+	testing.expect_value(test, updater.policy.load(.Acquire), int(update.Auto_Mode.Off))
+	testing.expect(test, !config.bool_of(&settings.prefs, APP_UPDATE_AUTO))
+
+	// Publish the result of a failed check without running startup, networking or installation.
+	check_error :: "The last check failed: fixture server unavailable."
+	// The first offer must be newer than the running application.
+	OFFER_VERSION :: "99.0.0"
+	OFFER_SERIAL :: 1
+	updater.installed_status.value = {phase = .Available, serial = OFFER_SERIAL, version = OFFER_VERSION,
+		asked = true, failed = true, result = "fixture server unavailable"}
+	updater.published.store(&updater.installed_status, .Release)
+	session.frame(window)
+	testing.expect(test, session.find_text(window, check_error) != nil)
+	testing.expect(test, session.find_text(window, check_error, 1) == nil)
+	if !testing.expect(test, session.find(window, "update_install") != nil) do return
+	session.click(window, "update_install")
+	// A confirmed request encodes the offer serial plus one. Zero marks an empty slot.
+	testing.expect_value(test, updater.manual_install.pending.load(.Acquire), OFFER_SERIAL + 1)
+
+	// A discard reported after admission is separate from the failed check that left the offer intact.
+	refusal       := update.manual_request_notice(.Unavailable)
+	notice_before := window.state.toast_serial
+	updater.manual_drop_serial.store(OFFER_SERIAL + 1, .Release)
+	session.frame(window)
+	testing.expect_value(test, window.state.toast_serial, notice_before + 1)
+	session.frame(window)
+	testing.expect_value(test, window.state.toast_serial, notice_before + 1)
+	testing.expect(test, session.find_text(window, refusal) != nil)
+	testing.expect(test, session.find_text(window, check_error, 1) == nil)
+
+	// A refused submission must be explained without hiding the offer or repeating the check error.
+	updater.stop_flag.store(true, .Release)
+	notice_before = window.state.toast_serial
+	session.click(window, "update_check")
+	testing.expect_value(test, window.state.toast_serial, notice_before + 1)
+	notice_before = window.state.toast_serial
+	session.click(window, "update_install")
+	testing.expect_value(test, window.state.toast_serial, notice_before + 1)
+	testing.expect(test, session.find_text(window, check_error) != nil && session.find_text(window, check_error, 1) == nil)
+	testing.expect_value(test, window.blocking, 0)
+	testing.expect_value(test, tasks.try_submit(&pool, proc(_: rawptr) {}, nil), tasks.Submit_Result.Full)
+	testing.expect(test, !settings.save_active.load(.Acquire))
+	testing.expect(test, !os.exists(path))
+}
 
 @(test)
 socle_app_restart_keeps_the_folder_and_window_options :: proc(test: ^testing.T) {
@@ -35,7 +138,7 @@ socle_app_restart_keeps_the_folder_and_window_options :: proc(test: ^testing.T) 
 		launch := app_updates_relaunch(&app)
 		defer { free_str(launch.executable); free_str(launch.folder) }
 		testing.expect_value(test, launch.executable, bundle_executable)
-		arguments: [3]string
+		arguments: [APP_RELAUNCH_ARGUMENT_CAPACITY]string
 		actual := app_updates_relaunch_arguments(&launch, &arguments)
 		if !testing.expect_value(test, len(actual), len(scenario.expected)) do continue
 
