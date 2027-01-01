@@ -131,6 +131,7 @@ jobs:
           id: software.froment.socle
           version: ${{ steps.app.outputs.version }}
           icon: assets/logo.png
+          dmg-background: packaging/dmg-background.png
           launch-test: --version
           window-test: "true"
           window-screenshot: "true"

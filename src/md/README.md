@@ -83,6 +83,11 @@ These tests come before any window, because each one can break the design:
 - **The Paravent session.** The opt-in VM boots the shipped template with a person and Flathub.
   It types the password into the greeter and checks the programs and failed units in the resulting session.
 
+## Mac installation
+
+Keep the stacked blocks in the Socle repository. The image contains the product name and installation text.
+Trame supplies the Finder layout. Keep the artwork outside the signed application.
+
 ## File Index
 
 - [data/configuration.md](data/configuration.md): the folder that socle manages, the layers, their JSON form, the
