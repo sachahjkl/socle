@@ -3,6 +3,28 @@
 All notable changes to socle are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the versions follow [semantic versioning](https://semver.org/).
 
+## [0.17.2] - 2027-01-01 04:24
+
+### Added
+- **Socle app updates on macOS**: Check for and install signed app updates from Socle Updates in the Help menu. Restart Socle when you are ready to use the new version.
+The restart keeps your managed folder and any explicit light theme or window size.
+
+### Changed
+- **Show where Socle is developed.** The site footer now says “Developed in France” alongside the French flag.
+
+### Fixed
+- **Show failed app update checks.** The Socle Updates page shows the check error next to an update that remains available to install.
+- **Keep drafts and update settings when Git stalls.** Socle stops waiting for Git early enough to save the draft and saves the update setting independently. A successful draft save lets evaluation run again.
+- **Keep the last draft when closing during a discard.** Socle waits for Git on every desktop. It keeps newer edits or the draft Git could not discard. Save errors identify the affected file and stop an automatic restart.
+- **Keep the close deadline active during window destruction.** If native teardown stalls, Socle exits when the same ten-second deadline expires.
+- **Keep the last saved files when a save fails.** Socle stops the restart if it cannot prepare the draft or update preference for writing. If Git refuses to discard the draft, Socle saves it before waiting for other work to finish.
+- **Keep Home edits when Git refuses a discard**: Closing Socle saves the pending draft if Git cannot restore the recorded draft.
+A reload that started before the last edit cannot replace it. Window retirement uses the same ten-second shutdown budget.
+- **Keep Socle closed when a save fails during restart**: Socle finishes closing. It restarts only after it saves any pending Home draft and app update setting.
+- **Startup and Home persistence**: Fix a macOS crash before the first window. Keep pending Home edits when reloading or
+opening another folder. Closing Socle saves the latest draft before stopping updates and respects an accepted discard.
+Saving the automatic update setting keeps other preferences.
+
 ## [0.17.1] - 2026-12-31 12:04
 
 ### Added
@@ -235,6 +257,7 @@ It explains that the current Nix installer requires macOS 14 or later and that e
 - **The site and the film**: socle.froment.software presents socle with a film of its window, driven as a person uses it.
 - **The design of socle**: what it does and how, in the intent (src/md), with ten mockups of its screens and its mark.
 
+[0.17.2]: https://github.com/sachahjkl/socle/releases/tag/v0.17.2
 [0.17.1]: https://github.com/sachahjkl/socle/releases/tag/v0.17.1
 [0.17.0]: https://github.com/sachahjkl/socle/releases/tag/v0.17.0
 [0.16.1]: https://github.com/sachahjkl/socle/releases/tag/v0.16.1
