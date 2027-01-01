@@ -3,6 +3,17 @@
 All notable changes to socle are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the versions follow [semantic versioning](https://semver.org/).
 
+## [0.17.3] - 2027-01-01 12:51
+
+### Added
+- **Seven-day trial.** About shows the time left. All features stay free after the trial ends.
+
+### Changed
+- **Mac installation.** Finder shows Socle beside the Applications folder. The background shows where to drag the app.
+
+### Fixed
+- **Single-line fields.** Text stays visible as you type. On Windows, the caret and selection stay aligned with the text while fonts load.
+
 ## [0.17.2] - 2027-01-01 04:24
 
 ### Added
@@ -257,6 +268,7 @@ It explains that the current Nix installer requires macOS 14 or later and that e
 - **The site and the film**: socle.froment.software presents socle with a film of its window, driven as a person uses it.
 - **The design of socle**: what it does and how, in the intent (src/md), with ten mockups of its screens and its mark.
 
+[0.17.3]: https://github.com/sachahjkl/socle/releases/tag/v0.17.3
 [0.17.2]: https://github.com/sachahjkl/socle/releases/tag/v0.17.2
 [0.17.1]: https://github.com/sachahjkl/socle/releases/tag/v0.17.1
 [0.17.0]: https://github.com/sachahjkl/socle/releases/tag/v0.17.0
