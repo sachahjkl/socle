@@ -209,8 +209,8 @@ Validate Finder actions and launch on macOS 13 separately.
 
 ## Driving the window
 
-A debug build (`socletool build`) serves Trame's DevTools endpoint when `TRAME_DEVTOOLS=<port>` is set, also
-with `--headless`. `trame cdp` of Trame then clicks, types and takes pictures:
+A development build (`socletool build`) serves Trame's DevTools endpoint when you set `TRAME_DEVTOOLS=<port>`.
+Use `trame cdp` to click, type and take pictures, including with `--headless`. Release builds omit the endpoint.
 
 ```sh
 TRAME_DEVTOOLS=9333 build/socle --demo --headless &

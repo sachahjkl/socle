@@ -25,6 +25,9 @@ DESKTOP_NOTICES :: "assets/pictures/desktop-notices.md"
 LINUX_DEFINES := ["THREADS_PTHREAD=true"]
 
 @(private = "file")
+RELEASE_DEFINES := ["DEBUG=false", "TRAME_DEVTOOLS=false", "TRAME_DEBUG_WINDOW=false"]
+
+@(private = "file")
 ARTWORK_WORKS := toolbox.Project_Work.[
 	// Paravent and Socle have the same MIT notice.
 	{name = "Paravent mark and original wallpaper", licence = "MIT", file = "LICENSE"},
@@ -32,8 +35,8 @@ ARTWORK_WORKS := toolbox.Project_Work.[
 	{name = "Popular app icons", licence = "see the icon inventory for artwork terms", file = ICON_NOTICES},
 ]
 
-project :: proc() -> toolbox.Project {
-	return {
+project :: proc(release: bool = false) -> toolbox.Project {
+	p := toolbox.Project {
 		name = "socle", repository = REPOSITORY, changelog = "CHANGELOG.md",
 		version_file = "src/version.fm", version_line = "APP_VERSION :: ", program = PROGRAM,
 		linux_defines = LINUX_DEFINES[:],
@@ -43,6 +46,11 @@ project :: proc() -> toolbox.Project {
 		title = "Socle", description = "NixOS configuration",
 		publisher = "Froment Software", copyright = "Copyright (c) 2026 sachahjkl",
 	}
+	if release {
+		p.features -= {.Devtools}
+		p.defines   = RELEASE_DEFINES[:]
+	}
+	return p
 }
 
 commands :: proc() -> []toolbox.Command {

@@ -4,6 +4,9 @@ socle registers one debug panel (`trame:debug`) per area of its own state: **Fol
 and **Installer**. Ctrl+Alt+Shift+D opens them beside the window; the devtools reach the same values and acts by path
 (`trame cdp debug`, `debug-set`, `debug-press`). Trame's guide is [docs/debug.md](../../../ext/trame/docs/debug.md).
 
+Keep the debug panels and the DevTools endpoint in development and test builds. Release builds omit both.
+The installed Home window check uses Trame's native window test and does not need DevTools.
+
 ## What they are for
 
 - To see the state machines that the window only shows as their effects: the folder's read, the evaluator, the apply's
